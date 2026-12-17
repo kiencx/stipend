@@ -1,7 +1,7 @@
 # X thread
 
 Ten posts, then a single-post variant. `@zama`, `@BNBCHAIN` and `#ZamaDeveloperProgram` are in posts 1 and 10 and in
-the single post. Replace `VIDEO_URL` in post 10 with the video link once it is uploaded.
+the single post. Post 10 carries the video link.
 
 **Character counts.** "X count" is what X counts: every link counts as 23 characters whatever its length (and
 `VIDEO_URL` stands for one link). "Raw" is the plain length of the text as written. Every post is at most 280 by X's
@@ -122,7 +122,7 @@ Image: Still `mainnet-readiness.png` (the card from the video).
 ```text
 Code: https://github.com/kiencx/stipend
 Live demo: https://stipend-theta.vercel.app
-Video: VIDEO_URL
+Video: https://youtu.be/JkpdtOnT57g
 
 Built for the BNB Chain Privacy Hackathon, Zama track.
 @zama @BNBCHAIN #ZamaDeveloperProgram
