@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+out/
+cache/
+broadcast/
+.next/
+dist/
+.vercel/
+.DS_Store
+vendor-ref/
