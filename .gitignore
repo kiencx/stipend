@@ -19,3 +19,4 @@ contracts/dependencies/
 test-results/
 playwright-report/
 *.tsbuildinfo
+.vercel
