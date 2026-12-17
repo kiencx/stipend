@@ -10,3 +10,6 @@ dist/
 .vercel/
 .DS_Store
 vendor-ref/
+
+# Foundry Soldeer dependencies (restored with `forge soldeer install`)
+contracts/dependencies/

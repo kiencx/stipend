@@ -1,0 +1,30 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["dependencies"]
+test = "test"
+script = "script"
+solc_version = "0.8.27"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 800
+cbor_metadata = false
+bytecode_hash = "none"
+# The live script reads/writes deployment output here.
+fs_permissions = [{ access = "read-write", path = "./deployments" }]
+
+[rpc_endpoints]
+# Public endpoint by default; override with BSC_TESTNET_RPC_URL (see .env.example).
+bnb_smart_chain_testnet = "${BNB_SMART_CHAIN_TESTNET_RPC_URL}"
+
+[fmt]
+line_length = 120
+
+[dependencies]
+forge-std = "1.11.0"
+"@encrypted-types" = "0.0.4"
+"@fhevm-solidity" = "0.14.9"
+"@fhevm-forge" = "0.14.1"
+
+[soldeer]
+remappings_generate = false

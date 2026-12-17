@@ -1,0 +1,45 @@
+{
+  "spike": "0xe76697191a6c2445a352b83dc73e4ff50a31cefe",
+  "at": "2026-12-17T03:44:51.495Z",
+  "runs": [
+    {
+      "run": 1,
+      "tx": "0x84f0e640f9dbd8f0c47b58fb72f8191873aaac183fa722708c8282cacb74c94c",
+      "block": "148932681",
+      "gasUsed": "747477",
+      "encryptMs": 29231,
+      "submitToMinedMs": 5964,
+      "receiptToDecryptedMs": 5519,
+      "decryptAttempts": 1,
+      "decrypted": "1000000",
+      "expected": "1000000",
+      "ok": true
+    },
+    {
+      "run": 2,
+      "tx": "0x189e903e8e75958d94d6dc6e5f983798ab004d4897bf6294ac94504a35d192be",
+      "block": "148932720",
+      "gasUsed": "747453",
+      "encryptMs": 4138,
+      "submitToMinedMs": 5471,
+      "receiptToDecryptedMs": 4640,
+      "decryptAttempts": 1,
+      "decrypted": "1000001",
+      "expected": "1000001",
+      "ok": true
+    },
+    {
+      "run": 3,
+      "tx": "0x74dd59ea124801b4efb34d18024a91e6d4739773d8efdcb7f8fb76ad94f70164",
+      "block": "148932746",
+      "gasUsed": "747453",
+      "encryptMs": 3747,
+      "submitToMinedMs": 5585,
+      "receiptToDecryptedMs": 5688,
+      "decryptAttempts": 1,
+      "decrypted": "1000002",
+      "expected": "1000002",
+      "ok": true
+    }
+  ]
+}

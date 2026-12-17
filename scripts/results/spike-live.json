@@ -1,0 +1,215 @@
+{
+  "target": "live",
+  "rpc": "https://bsc-testnet-rpc.publicnode.com",
+  "startedAt": "2026-12-17T03:41:09.833Z",
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+    "cUSDCMock": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "ACL": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36",
+    "spikePay": "0xe76697191a6c2445a352b83dc73e4ff50a31cefe"
+  },
+  "steps": [
+    {
+      "step": "fund agent gas",
+      "tx": "0x4b4bde784edc2348cf573fd78090cef1616d02ce8520b296198bdc768c0a2293",
+      "value": "0.004 tBNB"
+    },
+    {
+      "step": "USDCMock.mint",
+      "tx": "0xb7ca83d63cb0f0ca7bbd97da92d032d0b3468cb9ac05dd8ccb29ccb707c366e0",
+      "gasUsed": "52575",
+      "block": "148932295",
+      "hcuMeteredInBlock": "0",
+      "ms": 1468
+    },
+    {
+      "step": "USDCMock.approve",
+      "tx": "0x1cd8a44306a5db43d3df63126a96f86ea0854561d09a8336d48c329f93a0e786",
+      "gasUsed": "46892",
+      "block": "148932299",
+      "hcuMeteredInBlock": "0",
+      "ms": 2932
+    },
+    {
+      "step": "cUSDCMock.wrap",
+      "tx": "0xa2d73f4ecb64a1744153c42564c275a96cc8ea11ea9bc93a6d9ca61e47fb7264",
+      "gasUsed": "374961",
+      "block": "148932306",
+      "hcuMeteredInBlock": "586096",
+      "ms": 1613
+    },
+    {
+      "step": "deploy SpikePay",
+      "tx": "0xc12694ea89192251efd5e6cef639b1f20d68e401ef3fb981cbdb8b7a724a92e1",
+      "gasUsed": "1233111",
+      "address": "0xe76697191a6c2445a352b83dc73e4ff50a31cefe",
+      "ms": 6528
+    },
+    {
+      "step": "cUSDCMock.setOperator",
+      "tx": "0x49267d945bde25e11fc9901c804e08f1bfbaff718235e35a5ee3bc794c6cbf24",
+      "gasUsed": "51210",
+      "block": "148932326",
+      "hcuMeteredInBlock": "0",
+      "ms": 5961
+    },
+    {
+      "step": "encrypt amount+cap (in cap)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 31339
+    },
+    {
+      "step": "pay() in cap (A1, A3, A5)",
+      "tx": "0x7e7a90164477db68faf20c129d1d1b1f23823106643156ee0473048ce2a5132d",
+      "gasUsed": "813820",
+      "block": "148932409",
+      "hcuMeteredInBlock": "952128",
+      "ms": 2414
+    },
+    {
+      "step": "encrypt amount+cap (over cap)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 4993
+    },
+    {
+      "step": "pay() over cap",
+      "tx": "0xe96d4e5ee902cd59df2a7b3cc1d90e50608ea96aed144e9b48a9de07c0e6a3c1",
+      "gasUsed": "747473",
+      "block": "148932432",
+      "hcuMeteredInBlock": "2191192",
+      "ms": 5155
+    },
+    {
+      "step": "encrypt amount+cap (A3 probe)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 3999
+    },
+    {
+      "step": "encrypt for wrong user (A5 probe)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 5994
+    },
+    {
+      "step": "encrypt perTx+period caps (owner)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 3975
+    },
+    {
+      "step": "setCaps() (A5 owner side)",
+      "tx": "0xb1bc8d3a3476578a9fd9d2c9c673ea859734e60497728b1dc2dfb142407c7581",
+      "gasUsed": "567388",
+      "block": "148932475",
+      "hcuMeteredInBlock": "64",
+      "ms": 5430
+    },
+    {
+      "step": "encrypt amount (payFull 1)",
+      "handles": 1,
+      "proofBytes": 230,
+      "ms": 4643
+    },
+    {
+      "step": "payFull() #1 (A4)",
+      "tx": "0x241620342c42d237e768e45d406c4a6b84120ec3543bb5a33dfb09327cccd5ad",
+      "gasUsed": "885671",
+      "block": "148932504",
+      "hcuMeteredInBlock": "1654096",
+      "ms": 6026
+    },
+    {
+      "step": "encrypt amount (payFull 2)",
+      "handles": 1,
+      "proofBytes": 230,
+      "ms": 4625
+    },
+    {
+      "step": "payFull() #2 (A4, warm)",
+      "tx": "0x19c4d6cda52b62ced6f0b9c5d87db5dce560943a95b9f898977f0ff12d261e12",
+      "gasUsed": "885671",
+      "block": "148932521",
+      "hcuMeteredInBlock": "1654096",
+      "ms": 1568
+    }
+  ],
+  "checks": {
+    "isOperator": true,
+    "transferredIn": "0x85c8ba41ce9bf879e58482b8537de760eb1a5ddbf7ff00000000000000610500",
+    "acl_transferred": {
+      "merchant": true,
+      "owner": true,
+      "token": true,
+      "spikePay": false,
+      "agent": false
+    },
+    "acl_spent": {
+      "spikePay": true,
+      "owner": true,
+      "merchant": true,
+      "agent": false
+    },
+    "spentHandle": "0x961055cf255f3581874a6ca685633a31a2847b97abff00000000000000610500",
+    "merchantBalanceHandle": "0x961055cf255f3581874a6ca685633a31a2847b97abff00000000000000610500",
+    "spentCollidesWithMerchantBalance": true,
+    "A3_withoutTransientGrant": {
+      "revertData": "0x9de3392cd1fa583489cf14c258d395a64bccb014815d7e0bd8ff00000000000000610500000000000000000000000000bd875fbc6048461f703691793049da082cef9e78",
+      "decoded": {
+        "name": "ACLNotAllowed",
+        "args": [
+          "0xd1fa583489cf14c258d395a64bccb014815d7e0bd8ff00000000000000610500",
+          "0xbD875FBC6048461f703691793049Da082CeF9e78"
+        ]
+      }
+    },
+    "A5_wrongUserProof": {
+      "revertData": "0xbf18af430000000000000000000000004958a507226625cb3e0b504b337fda4f5dda3669"
+    }
+  },
+  "decryption": {
+    "merchant": {
+      "ms": 5584,
+      "attempts": 1,
+      "afterBlock": "148932521",
+      "values": [
+        {
+          "label": "in-cap transferred",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        },
+        {
+          "label": "over-cap transferred",
+          "value": "0",
+          "expected": "0",
+          "ok": true
+        },
+        {
+          "label": "payFull #2 transferred",
+          "value": "20000000",
+          "expected": "20000000",
+          "ok": true
+        }
+      ]
+    },
+    "owner": {
+      "ms": 3283,
+      "attempts": 1,
+      "afterBlock": "148932521",
+      "values": [
+        {
+          "label": "spent (owner, via SpikePay)",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        }
+      ]
+    }
+  },
+  "finishedAt": "2026-12-17T03:43:10.306Z"
+}

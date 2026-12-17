@@ -1,0 +1,171 @@
+{
+  "target": "anvil",
+  "rpc": "anvil fork of chain 97",
+  "startedAt": "2026-12-17T03:38:25.377Z",
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+    "cUSDCMock": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "ACL": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36",
+    "spikePay": "0x9b1e6cffecbf00b2e432414ace53f3d4594df62b"
+  },
+  "steps": [
+    {
+      "step": "USDCMock.mint",
+      "tx": "0xc97cd7dcd2466dade4494a53bcfb0809492a91bc6b4e54cc9cfabb4cb686a3d9",
+      "gasUsed": "52575",
+      "block": "148931908",
+      "hcuMeteredInBlock": "0",
+      "ms": 1194
+    },
+    {
+      "step": "USDCMock.approve",
+      "tx": "0x6d5912af28380457d891c81f9ccd9f7c0084e91a323cc62e4db471578d82fae6",
+      "gasUsed": "46892",
+      "block": "148931909",
+      "hcuMeteredInBlock": "0",
+      "ms": 393
+    },
+    {
+      "step": "cUSDCMock.wrap",
+      "tx": "0xf6dac17eb9fac7f2e1a308d0b8f79365e75fba26f8def9bee90529fb2a0455ab",
+      "gasUsed": "374961",
+      "block": "148931910",
+      "hcuMeteredInBlock": "586096",
+      "ms": 10148
+    },
+    {
+      "step": "deploy SpikePay",
+      "tx": "0x7981432a51e0e79a56fe76813f2eada492b99d3bed9c8a261d410a3d9d1e4e88",
+      "gasUsed": "1233111",
+      "address": "0x9b1e6cffecbf00b2e432414ace53f3d4594df62b",
+      "ms": 328
+    },
+    {
+      "step": "cUSDCMock.setOperator",
+      "tx": "0xc16b0a2a132c9bc74a05263e69e2feb51a8b7134d01b37829cb5bfdb2d720a77",
+      "gasUsed": "51198",
+      "block": "148931912",
+      "hcuMeteredInBlock": "0",
+      "ms": 238
+    },
+    {
+      "step": "encrypt amount+cap (in cap)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 22126
+    },
+    {
+      "step": "pay() in cap (A1, A3, A5)",
+      "tx": "0xde088f76a15c19e77ad1ba94264c1a133e765236d1d153282f090a2882541be3",
+      "gasUsed": "813808",
+      "block": "148931913",
+      "hcuMeteredInBlock": "952128",
+      "ms": 7753
+    },
+    {
+      "step": "encrypt amount+cap (over cap)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 4747
+    },
+    {
+      "step": "pay() over cap",
+      "tx": "0x20c8584273c8289f6eb1af09ef281909fb8f9447e00e046be3fcf3f42c424610",
+      "gasUsed": "747465",
+      "block": "148931914",
+      "hcuMeteredInBlock": "952064",
+      "ms": 6277
+    },
+    {
+      "step": "encrypt amount+cap (A3 probe)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 4475
+    },
+    {
+      "step": "encrypt for wrong user (A5 probe)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 7232
+    },
+    {
+      "step": "encrypt perTx+period caps (owner)",
+      "handles": 2,
+      "proofBytes": 262,
+      "ms": 3998
+    },
+    {
+      "step": "setCaps() (A5 owner side)",
+      "tx": "0xdbc38e5b3ae0065a4010fcae5c77cd99b3cf2d1fe5f8e93de696a2d2c1ec231b",
+      "gasUsed": "567376",
+      "block": "148931915",
+      "hcuMeteredInBlock": "64",
+      "ms": 5362
+    },
+    {
+      "step": "encrypt amount (payFull 1)",
+      "handles": 1,
+      "proofBytes": 230,
+      "ms": 5136
+    },
+    {
+      "step": "payFull() #1 (A4)",
+      "tx": "0x7cb03ab3714fb8d973e34421f0c590f707f40b92b029368b01bd64bdf1b79968",
+      "gasUsed": "885683",
+      "block": "148931916",
+      "hcuMeteredInBlock": "1654096",
+      "ms": 5936
+    },
+    {
+      "step": "encrypt amount (payFull 2)",
+      "handles": 1,
+      "proofBytes": 230,
+      "ms": 3895
+    },
+    {
+      "step": "payFull() #2 (A4, warm)",
+      "tx": "0x59bf4ba672c89e4421a34048dc7af30834d6328a12d165d88893844bffd0fea1",
+      "gasUsed": "885647",
+      "block": "148931917",
+      "hcuMeteredInBlock": "1654096",
+      "ms": 6688
+    }
+  ],
+  "checks": {
+    "isOperator": true,
+    "transferredIn": "0x9bd173d55ddaff7acd04a3ae4693cab70a249afee6ff00000000000000610500",
+    "acl_transferred": {
+      "merchant": true,
+      "owner": true,
+      "token": true,
+      "spikePay": false,
+      "agent": false
+    },
+    "acl_spent": {
+      "spikePay": true,
+      "owner": true,
+      "merchant": true,
+      "agent": false
+    },
+    "spentHandle": "0x5fdc904ee8f575b3ae9ab29a79a067ded3061cd978ff00000000000000610500",
+    "merchantBalanceHandle": "0x5fdc904ee8f575b3ae9ab29a79a067ded3061cd978ff00000000000000610500",
+    "spentCollidesWithMerchantBalance": true,
+    "A3_withoutTransientGrant": {
+      "revertData": "0x9de3392c86d15551dc6959bcbb0b9be9696be5ae5b20b6b93cff00000000000000610500000000000000000000000000bd875fbc6048461f703691793049da082cef9e78",
+      "decoded": {
+        "name": "ACLNotAllowed",
+        "args": [
+          "0x86d15551dc6959bcbb0b9be9696be5ae5b20b6b93cff00000000000000610500",
+          "0xbD875FBC6048461f703691793049Da082CeF9e78"
+        ]
+      }
+    },
+    "A5_wrongUserProof": {
+      "revertData": "0xbf18af43000000000000000000000000ddb431dd15f7813f46c72cf780985571f42de21c"
+    }
+  },
+  "decryption": "skipped on anvil: the handles exist only on the local fork, the KMS never saw them",
+  "finishedAt": "2026-12-17T03:40:02.679Z"
+}

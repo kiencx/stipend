@@ -1,0 +1,19 @@
+{
+  "name": "stipend-spike-scripts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "G0 spike: live checks against BSC testnet (chain 97) with @zama-fhe/sdk",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@zama-fhe/sdk": "3.9.2",
+    "viem": "^2.58.13"
+  },
+  "scripts": {
+    "spike:anvil": "node spike.mjs --target anvil",
+    "spike:live": "node spike.mjs --target live",
+    "anvil:fork": "anvil --fork-url ${BNB_SMART_CHAIN_TESTNET_RPC_URL:-https://bsc-testnet-rpc.publicnode.com} --port 8545 --silent"
+  }
+}
