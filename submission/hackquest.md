@@ -157,7 +157,7 @@ Zama
 | Live demo | https://stipend-theta.vercel.app |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
 | Demo video | https://youtu.be/JkpdtOnT57g |
-| X thread | X_THREAD_URL |
+| X thread | https://x.com/Kiencx999/status/2133583296231874911 |
 
 ## Contracts on BNB Smart Chain testnet (chain 97)
 

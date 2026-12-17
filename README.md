@@ -6,7 +6,7 @@
 **Encrypted spending allowances for AI agents**, on BNB Smart Chain testnet (chain 97) with the Zama Protocol (FHEVM).
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-Demo video: https://youtu.be/JkpdtOnT57g · X thread: link coming
+Demo video: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
