@@ -36,8 +36,8 @@ transferred = token.confidentialTransferFrom(owner, merchant, approved)
 spent      += transferred                                              // what actually moved
 ```
 
-It never branches or reverts on an encrypted value, so an accepted and a refused payment cost the same gas and look the
-same on chain.
+It never branches or reverts on an encrypted value, so an accepted and a refused payment use the same execution gas and HCU and look
+the same on chain.
 
 ## The HTTP 402 flow
 

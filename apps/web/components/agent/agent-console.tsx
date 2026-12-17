@@ -490,8 +490,8 @@ function CapsProbe({ walletClient, allowance }: { walletClient: WalletClient; al
     <Card className="p-5">
       <h2 className="font-semibold">Can the agent read its own caps?</h2>
       <p className="mt-1 text-[13px] text-muted">
-        It asks the Zama relayer to decrypt the caps of allowance #{allowance.id.toString()} with its own key. The ACL lists only the owner, the
-        viewers and Stipend for those handles.
+        It asks to decrypt the caps of allowance #{allowance.id.toString()} with its own key; the SDK checks the on-chain ACL first. The ACL lists
+        only the owner, the viewers and Stipend for those handles.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button

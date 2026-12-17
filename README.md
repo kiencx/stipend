@@ -6,7 +6,7 @@
 **Encrypted spending allowances for AI agents**, on BNB Smart Chain testnet (chain 97) with the Zama Protocol (FHEVM).
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-Demo video: (link added at submission) · X post: (link added at submission)
+Demo video: link coming · X thread: link coming
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
@@ -96,7 +96,7 @@ viewers (auditors) who can decrypt caps and spending. Components, trust boundari
 
 [`packages/mcp`](packages/mcp/README.md) (`@stipend/mcp`) is a stdio MCP server with `stipend_fetch(url)`,
 `stipend_pay(invoice)` and `stipend_status()`. It pays HTTP 402 invoices from the allowance with a hard client-side price limit
-and a required list of merchants, and never returns the key or an invoice secret. It works with any stdio MCP client;
+and a required list of merchants, and never returns the key or an invoice secret. It is a standard stdio MCP server;
 configuration for Claude Code and Claude Desktop is in [`packages/mcp/README.md`](packages/mcp/README.md). A scripted MCP
 client bought from the deployed demo merchant with it: [`docs/leak-lab-mcp.md`](docs/leak-lab-mcp.md).
 
@@ -136,7 +136,7 @@ and test: [`docs/security-review.md`](docs/security-review.md).
   its "receipt" and have Stipend grant it to the agent (finding R1). Stipend now accepts a receipt only if the token holds
   it persistently, which an honest receipt always does.
 - **Never branch on a ciphertext.** An over-cap payment moves an encrypted 0 instead of reverting; the merchant learns the
-  outcome by decrypting its receipt. Accepted and refused payments use the same gas and HCU.
+  outcome by decrypting its receipt. Accepted and refused payments use the same execution gas and the same HCU.
 - **The decryption context matters.** Caps and spending are decrypted with Stipend as the contract; a payment's receipt
   with the token, because the token holds it and Stipend has only transient access during `pay`.
 - **Key loading is the slow part.** Before the first encryption the SDK downloads the FHE public key and verifies it

@@ -108,7 +108,7 @@ under COOP `same-origin`; the app only offers injected wallets.
 
 ## SDK changes (internal review notes, and what the web app needed)
 
-All in `packages/sdk`; tests in `test/g3-hardening.test.ts` (28 new tests; 121 unit tests in total, plus the 7 read-only network tests,
+All in `packages/sdk`; tests in `test/g3-hardening.test.ts` (28 new tests; 121 unit tests in total at the time of this record, 129 at commit `c11b30b`, plus the 7 read-only network tests,
 all passing).
 
 | Change | Where |

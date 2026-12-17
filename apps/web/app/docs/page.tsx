@@ -88,7 +88,7 @@ export default function DocsPage() {
             <P>
               On <C>pay()</C> the agent sends its price encrypted under an input proof bound to Stipend and to the agent&apos;s address. The
               contract computes, on ciphertexts, whether the amount fits both caps and selects either the amount or 0. It never branches or
-              reverts on an encrypted value, so an accepted and a refused payment cost the same gas and look identical on chain. What moved is
+              reverts on an encrypted value, so an accepted and a refused payment cost the same execution gas and the same HCU and look identical on chain. What moved is
               recorded as <C>transferred</C>, and spending grows by what actually moved, not by what was asked.
             </P>
             <Code label="Stipend.pay(), simplified">{PAY_SNIPPET}</Code>

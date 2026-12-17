@@ -81,7 +81,7 @@ configuration: [`packages/mcp/README.md`](../packages/mcp/README.md).
   unless listed: the server runs next to the user's own services. Names that resolve to private addresses are not detected
   (no DNS lookup); the README says so and recommends the allowlist.
 
-Tests: `pnpm --filter @stipend/mcp test`, 19 tests: config validation, price limit cannot be raised, lower per-call limit,
+Tests: `pnpm --filter @stipend/mcp test`, 19 tests at the time of this record (23 at commit `c11b30b`): config validation, price limit cannot be raised, lower per-call limit,
 unexpected payTo refused, origin allowlist, non-http URLs and private hosts refused, pay + receipt + resume, status, proof
 binding (other origin, other path, unbound `stipend_pay` with and without an origin list, `resource_url`), `redirect` on
 every tool request, the three tools through a real MCP `Client` over an in-memory transport, and the real SDK agent against
@@ -187,7 +187,7 @@ installing Foundry v1.10.1).
 
 The `js` steps were first simulated on a clean copy of the would-be-committed tree (`git ls-files -co --exclude-standard`
 copied to a fresh repository; no `.env`, no `contracts/out`, no `node_modules`) with Foundry 1.10.1, Node 22.13 and pnpm
-10.3.0: forge build, install, build, typecheck, lint, test (SDK 122, MCP 19, web 36), web build all passed; the unit suite
+10.3.0: forge build, install, build, typecheck, lint, test (SDK 122, MCP 19, web 36; counts at the time of this record; at commit `c11b30b`: SDK 129, web 52, MCP 23), web build all passed; the unit suite
 passed (87). The workflow has since run green on GitHub for the pushed commits.
 
 ## Test runs (local production build, `next build && next start` on :3100)
@@ -196,7 +196,7 @@ passed (87). The workflow has since run green on GitHub for the pushed commits.
 |---|---|
 | `pnpm typecheck` (sdk, mcp, web, merchant-demo, browser-check) | pass |
 | `pnpm lint` (web) | pass |
-| `pnpm test` | SDK 122, web 36 (new: wallet options and reconnect target, Leak Lab rules and recorded run, rate limit), MCP 19: all pass |
+| `pnpm test` | SDK 122, web 36 (new: wallet options and reconnect target, Leak Lab rules and recorded run, rate limit), MCP 19: all pass (counts at the time of this record; at commit `c11b30b`: SDK 129, web 52, MCP 23) |
 | `FOUNDRY_PROFILE=unit forge test` | 87 passed (unit only) |
 | `BNB_SMART_CHAIN_TESTNET_RPC_URL=… forge test` (full suite, unit + fork) | 109 passed |
 | `E2E_BASE_URL=http://localhost:3100 pnpm exec playwright test` (all 6 specs, one run, 4.0 min) | 6 passed |

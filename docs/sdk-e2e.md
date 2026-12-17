@@ -102,7 +102,7 @@ The cold first encryption was 29 s in the feasibility spike; today it was ~9 s. 
 
 ## Other checks
 
-- `pnpm test` (93 unit tests, no network; runs `gen:check` first).
+- `pnpm test` (93 unit tests at the time of this record, 129 at commit `c11b30b`; no network; runs `gen:check` first).
 - `pnpm test:network` (7 tests, read-only): the contract smoke run's real payments of allowance 1 verified through `merchant.verifyPayment` (with `finalized` finality): the in-cap one decrypts to 25 and settles; a replay is `invoice_used`; the over-cap one is `payment_refused`; a higher price is `underpaid`; the agent posing as merchant gets `wrong_merchant`; another invoice id gets `wrong_invoice`; the agent decrypts its own receipt (25) and gets `NotEntitledError` on the caps.
 - `scripts/g1-smoke.mjs --target anvil` still runs from the workspace (anvil fork of chain 97, v2 addresses): all checks passed. The committed `scripts/results/g1-smoke-anvil.json` was left unchanged.
 - Contracts: `FOUNDRY_PROFILE=unit forge test`: 87 passed, including the new `test/unit/StipendSecurityR1c.t.sol`. The comment-only change to `Stipend.sol` leaves the bytecode identical to the deployed v2 (compared with immutables masked); no redeploy.
