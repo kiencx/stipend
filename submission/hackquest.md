@@ -1,6 +1,6 @@
 # HackQuest submission text
 
-Ready to paste. Placeholders are in CAPITALS: `VIDEO_URL`, `X_THREAD_URL`, `TEAM`.
+Ready to paste.
 
 ## Project name
 
@@ -186,4 +186,5 @@ BscScan verification commands are in `docs/deployment.md`.
 
 ## Team
 
-TEAM
+Kiencx (solo): contracts, SDK, web app, MCP server, documentation and video.
+GitHub: https://github.com/kiencx · X: https://x.com/Kiencx999
