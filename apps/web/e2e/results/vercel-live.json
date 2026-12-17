@@ -1,0 +1,93 @@
+{
+  "at": "2026-12-17T08:55:48.962Z",
+  "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+  "allowanceId": 8,
+  "agent": "0x7033C57Bf4fe4365CB125ef3331da6Cf92d7a273",
+  "faucet": "cooldown",
+  "steps": [
+    {
+      "step": "landing renders",
+      "ms": 2154
+    },
+    {
+      "step": "docs render",
+      "ms": 1914
+    },
+    {
+      "step": "connect wallet",
+      "ms": 117
+    },
+    {
+      "step": "faucet (or cooldown shown)",
+      "ms": 808,
+      "note": "cooldown"
+    },
+    {
+      "step": "authorize Stipend as operator (3 days)",
+      "ms": 319
+    },
+    {
+      "step": "create allowance (encrypt caps + tx)",
+      "ms": 16642,
+      "note": "allowance 8"
+    },
+    {
+      "step": "agent: in-cap purchase delivered",
+      "ms": 13780
+    },
+    {
+      "step": "agent: over-cap purchase refused (contract moved 0)",
+      "ms": 16512
+    },
+    {
+      "step": "agent: decrypting its own caps is refused",
+      "ms": 2340
+    },
+    {
+      "step": "agent: decrypts its own receipts (1.50 and 0)",
+      "ms": 5990
+    },
+    {
+      "step": "owner: decrypt caps and spending",
+      "ms": 5943
+    },
+    {
+      "step": "owner: payment history, receipts decrypted",
+      "ms": 4479
+    },
+    {
+      "step": "merchant view shows the receipt",
+      "ms": 1413
+    }
+  ],
+  "ownerTxs": [
+    "0x2d6d98beada37a97a4a6b768dd49d996901e24dfa135a1525406a2a78ccc8d44",
+    "0x2d11d354774104c14a16b87f05bf6dd9025a6f9ef4e681f2059bc79572b0d7da"
+  ],
+  "agentTxs": {
+    "inCap": "0xa92b4d3c89274c3656dcc34785f6fe021300983b7d5b4ba5f5f633ab8eccc750",
+    "overCap": "0x768512ce9ed338ba464b9875ee90978b2e907d62e67b6e1c0be9229425d5bfd7"
+  },
+  "sweepTx": "0x6837ee0f566d85724c6ebbcc801917781f290ab071f613ad7af1ce377107aa26",
+  "tbnb": {
+    "ownerBefore": "0.09130777106",
+    "ownerAfter": "0.09100736978",
+    "spent": "0.00030040128",
+    "forwardedToAgent": "0.0005"
+  },
+  "walletMethods": {
+    "wallet_requestPermissions": 1,
+    "eth_requestAccounts": 1,
+    "eth_chainId": 4,
+    "eth_accounts": 1,
+    "eth_sendTransaction": 2,
+    "eth_signTypedData_v4": 2
+  },
+  "walletErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()"
+  ],
+  "baseURL": "https://stipend-theta.vercel.app"
+}

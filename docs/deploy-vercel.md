@@ -61,3 +61,10 @@ Replace `$URL` with the deployment URL.
 6. One purchase: create an allowance for a demo agent (forward 0.002 tBNB), open the demo agent, buy the 1.50 quote:
    the log ends with "delivered"; the 8.00 report ends with "refused"; the merchant page lists both.
 7. Function logs show only `GET /api/merchant/<product> -> <status>` lines: no amounts, keys or invoice secrets.
+
+## First production deployment (17 Dec 2026)
+
+Deployed at https://stipend-theta.vercel.app. Smoke checks 1–4 passed (catalog 200, quote 402 with a `0x5e` secret,
+CSP nonce plus COOP/COEP headers, ledger amounts decrypted server-side, so the WASM files are traced). The purchase-flow
+and 390 px layout Playwright specs passed against the live URL (`E2E_BASE_URL=https://stipend-theta.vercel.app`,
+allowance #8); the run's transactions are in `apps/web/e2e/results/vercel-live.json`.
