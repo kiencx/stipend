@@ -1,0 +1,42 @@
+{
+  "name": "@stipend/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stipend web app: landing, owner console, demo agent, merchant view, docs, and the demo merchant API (Next.js route handlers)",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "scan:keys": "node scripts/scan-keys.mjs"
+  },
+  "dependencies": {
+    "@stipend/sdk": "workspace:*",
+    "@tanstack/react-query": "5.108.7",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "viem": "2.58.13",
+    "wagmi": "3.7.12"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -37,12 +37,22 @@ export class FileInvoiceStore extends MemoryInvoiceStore {
     this.path = path;
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path)) {
-      for (const line of readFileSync(path, "utf8").split("\n")) {
-        if (!line.trim()) continue;
-        const e = JSON.parse(line) as { id: string; r?: InvoiceRecord };
+      const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.trim());
+      lines.forEach((line, i) => {
+        let e: { id: string; r?: InvoiceRecord };
+        try {
+          e = JSON.parse(line) as { id: string; r?: InvoiceRecord };
+          if (typeof e?.id !== "string") throw new Error("journal entry without id");
+        } catch (err) {
+          // A crash during appendFileSync can leave the LAST line torn. That change was never acknowledged (the request
+          // that made it failed), so dropping it is safe; the compaction below rewrites the file without it. A bad line
+          // anywhere else is corruption: refuse to start rather than forget a settled invoice.
+          if (i === lines.length - 1) return;
+          throw new Error(`invoice journal ${path} is corrupt at line ${i + 1}`, { cause: err });
+        }
         if (e.r) this.records.set(e.id, e.r);
         else this.records.delete(e.id);
-      }
+      });
       for (const [id, r] of this.records) {
         if (r.state === "verifying") {
           const { paidByAllowanceId: _p, txHash: _t, ...rest } = r;

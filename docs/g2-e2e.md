@@ -31,7 +31,7 @@ Keys come from the gitignored root `.env` (owner `DEPLOYER_PRIVATE_KEY`, agent `
 
 **Other changes from the review:** unknown transactions are waited for 5 s at most (`receiptWaitMs`); records are pruned 10 min after their invoice expires (an unknown invoice is never delivered, so pruning is safe for single use); `FileInvoiceStore` appends one JSON line per change and compacts on load and when the journal grows past 4× the live records; a failed paid retry throws `PaymentDeliveryError` with the tx hash and a resumable proof (`fetchWithPay(url, init, { resume: err.proof })`); a per-call `maxPrice` can only tighten the agent-level one; invoices with less than 60 s left are refused by the agent; RPC/wallet failures are `TransactionError`, not `ContractRevertError`; `revoke({ removeOperator: true })` throws `OperatorRemovalError` with the mined revoke's hash if the operator removal fails; `gen:check` runs before the unit tests.
 
-**Privacy of the price.** `requirePayment({ price })` quotes the same price to every requester, so that price is effectively public. The "private quote" of PLAN §2.3 holds only when the merchant calls `createInvoice(price)` per requester.
+**Privacy of the price.** `requirePayment({ price })` quotes the same price to every requester, so that price is effectively public. A private per-requester quote (prices negotiated per customer stay out of other customers' sight) holds only when the merchant calls `createInvoice(price)` per requester.
 
 **For G3 (Vercel).** The in-memory and file stores are single-process. Serverless functions need a shared store whose `transition` is atomic across instances (for example a compare-and-set in Redis/KV or a conditional SQL update); otherwise single use does not hold.
 

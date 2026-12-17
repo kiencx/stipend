@@ -61,7 +61,7 @@ describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(DATA);
-    expect(events).toEqual(["payment_required", "paid", "done"]);
+    expect(events).toEqual(["payment_required", "encrypting", "submitted", "paid", "presenting", "done"]);
     expect(requests).toHaveLength(2);
     expect(requests[0]!.headers.get(ALLOWANCE_HEADER)).toBe("1");
     expect(requests[0]!.headers.get(PAYMENT_HEADER)).toBeNull();

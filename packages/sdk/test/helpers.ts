@@ -137,6 +137,8 @@ export class MockChain {
   nextRevert: Hex | Error | undefined;
   /** Throw this from the next writeContract call. */
   nextWriteError: Error | undefined;
+  /** Throw this from the next waitForTransactionReceipt call (the transaction is still "mined"). */
+  nextReceiptError: Error | undefined;
   allowances = new Map<bigint, { owner: Address; agent: Address }>();
   private nextId = 1n;
 
@@ -173,7 +175,14 @@ export class MockChain {
         if (!r) throw new TransactionReceiptNotFoundError({ hash });
         return r;
       },
-      waitForTransactionReceipt: async ({ hash }: { hash: Hex }) => c.receipts.get(hash.toLowerCase())!,
+      waitForTransactionReceipt: async ({ hash }: { hash: Hex }) => {
+        if (c.nextReceiptError) {
+          const e = c.nextReceiptError;
+          c.nextReceiptError = undefined;
+          throw e;
+        }
+        return c.receipts.get(hash.toLowerCase())!;
+      },
       estimateContractGas: async () => {
         if (c.nextRevert) {
           const data = c.nextRevert;

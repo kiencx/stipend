@@ -1,0 +1,34 @@
+// Public configuration shared by the client, the server and the CSP. No secrets here: everything in this file ends up
+// in the browser bundle.
+import { deployment } from "@stipend/sdk";
+
+export { KEY_BUCKET_URL, RELAYER_URL, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
+
+export const CHAIN_ID = 97;
+
+export const EXPLORER_URL = "https://testnet.bscscan.com";
+export const TBNB_FAUCET_URL = "https://www.bnbchain.org/en/testnet-faucet";
+/** Set NEXT_PUBLIC_REPO_URL at deploy time. Empty: the UI shows "source link added at submission". */
+export const REPO_URL = process.env.NEXT_PUBLIC_REPO_URL || "";
+
+/** Stipend's contracts come from the SDK's generated deployment (contracts/deployments/97.json). The rest are Zama's
+ *  published protocol addresses on chain 97 (docs.zama.org, "chains and RPC"). */
+export const ADDRESSES = {
+  stipend: deployment.stipend,
+  faucet: deployment.stipendFaucet,
+  token: deployment.token,
+  registry: "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
+  acl: "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36",
+  executor: "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08",
+  inputVerifier: "0xDd378841F0125656b97818d9d371e1027Df4c424",
+  kmsVerifier: "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB",
+} as const;
+
+export const TOKEN_SYMBOL = "cUSDCMock";
+export const TOKEN_DECIMALS = 6;
+
+/** Gas the console suggests forwarding to a demo agent: about 18 payments at 0.12 gwei. */
+export const DEMO_AGENT_GAS = "0.002";
+
+export const txUrl = (hash: string) => `${EXPLORER_URL}/tx/${hash}`;
+export const addressUrl = (address: string) => `${EXPLORER_URL}/address/${address}`;

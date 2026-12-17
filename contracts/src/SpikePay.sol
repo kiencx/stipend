@@ -6,12 +6,12 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984Legacy} from "./interfaces/IERC7984Legacy.sol";
 
 /// @title SpikePay (G0 spike only, NOT the production Stipend contract)
-/// @notice Exercises the non-custodial operator design of PLAN.md section 6 against the real cUSDCMock on chain 97:
+/// @notice Exercises the non-custodial operator design (docs/spike.md) against the real cUSDCMock on chain 97:
 ///         this contract is an ERC-7984 operator of `owner`, computes an approved amount under FHE, and pulls it with
 ///         `confidentialTransferFrom(owner, merchant, approved)`.
 /// @dev Two payment paths:
 ///      - `pay`: the minimal path. Amount and cap arrive as two values under ONE input proof (assumption A5).
-///      - `payFull`: the PLAN 6.3 arithmetic (per-tx cap, period room, spent-in-period, lifetime), to size HCU (A4).
+///      - `payFull`: the full pay() arithmetic (per-tx cap, period room, spent-in-period, lifetime), to size HCU (A4).
 ///      `payWithoutTokenAllow` omits `FHE.allowTransient(approved, token)` to observe the revert that A3 predicts.
 contract SpikePay is ZamaBscConfig {
     IERC7984Legacy public immutable token;
@@ -22,7 +22,7 @@ contract SpikePay is ZamaBscConfig {
     euint64 public spent;
     euint64 public lastTransferred;
 
-    // Full path state (PLAN 6.3).
+    // Full path state (full pay() arithmetic).
     euint64 public perTxCap;
     euint64 public periodCap;
     euint64 public spentInPeriod;
@@ -88,7 +88,7 @@ contract SpikePay is ZamaBscConfig {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Full path: PLAN 6.3 arithmetic, used to size HCU and gas.
+    // Full path: the full pay() arithmetic, used to size HCU and gas.
     // ---------------------------------------------------------------------------------------------------------------
 
     /// @notice Owner sets both caps with ONE input proof carrying two euint64 values (A5, owner side).

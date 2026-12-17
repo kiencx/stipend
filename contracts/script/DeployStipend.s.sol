@@ -22,7 +22,7 @@ import {IERC7984Legacy} from "../src/interfaces/IERC7984Legacy.sol";
 /// Note: forge runs this function as a simulation before broadcasting, so the JSON is written even if the broadcast
 /// then fails. Check the receipts (broadcast/…/run-latest.json) before trusting the file.
 contract DeployStipend is Script {
-    /// @dev cUSDCMock proxy on chain 97 (PLAN.md §4.1, re-checked in G0).
+    /// @dev cUSDCMock proxy on chain 97 (re-checked on chain in G0, docs/spike.md).
     address internal constant CUSDC_MOCK = 0xbD875FBC6048461f703691793049Da082CeF9e78;
     /// @dev 100 test dollars (6 decimals) per claim.
     uint256 internal constant FAUCET_AMOUNT = 100e6;

@@ -1,0 +1,92 @@
+{
+  "at": "2026-12-17T08:26:17.883Z",
+  "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+  "allowanceId": 7,
+  "agent": "0x880CC8da2e74F5E277BCcd0f1347ECe6F7256704",
+  "faucet": "cooldown",
+  "steps": [
+    {
+      "step": "landing renders",
+      "ms": 1441
+    },
+    {
+      "step": "docs render",
+      "ms": 1544
+    },
+    {
+      "step": "connect wallet",
+      "ms": 94
+    },
+    {
+      "step": "faucet (or cooldown shown)",
+      "ms": 825,
+      "note": "cooldown"
+    },
+    {
+      "step": "authorize Stipend as operator (3 days)",
+      "ms": 49
+    },
+    {
+      "step": "create allowance (encrypt caps + tx)",
+      "ms": 22202,
+      "note": "allowance 7"
+    },
+    {
+      "step": "agent: in-cap purchase delivered",
+      "ms": 16521
+    },
+    {
+      "step": "agent: over-cap purchase refused (contract moved 0)",
+      "ms": 14579
+    },
+    {
+      "step": "agent: decrypting its own caps is refused",
+      "ms": 4904
+    },
+    {
+      "step": "agent: decrypts its own receipts (1.50 and 0)",
+      "ms": 5403
+    },
+    {
+      "step": "owner: decrypt caps and spending",
+      "ms": 4870
+    },
+    {
+      "step": "owner: payment history, receipts decrypted",
+      "ms": 4487
+    },
+    {
+      "step": "merchant view shows the receipt",
+      "ms": 6930
+    }
+  ],
+  "ownerTxs": [
+    "0xe911a00fa443aaf28e49e558c4c54f7861fe75ca4ea1fb9ee779852f158cb476",
+    "0x215f04dd0475ee62d48e82707fbe6618c847c5c0513935ede377bda3099a19fe"
+  ],
+  "agentTxs": {
+    "inCap": "0xb1906abf8a9abb230d37174830c6e9c285833bb164d121e13082f02ef07f44ff",
+    "overCap": "0xc8e113a6f7311e7f8afe09b32385aa187e0700193e1455f7e5b924eb32693607"
+  },
+  "sweepTx": "0x4940537a76f13a7ae56a97f99f9a72f68607328dfc768b5e828932c0f3df4b7f",
+  "tbnb": {
+    "ownerBefore": "0.0916081709",
+    "ownerAfter": "0.09130777106",
+    "spent": "0.00030039984",
+    "forwardedToAgent": "0.0005"
+  },
+  "walletMethods": {
+    "wallet_requestPermissions": 1,
+    "eth_requestAccounts": 1,
+    "eth_chainId": 4,
+    "eth_accounts": 1,
+    "eth_sendTransaction": 2,
+    "eth_signTypedData_v4": 2
+  },
+  "walletErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)"
+  ]
+}

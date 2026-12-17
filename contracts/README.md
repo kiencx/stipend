@@ -32,7 +32,7 @@ Owner functions: `updateCaps` (keeps spending), `setMerchants`, `setAllowlistEna
 
 ## Who can decrypt what
 
-This replaces the table in PLAN.md §6.5. "ACL" means the protocol's access list: user decryption needs the user AND the decryption context (`contractAddress`) to hold persistent access to the handle.
+"ACL" means the protocol's access list: user decryption needs the user AND the decryption context (`contractAddress`) to hold persistent access to the handle.
 
 | Data | Owner | Agent | Merchant | Viewer | Outsider |
 |---|---|---|---|---|---|
@@ -74,12 +74,12 @@ Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, 
 | 8 | `updateCaps` never touches the accumulators; they change only in `createAllowance` and at period rollover. `room` uses `min`, so lowering the cap below what was spent leaves zero room instead of wrapping. | `updateCaps`, `_approvedAmount` |
 | 9 | No function takes a raw `euint64`. Every ciphertext enters through `FHE.fromExternal`. With an EMPTY proof, `fromExternal` accepts any handle the caller is allowed on, so every imported handle is also checked: refused if Stipend already holds it (`HandleAlreadyHeld`), and the executor/ACL refuse any handle Stipend cannot use. | `_importCaps`, `_requireNotHeld` |
 | 10 | No branch or revert depends on an encrypted value. | |
-| 11 | The "Agent: No" on spending in PLAN §6.5 is not a secrecy guarantee (table above). Negative ACL tests on spending are ACL tests only. | |
+| 11 | The agent's "No ACL access" on spending is not a secrecy guarantee (table above). Negative ACL tests on spending are ACL tests only. | |
 | 12 | Threat-model notes below. | |
 
 Other choices worth a reviewer's attention:
 
-- **Invoice scope is `(allowance, merchant, invoiceId)`**, not `(merchant, invoiceId)` as PLAN §6.3 wrote. A global per-merchant flag lets anyone who sees an invoice id in the mempool burn it first from an allowance of their own (a zero payment), griefing the real payer. Per-allowance scope still stops an agent from paying the same invoice twice. The merchant must treat an invoice as single-use on its side anyway.
+- **Invoice scope is `(allowance, merchant, invoiceId)`**, not `(merchant, invoiceId)` as first designed. A global per-merchant flag lets anyone who sees an invoice id in the mempool burn it first from an allowance of their own (a zero payment), griefing the real payer. Per-allowance scope still stops an agent from paying the same invoice twice. The merchant must treat an invoice as single-use on its side anyway.
 - **Refused payments consume the invoice and count toward `maxPaymentsPerPeriod`.** That is the point of the counter: it limits the rate of cap probing (see Threat model).
 - **Periods are aligned** to whole periods since creation (`periodStart` jumps by multiples of `periodLength`).
 - **`expiry` is exclusive**: the allowance can pay while `block.timestamp < expiry`.
@@ -98,7 +98,7 @@ Other choices worth a reviewer's attention:
 - **Token denylist can block Stipend.** The token owner can denylist Stipend itself (the operator check runs `_requireNotBlocked(msg.sender)`), which makes every `pay` revert: a denial of service on all allowances. Funds are not at risk.
 - **`revoke` does not remove the token operator.** Stipend cannot call `setOperator` for the owner. Revoking one allowance leaves Stipend an operator until `until`, which other allowances of the same owner need anyway. To withdraw completely the owner (or the UI on its behalf) must call `token.setOperator(stipend, 0)`.
 - **Fixed per allowance:** `agent`, `expiry`, `periodLength` and `maxPaymentsPerPeriod` cannot be changed after creation. To change them, revoke and create a new allowance (caps, allowlist, pause and viewers can be changed).
-- **HCU allowlist.** The chain's `HCULimit` has an allowlist that is currently OFF (`isAllowlistActivated() == false`, checked 17/12/2026). If Zama turns it on, every FHE operation from a contract that is not admitted reverts with `CallerNotAllowlisted`, including all of Stipend. Open question for Zama at the 22/12 workshop; check before the demo.
+- **HCU allowlist.** The chain's `HCULimit` has an allowlist that is currently OFF (`isAllowlistActivated() == false`, checked 17/12/2026). If Zama turns it on, every FHE operation from a contract that is not admitted reverts with `CallerNotAllowlisted`, including all of Stipend. Open question for Zama; check before relying on the deployment.
 - **Viewer removal** does not revoke old grants (see Viewers).
 - **Zama infrastructure** (coprocessors, KMS, relayer) is trusted for confidentiality and correctness of decryption.
 

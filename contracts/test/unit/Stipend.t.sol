@@ -17,7 +17,7 @@ contract RejectsEther {
     }
 }
 
-/// @notice Every public rule of PLAN.md §6.2–6.3, on the in-memory stack with the token double. No RPC.
+/// @notice Every public rule of createAllowance, pay and the owner functions (contracts/README.md), on the in-memory stack with the token double. No RPC.
 contract StipendTest is StipendTestBase {
     // =================================================================================================================
     // createAllowance

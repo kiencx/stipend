@@ -137,6 +137,10 @@ export class ContractRevertError extends StipendError {
  *  Not a revert. When `txHash` is set the transaction was broadcast and may still be mined. */
 export class TransactionError extends StipendError {
   readonly txHash: `0x${string}` | undefined;
+  /** Set (non-enumerable) by `agent.pay` / `fetchWithPay` when the payment was BROADCAST but its receipt could not be
+   *  read: the payment may still be mined. Resume with `fetchWithPay(url, init, { resume: err.proof })` instead of
+   *  paying again. Contains the invoice secret: do not log it. */
+  declare readonly proof?: { readonly txHash: `0x${string}`; readonly invoiceId: `0x${string}`; readonly secret: `0x${string}` };
   constructor(message: string, details: { txHash?: `0x${string}`; cause?: unknown } = {}) {
     super("transaction_failed", message, { retryable: true, cause: details.cause });
     this.txHash = details.txHash;

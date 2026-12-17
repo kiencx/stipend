@@ -10,9 +10,12 @@ import {
   PAYMENT_HEADER,
   STIPEND_SCHEME,
   decodePaymentHeader,
+  invoiceIdOf,
   newInvoiceSecret,
   secretMatches,
 } from "./invoice.js";
+import { createSignedInvoiceCodec } from "./signed-invoice.js";
+import type { SignedInvoiceContext } from "./signed-invoice.js";
 import type { Invoice, IssuedInvoice, PaymentProof, PaymentRequiredBody } from "./invoice.js";
 import { MemoryInvoiceStore } from "./store.js";
 import type { InvoiceRecord, InvoiceStore } from "./store.js";
@@ -37,8 +40,25 @@ export interface StipendMerchantOptions {
    * block.
    */
   readonly finality?: "finalized" | { readonly confirmations: number };
+  /** In `"finalized"` mode, the payment block must ALSO have at least this many blocks on top of it (itself
+   *  included). Some RPCs answer `finalized` with a block at or even past their own head (load-balanced backends);
+   *  the floor keeps a minimum depth whatever they answer. Default 3. */
+  readonly minConfirmations?: number;
   /** Confirmations used when the RPC has no `finalized` tag. Default 15. */
   readonly fallbackConfirmations?: number;
+  /** When a `finalized` query fails, the confirmation rule is used and `finalized` is asked again after this long, in
+   *  ms (an RPC behind a load balancer can fail once and work afterwards). Default 60 000. */
+  readonly finalizedReprobeMs?: number;
+  /**
+   * Stateless invoices for serverless or multi-instance deployments: no invoice store at all. Each invoice secret
+   * carries its price, expiry and allowance binding under an HMAC with `key` (see `signed-invoice.ts`). Verification
+   * re-checks the payment on chain at every presentation. Single delivery is NOT enforced: ANYONE holding a valid
+   * proof (the buyer, or whoever the buyer shares it with) can present it again until `redeliverySeconds` after the
+   * invoice expired (default 600) and is answered again. Make the delivered response a pure function of the
+   * `VerifiedPayment` (invoice, txHash, block) so a re-presentation returns the same goods, and use a shared store for
+   * goods that must be delivered once. `verifyPayment` is unavailable in this mode (use `verifyProof` or a gate).
+   */
+  readonly signedInvoices?: { readonly key: Hex | Uint8Array; readonly redeliverySeconds?: number };
   /** How long to wait for finality, in ms. Default 30 000. */
   readonly confirmationTimeoutMs?: number;
   /** How long to wait for an unknown transaction to appear, in ms. Default 5 000 (the agent presents its proof only
@@ -66,6 +86,8 @@ export interface VerifiedPayment {
   readonly allowanceId: bigint;
   readonly txHash: Hex;
   readonly blockNumber: bigint;
+  /** Timestamp of the payment block (unix seconds). Stable across presentations, unlike `confirmations`. */
+  readonly blockTimestamp: bigint;
   readonly confirmations: bigint;
   /** How finality was established. */
   readonly finality: "finalized" | "confirmations";
@@ -123,11 +145,14 @@ export interface NodeLikeResponse {
 export interface StipendMerchant {
   readonly payTo: Address;
   readonly deployment: StipendDeployment;
+  /** True with `signedInvoices`: no invoice store is used (`store` stays empty). */
+  readonly stateless: boolean;
   readonly store: InvoiceStore;
   /** Issues and stores a single-use invoice. `price` in token base units. The returned invoice carries the secret:
    *  send it ONLY to the requester. */
   createInvoice(price: bigint, options?: CreateInvoiceOptions): Promise<IssuedInvoice>;
-  /** Verifies a presented proof: checks the secret first (no store access without it), then {@link verifyPayment}. */
+  /** Verifies a presented proof: checks the secret first (no store access without it), then the payment. With
+   *  `signedInvoices`, `options.resource` must be the resource the invoice was issued for. */
   verifyProof(proof: PaymentProof, options?: VerifyOptions): Promise<VerifiedPayment>;
   /**
    * Verifies a payment for an invoice and settles it. TRUSTS ITS CALLER: `{ txHash, invoiceId }` are public once the
@@ -144,6 +169,15 @@ export interface StipendMerchant {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MAX_UINT64 = 0xffff_ffff_ffff_ffffn;
+const MAX_UINT32 = 0xffff_ffffn;
+
+/** Store hooks of one verification (stored mode). Stateless verification has none. */
+interface Settlement {
+  /** Claims the invoice for this payment; false when someone else holds or settled it. */
+  claim(allowanceId: bigint, txHash: Hex): Promise<boolean>;
+  reopen(): Promise<unknown>;
+  settle(state: "paid" | "refused"): Promise<unknown>;
+}
 
 function headerOf(h: GateRequest["headers"], name: string): string | undefined {
   if (typeof (h as Headers).get === "function") return (h as Headers).get(name) ?? undefined;
@@ -172,29 +206,51 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
   if (!isAddressEqual(payTo, fhe.account)) {
     throw new ConfigError("payTo must be the FHE client's account: only the recipient can decrypt the receipt");
   }
+  if (options.signedInvoices && options.store) throw new ConfigError("signedInvoices and store are exclusive");
   const store = options.store ?? new MemoryInvoiceStore();
+  const codec = options.signedInvoices ? createSignedInvoiceCodec(options.signedInvoices.key) : undefined;
+  const redelivery = options.signedInvoices?.redeliverySeconds ?? 600;
   const ttl = options.invoiceTtlSeconds ?? 300;
   const finality = options.finality ?? "finalized";
   const fallbackConf = BigInt(options.fallbackConfirmations ?? 15);
+  const floorConf = BigInt(options.minConfirmations ?? 3);
+  const reprobeMs = options.finalizedReprobeMs ?? 60_000;
   const finalityWaitMs = options.confirmationTimeoutMs ?? 30_000;
   const receiptWaitMs = options.receiptWaitMs ?? 5_000;
   const retention = options.retentionSeconds ?? 600;
   const poll = options.pollIntervalMs ?? 1_500;
+  if (floorConf < 1n) throw new ConfigError("minConfirmations must be at least 1");
   let chainChecked = false;
-  let finalizedSupported: boolean | undefined = finality === "finalized" ? undefined : false;
+  /** `finalized` is not queried before this time (ms); Infinity when the merchant uses a fixed depth. */
+  let finalizedOffUntil = finality === "finalized" ? 0 : Number.POSITIVE_INFINITY;
   let lastPrune = 0;
 
   const prune = () => store.prune(Math.floor(Date.now() / 1000), retention);
+  const contextFor = (resource: string | undefined): SignedInvoiceContext => ({
+    chainId: d.chainId,
+    stipend: d.stipend,
+    token: d.token,
+    payTo,
+    resource: resource ?? "",
+  });
 
   async function createInvoice(price: bigint, o: CreateInvoiceOptions = {}): Promise<IssuedInvoice> {
     if (price <= 0n || price > MAX_UINT64) throw new ConfigError("price must be in (0, 2^64)");
     const allowanceId = o.allowanceId === undefined ? undefined : BigInt(o.allowanceId);
     if (allowanceId !== undefined && allowanceId <= 0n) throw new ConfigError("allowanceId must be positive");
-    if (Date.now() - lastPrune > 60_000) {
-      lastPrune = Date.now();
-      await prune();
+    const expiresAt = Math.floor(Date.now() / 1000) + (o.ttlSeconds ?? ttl);
+    let secret: Hex;
+    let invoiceId: Hex;
+    if (codec) {
+      secret = await codec.issue({ price, expiresAt, allowanceId }, contextFor(o.resource));
+      invoiceId = invoiceIdOf(secret);
+    } else {
+      if (Date.now() - lastPrune > 60_000) {
+        lastPrune = Date.now();
+        await prune();
+      }
+      ({ secret, invoiceId } = newInvoiceSecret());
     }
-    const { secret, invoiceId } = newInvoiceSecret();
     const terms: Invoice = {
       scheme: STIPEND_SCHEME,
       chainId: d.chainId,
@@ -203,19 +259,21 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
       payTo,
       invoiceId,
       price: price.toString(),
-      expiresAt: Math.floor(Date.now() / 1000) + (o.ttlSeconds ?? ttl),
+      expiresAt,
       ...(allowanceId !== undefined ? { allowanceId: allowanceId.toString() } : {}),
       ...(o.resource !== undefined ? { resource: o.resource } : {}),
       ...(o.description !== undefined ? { description: o.description } : {}),
     };
-    const now = Date.now();
-    await store.put({
-      invoice: terms,
-      state: "open",
-      ...(terms.allowanceId ? { allowanceId: terms.allowanceId } : {}),
-      createdAt: now,
-      updatedAt: now,
-    });
+    if (!codec) {
+      const now = Date.now();
+      await store.put({
+        invoice: terms,
+        state: "open",
+        ...(terms.allowanceId ? { allowanceId: terms.allowanceId } : {}),
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
     return { ...terms, secret };
   }
 
@@ -235,31 +293,37 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
   }
 
   /** Waits until `blockNumber` is final. Returns the confirmations at that point and how finality was decided. */
+  /**
+   * Waits until `blockNumber` is final. Returns the confirmations at that point and how finality was decided.
+   * - `finalized` mode: the block must be at or below the RPC's `finalized` block AND have `minConfirmations`.
+   * - When `finalized` cannot be read (unsupported tag, transient error), the depth rule (`fallbackConfirmations`)
+   *   applies until `finalizedReprobeMs` has passed; then `finalized` is asked again.
+   * - `{ confirmations }` mode: the depth rule only.
+   */
   async function waitFinal(blockNumber: bigint, wait: boolean): Promise<{ confirmations: bigint; mode: "finalized" | "confirmations" }> {
     const deadline = Date.now() + (wait ? finalityWaitMs : 0);
-    const minConf = typeof finality === "object" ? BigInt(finality.confirmations) : fallbackConf;
+    const depth = typeof finality === "object" ? BigInt(finality.confirmations) : fallbackConf;
     for (;;) {
       const head = await publicClient.getBlockNumber({ cacheTime: 0 });
       const confirmations = head >= blockNumber ? head - blockNumber + 1n : 0n;
-      if (finalizedSupported !== false) {
+      let depthRule = Date.now() < finalizedOffUntil;
+      if (!depthRule) {
         try {
           const f = await publicClient.getBlock({ blockTag: "finalized" });
-          finalizedSupported = true;
-          if (f.number !== null && f.number >= blockNumber) return { confirmations, mode: "finalized" };
-        } catch (e) {
-          // An RPC that never answered `finalized` does not support it; after it once did, treat errors as transient.
-          if (finalizedSupported === undefined) finalizedSupported = false;
-          else if (Date.now() + poll > deadline) throw new VerificationError("payment_unconfirmed", "finalized block unavailable", { cause: e });
+          if (f.number !== null && f.number >= blockNumber && confirmations >= floorConf) return { confirmations, mode: "finalized" };
+        } catch {
+          finalizedOffUntil = Date.now() + reprobeMs;
+          depthRule = true;
         }
       }
-      if (finalizedSupported === false && confirmations >= minConf) return { confirmations, mode: "confirmations" };
+      if (depthRule && confirmations >= depth) return { confirmations, mode: "confirmations" };
       if (Date.now() + poll > deadline) throw new VerificationError("payment_unconfirmed", "payment is not final yet");
       await sleep(poll);
     }
   }
 
   /** The Payment event of `receipt` that pays this invoice, or the reason none does. */
-  function matchEvent(receipt: TransactionReceipt, rec: InvoiceRecord, id: Hex): PaymentEvent {
+  function matchEvent(receipt: TransactionReceipt, bound: string | undefined, id: Hex): PaymentEvent {
     const payments = parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs: receipt.logs }) as unknown as PaymentEvent[];
     const fromStipend = payments.filter((l) => isAddressEqual(l.address, d.stipend));
     if (fromStipend.length === 0) {
@@ -270,7 +334,6 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
     if (forInvoice.length === 0) throw new VerificationError("wrong_invoice", "payment is for another invoice");
     const toUs = forInvoice.filter((l) => isAddressEqual(l.args.merchant, payTo));
     if (toUs.length === 0) throw new VerificationError("wrong_merchant", "payment went to another merchant");
-    const bound = rec.allowanceId;
     const ev = bound === undefined ? toUs[0] : toUs.find((l) => l.args.id.toString() === bound);
     if (!ev) throw new VerificationError("wrong_allowance", "payment comes from another allowance than the invoice's");
     if (bound === undefined && toUs.length > 1) {
@@ -279,14 +342,16 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
     return ev;
   }
 
-  async function verifyPayment(txHash: Hex, invoiceId: Hex, o: VerifyOptions = {}): Promise<VerifiedPayment> {
+  /** The verification shared by stored and stateless invoices. `bound` is the allowance the invoice was issued for. */
+  async function verifyAgainst(
+    txHash: Hex,
+    id: Hex,
+    invoice: Invoice,
+    bound: string | undefined,
+    o: VerifyOptions,
+    settlement: Settlement | undefined,
+  ): Promise<VerifiedPayment> {
     const wait = o.wait ?? true;
-    const id = invoiceId.toLowerCase() as Hex;
-    const rec = await store.get(id);
-    if (!rec) throw new VerificationError("invoice_not_found", "unknown invoice");
-    if (rec.state === "paid" || rec.state === "refused") throw new VerificationError("invoice_used", "invoice already settled");
-    if (rec.state === "verifying") throw new VerificationError("invoice_busy", "invoice is being verified by another request");
-    const invoice = rec.invoice;
     if (o.resource !== undefined && invoice.resource !== o.resource) {
       throw new VerificationError("resource_mismatch", "invoice was issued for another resource");
     }
@@ -303,7 +368,7 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
     // Cheap rejections first, on the receipt as first seen.
     const first = await receiptOf(txHash, wait ? receiptWaitMs : 0);
     if (first.status !== "success") throw new VerificationError("payment_reverted", "payment transaction reverted");
-    matchEvent(first, rec, id);
+    matchEvent(first, bound, id);
 
     // Finality, then re-read inclusion: the receipt must still exist, in the same block, and that block must be the
     // canonical one at its height. Everything below uses the re-read receipt.
@@ -319,14 +384,14 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
     }
     const block = await publicClient.getBlock({ blockNumber: receipt.blockNumber });
     if (block.hash !== receipt.blockHash) throw new VerificationError("payment_reorged", "payment block is not canonical");
-    const ev = matchEvent(receipt, rec, id);
+    const ev = matchEvent(receipt, bound, id);
     if (block.timestamp > BigInt(invoice.expiresAt)) throw new VerificationError("paid_after_expiry", "payment mined after the invoice expired");
 
-    // Claim: from here on only this request can settle the invoice.
+    // Claim (stored invoices): from here on only this request can settle the invoice.
     const allowanceId = ev.args.id;
-    const claimed = await store.transition(id, ["open"], "verifying", { paidByAllowanceId: allowanceId.toString(), txHash });
-    if (!claimed) throw new VerificationError("invoice_used", "invoice already settled or being verified");
-    const reopen = () => store.transition(id, ["verifying"], "open", { paidByAllowanceId: undefined, txHash: undefined });
+    if (settlement && !(await settlement.claim(allowanceId, txHash))) {
+      throw new VerificationError("invoice_used", "invoice already settled or being verified");
+    }
 
     let amount: bigint;
     try {
@@ -335,35 +400,75 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
         { timeoutMs: options.decryptTimeoutMs ?? 60_000, ...o.decrypt },
       )) as [bigint];
     } catch (e) {
-      await reopen();
+      await settlement?.reopen();
       if (e instanceof StipendError && e.code === "not_entitled") {
         throw new VerificationError("wrong_merchant", "this merchant cannot decrypt the receipt", { cause: e });
       }
       throw new VerificationError("decryption_failed", "could not decrypt the receipt yet", { cause: e });
     }
     if (amount === 0n) {
-      await store.transition(id, ["verifying"], "refused");
+      await settlement?.settle("refused");
       throw new VerificationError("payment_refused", "payment moved 0 (refused by a cap or the owner's balance)");
     }
     if (amount < BigInt(invoice.price)) {
-      await store.transition(id, ["verifying"], "refused");
+      await settlement?.settle("refused");
       throw new VerificationError("underpaid", "payment is less than the price");
     }
-    await store.transition(id, ["verifying"], "paid");
+    await settlement?.settle("paid");
     return {
       invoice,
       allowanceId,
       txHash,
       blockNumber: receipt.blockNumber,
+      blockTimestamp: block.timestamp,
       confirmations: fin.confirmations,
       finality: fin.mode,
       amount,
     };
   }
 
+  async function verifyPayment(txHash: Hex, invoiceId: Hex, o: VerifyOptions = {}): Promise<VerifiedPayment> {
+    if (codec) throw new ConfigError("a merchant with signedInvoices verifies proofs only: use verifyProof or a gate");
+    const id = invoiceId.toLowerCase() as Hex;
+    const rec = await store.get(id);
+    if (!rec) throw new VerificationError("invoice_not_found", "unknown invoice");
+    if (rec.state === "paid" || rec.state === "refused") throw new VerificationError("invoice_used", "invoice already settled");
+    if (rec.state === "verifying") throw new VerificationError("invoice_busy", "invoice is being verified by another request");
+    return verifyAgainst(txHash, id, rec.invoice, rec.allowanceId, o, {
+      claim: async (allowanceId, tx) =>
+        (await store.transition(id, ["open"], "verifying", { paidByAllowanceId: allowanceId.toString(), txHash: tx })) !== undefined,
+      reopen: () => store.transition(id, ["verifying"], "open", { paidByAllowanceId: undefined, txHash: undefined }),
+      settle: (state) => store.transition(id, ["verifying"], state),
+    });
+  }
+
+  /** Terms of a signed invoice presented with a valid secret, or undefined when the tag does not verify. */
+  async function openSigned(proof: PaymentProof, resource: string | undefined): Promise<Invoice | undefined> {
+    const t = await codec!.open(proof.secret, contextFor(resource));
+    if (!t) return undefined;
+    return {
+      scheme: STIPEND_SCHEME,
+      chainId: d.chainId,
+      stipend: d.stipend,
+      token: d.token,
+      payTo,
+      invoiceId: proof.invoiceId.toLowerCase() as Hex,
+      price: t.price.toString(),
+      expiresAt: t.expiresAt,
+      ...(t.allowanceId !== undefined ? { allowanceId: t.allowanceId.toString() } : {}),
+      ...(resource !== undefined ? { resource } : {}),
+    };
+  }
+
   async function verifyProof(proof: PaymentProof, o: VerifyOptions = {}): Promise<VerifiedPayment> {
     if (!secretMatches(proof)) throw new VerificationError("invalid_payment_proof", "the proof does not hold the invoice secret");
-    return verifyPayment(proof.txHash, proof.invoiceId, o);
+    if (!codec) return verifyPayment(proof.txHash, proof.invoiceId, o);
+    const invoice = await openSigned(proof, o.resource);
+    if (!invoice) throw new VerificationError("invalid_payment_proof", "the invoice was not issued by this merchant for this resource");
+    if (Math.floor(Date.now() / 1000) > invoice.expiresAt + redelivery) {
+      throw new VerificationError("invoice_expired", "invoice expired; its payment can no longer be presented");
+    }
+    return verifyAgainst(proof.txHash, invoice.invoiceId, invoice, invoice.allowanceId, o, undefined);
   }
 
   function requirePayment(g: { price: bigint; resource?: string; description?: string }): PaymentGate {
@@ -371,7 +476,9 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
 
     async function newInvoiceFor(req: GateRequest): Promise<IssuedInvoice> {
       const declared = headerOf(req.headers, ALLOWANCE_HEADER);
-      const allowanceId = declared && /^[1-9][0-9]{0,30}$/.test(declared) ? BigInt(declared) : undefined;
+      let allowanceId = declared && /^[1-9][0-9]{0,30}$/.test(declared) ? BigInt(declared) : undefined;
+      // A signed invoice binds at most a uint32 allowance id; a larger one is issued unbound.
+      if (codec && allowanceId !== undefined && allowanceId > MAX_UINT32) allowanceId = undefined;
       return createInvoice(g.price, {
         resource: g.resource ?? pathOf(req.url),
         ...(g.description !== undefined ? { description: g.description } : {}),
@@ -402,19 +509,19 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
         return { paid: false, status: 402, headers: {}, body: { error: "payment_required", reason: "invalid_payment_proof", invoice } };
       }
       try {
-        const payment = await verifyPayment(proof.txHash, proof.invoiceId, { resource, minPrice: g.price });
+        const payment = await verifyProof(proof, { resource, minPrice: g.price });
         return { paid: true, payment };
       } catch (e) {
         if (!(e instanceof VerificationError)) throw e;
         if (e.retryable) {
-          const rec = await store.get(proof.invoiceId);
-          if (rec) {
+          const terms = codec ? await openSigned(proof, resource) : (await store.get(proof.invoiceId))?.invoice;
+          if (terms) {
             return {
               paid: false,
               status: 402,
               headers: { "retry-after": "3" },
               // The presenter holds the secret, so echoing the terms back reveals nothing new.
-              body: { error: "payment_pending", reason: e.code, message: e.message, invoice: { ...rec.invoice, secret: proof.secret } },
+              body: { error: "payment_pending", reason: e.code, message: e.message, invoice: { ...terms, secret: proof.secret } },
             };
           }
         }
@@ -446,7 +553,7 @@ export function createStipendMerchant(options: StipendMerchantOptions): StipendM
     };
   }
 
-  return { payTo, deployment: d, store, createInvoice, verifyProof, verifyPayment, prune, requirePayment };
+  return { payTo, deployment: d, stateless: codec !== undefined, store, createInvoice, verifyProof, verifyPayment, prune, requirePayment };
 }
 
 export type { InvoiceRecord };

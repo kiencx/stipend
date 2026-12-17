@@ -146,6 +146,9 @@ export interface PayabilityCheck {
   readonly allowanceId: bigint;
   /** Client-side price guard. */
   readonly maxPrice?: bigint;
+  /** Merchants this client expects to pay. When set, an invoice whose `payTo` is not listed is refused, so a site
+   *  cannot relay another merchant's invoice (and its secret) to make the agent pay that merchant. */
+  readonly expectedPayTo?: Address | readonly Address[];
   /** Refuse invoices that expire sooner than this, in seconds. Default 60. */
   readonly minSecondsLeft?: number;
   /** Unix seconds. Default: now. */
@@ -160,6 +163,12 @@ export function assertPayable(invoice: Invoice, check: PayabilityCheck): void {
   if (!isAddressEqual(invoice.stipend, d.stipend)) throw new InvoiceError("invalid_invoice", "invoice names another Stipend contract");
   if (!isAddressEqual(invoice.token, d.token)) throw new InvoiceError("invalid_invoice", "invoice names another token");
   if (isAddressEqual(invoice.payTo, d.stipend)) throw new InvoiceError("invalid_invoice", "payTo cannot be the Stipend contract");
+  if (check.expectedPayTo !== undefined) {
+    const allowed = typeof check.expectedPayTo === "string" ? [check.expectedPayTo] : check.expectedPayTo;
+    if (!allowed.some((a) => isAddressEqual(a, invoice.payTo))) {
+      throw new InvoiceError("invalid_invoice", "invoice pays a merchant this client does not expect (expectedPayTo)");
+    }
+  }
   if (invoice.allowanceId !== undefined && invoice.allowanceId !== check.allowanceId.toString()) {
     throw new InvoiceError("invalid_invoice", "invoice is bound to another allowance");
   }

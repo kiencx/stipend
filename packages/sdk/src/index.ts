@@ -36,7 +36,7 @@ export type { Invoice, IssuedInvoice, PayabilityCheck, PaymentProof, PaymentRequ
 export { createStipendOwner, DEFAULT_OPERATOR_SECONDS, MAX_OPERATOR_SECONDS } from "./owner.js";
 export type { CreateAllowanceParams, FaucetResult, MerchantEntry, StipendOwner, StipendOwnerOptions, TxResult } from "./owner.js";
 export { createStipendAgent } from "./agent.js";
-export type { FetchWithPayEvent, FetchWithPayOptions, PaymentResult, StipendAgent, StipendAgentOptions } from "./agent.js";
+export type { FetchWithPayEvent, FetchWithPayOptions, PayEvent, PayOptions, PaymentResult, StipendAgent, StipendAgentOptions } from "./agent.js";
 export { createStipendMerchant } from "./merchant.js";
 export type {
   CreateInvoiceOptions,
@@ -50,6 +50,8 @@ export type {
   VerifiedPayment,
   VerifyOptions,
 } from "./merchant.js";
+export { createSignedInvoiceCodec, SIGNED_INVOICE_VERSION } from "./signed-invoice.js";
+export type { SignedInvoiceCodec, SignedInvoiceContext, SignedInvoiceTerms } from "./signed-invoice.js";
 export { MemoryInvoiceStore } from "./store.js";
 export type { InvoicePatch, InvoiceRecord, InvoiceState, InvoiceStore } from "./store.js";
 export { decryptAllowanceWith, getAllowance, getEncryptedState, listAllowanceIdsOf, listPaymentsFrom } from "./reader.js";

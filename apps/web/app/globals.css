@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/* Stipend: "ledger and seal". Warm paper, ink, and a wax-seal red that marks whatever is encrypted. */
+@theme {
+  --color-paper: #f4f1ea;
+  --color-paper-2: #ebe6da;
+  --color-card: #fffdf8;
+  --color-ink: #15171c;
+  --color-ink-2: #3a3d45;
+  --color-muted: #5f5c55;
+  --color-line: #d9d1bf;
+  --color-line-2: #c7bda8;
+  --color-seal: #a8231b;
+  --color-seal-2: #c8372d;
+  --color-seal-ink: #7a1712;
+  --color-seal-wash: #f6e4df;
+  --color-brass: #8a5a00;
+  --color-brass-wash: #f7ecd3;
+  --color-moss: #1d6146;
+  --color-moss-wash: #e1efe6;
+  --color-night: #121418;
+  --color-night-2: #1b1e24;
+  --color-night-line: #2c3038;
+  --color-night-text: #e7e2d6;
+  --color-night-muted: #a39e92;
+
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-card: 14px;
+  --shadow-card: 0 1px 0 rgb(21 23 28 / 0.04), 0 8px 24px -16px rgb(21 23 28 / 0.25);
+  --shadow-lift: 0 1px 0 rgb(21 23 28 / 0.05), 0 18px 40px -24px rgb(21 23 28 / 0.45);
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+  }
+  /* Grid items default to min-width: auto, so a wide code block or table would widen the whole track (and the page on
+     phones). Let them shrink; wide content scrolls inside its own overflow container. */
+  .grid > * {
+    min-width: 0;
+  }
+  /* Screen-reader-only text is absolutely positioned; inside a horizontal scroller it would escape to the page and
+     widen it. Positioned scrollers contain it. */
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
+  ::selection {
+    background: var(--color-seal);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-seal);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  /* Subtle paper grain made with gradients (no image requests). */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgb(168 35 27 / 0.06), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgb(29 97 70 / 0.05), transparent 60%);
+  }
+}
+
+@layer components {
+  .ledger-rule {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgb(199 189 168 / 0.45) 31px 32px);
+  }
+  .hatch {
+    background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.16) 0 2px, transparent 2px 7px);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

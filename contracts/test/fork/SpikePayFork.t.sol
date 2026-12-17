@@ -275,7 +275,7 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // A4 and A5 on the PLAN 6.3 path
+    // A4 and A5 on the full pay() arithmetic path
     // ------------------------------------------------------------------------------------------------------------
 
     function _setCaps(uint64 perTx, uint64 period) internal {

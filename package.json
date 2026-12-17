@@ -14,6 +14,10 @@
     "test:network": "pnpm --filter @stipend/sdk test:network",
     "e2e:testnet": "pnpm build && pnpm --filter @stipend/merchant-demo e2e:testnet",
     "merchant:demo": "pnpm build && pnpm --filter @stipend/merchant-demo start",
-    "browser:check": "pnpm build && pnpm --filter @stipend/browser-check check"
+    "browser:check": "pnpm build && pnpm --filter @stipend/browser-check check",
+    "lint": "pnpm -r --if-present lint",
+    "web:build": "pnpm build && pnpm --filter @stipend/web build",
+    "web:start": "pnpm --filter @stipend/web start",
+    "web:e2e": "pnpm build && pnpm --filter @stipend/web e2e"
   }
 }

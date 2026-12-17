@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stipend G0 spike: end-to-end check of the non-custodial operator design (PLAN.md section 6) on BSC testnet (chain 97).
+// Stipend G0 spike: end-to-end check of the non-custodial operator design (see docs/spike.md) on BSC testnet (chain 97).
 //
 //   node spike.mjs --target anvil   # local anvil fork of chain 97: REAL host bytecode (ACL, executor, input verifier,
 //                                   # HCU limit, cUSDCMock), REAL relayer input proofs, simulated gas money.
@@ -36,7 +36,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const ENV_PATH = join(ROOT, ".env");
 
-// ---- addresses (PLAN.md 4.1, re-checked on chain in G0) ----
+// ---- addresses (Zama's published chain-97 values and the cUSDCMock deployment, re-checked on chain in G0) ----
 const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78";
 const USDC = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
 const ACL = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36";
@@ -258,7 +258,7 @@ async function main() {
     results.checks.A5_wrongUserProof = { revertData: findRevertData(e) };
   }
 
-  // ---- full PLAN 6.3 path: owner sets two caps with one proof, agent pays ----
+  // ---- full pay() arithmetic: owner sets two caps with one proof, agent pays ----
   const caps = await encrypt(ownerSdk, [50_000_000n, 120_000_000n], spike, owner.address, "encrypt perTx+period caps (owner)");
   await send(owner, { address: spike, abi: spikeAbi, functionName: "setCaps", args: [caps.encryptedValues[0], caps.encryptedValues[1], caps.inputProof] }, "setCaps() (A5 owner side)");
   const full1 = await encrypt(agentSdk, [10_000_000n], spike, agent.address, "encrypt amount (payFull 1)");

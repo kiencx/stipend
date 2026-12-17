@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stipend G1 smoke run: the deployed Stipend + StipendFaucet end to end (PLAN.md §6, §10 G1).
+// Stipend G1 smoke run: the deployed Stipend + StipendFaucet end to end (contract rules: contracts/README.md).
 //
 //   node g1-smoke.mjs --target anvil [--deployments <file>]  # anvil fork of chain 97: REAL host bytecode and REAL relayer
 //                                                           # input proofs; decryption skipped (the KMS never sees

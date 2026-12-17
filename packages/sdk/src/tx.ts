@@ -74,7 +74,12 @@ export function toRevertError(e: unknown, label: string, txHash?: Hex): Contract
  * Simulates, sends with an explicit legacy gas price, and waits for the receipt. Reverts become
  * {@link ContractRevertError} with the decoded Solidity error.
  */
-export async function sendContract(w: Writer, req: WriteRequest, label: string): Promise<SentTransaction> {
+export async function sendContract(
+  w: Writer,
+  req: WriteRequest,
+  label: string,
+  hooks: { onSubmitted?: (hash: Hex) => void } = {},
+): Promise<SentTransaction> {
   const account = accountOf(w.walletClient);
   const base = {
     address: req.address,
@@ -101,6 +106,7 @@ export async function sendContract(w: Writer, req: WriteRequest, label: string):
   } catch (e) {
     throw toRevertError(e, label);
   }
+  hooks.onSubmitted?.(hash);
   let receipt: TransactionReceipt;
   try {
     receipt = await w.publicClient.waitForTransactionReceipt({ hash, timeout: w.receiptTimeoutMs ?? 180_000 });

@@ -1,0 +1,56 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ConnectButton } from "./connect-button";
+import { FheStatusPill } from "./fhe-status";
+import { Logo } from "./logo";
+import { cx } from "./ui";
+
+const NAV = [
+  { href: "/app", label: "Owner console" },
+  { href: "/app/agent", label: "Demo agent" },
+  { href: "/merchant", label: "Merchant" },
+  { href: "/docs", label: "Docs" },
+];
+
+export function SiteHeader() {
+  const path = usePathname();
+  const active = (href: string) => (href === "/app" ? path === "/app" : path.startsWith(href));
+  return (
+    <header className="sticky top-0 z-20 border-b border-line/80 bg-paper/85 backdrop-blur supports-[backdrop-filter]:bg-paper/70">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+        <Link href="/" className="rounded-md" aria-label="Stipend home">
+          <Logo />
+        </Link>
+        <nav aria-label="Main" className="ml-4 hidden items-center gap-1 lg:flex">
+          {NAV.map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={active(n.href) ? "page" : undefined}
+              className={cx("rounded-full px-3 py-1.5 text-sm", active(n.href) ? "bg-ink text-paper" : "text-ink-2 hover:bg-paper-2 hover:text-ink")}
+            >
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-3">
+          <FheStatusPill />
+          <ConnectButton />
+        </div>
+      </div>
+      <nav aria-label="Main (compact)" className="flex gap-1 overflow-x-auto border-t border-line/60 px-3 py-2 lg:hidden">
+        {NAV.map((n) => (
+          <Link
+            key={n.href}
+            href={n.href}
+            aria-current={active(n.href) ? "page" : undefined}
+            className={cx("shrink-0 rounded-full px-3 py-1 text-[13px] text-ink-2", active(n.href) ? "bg-ink text-paper" : "bg-paper-2")}
+          >
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+    </header>
+  );
+}

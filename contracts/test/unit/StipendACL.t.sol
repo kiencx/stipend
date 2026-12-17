@@ -8,7 +8,7 @@ import {StipendTestBase} from "./StipendTestBase.sol";
 import {Stipend} from "../../src/Stipend.sol";
 import {HandleFormula} from "../mocks/HandleFormula.sol";
 
-/// @notice Who can decrypt what (PLAN.md §6.5 as amended in contracts/README.md), positive and negative, per role and
+/// @notice Who can decrypt what (the table in contracts/README.md), positive and negative, per role and
 ///         per handle, through the KMS verifier's user-decryption checks (persistent ACL of BOTH the user and the
 ///         decryption context). Contexts: caps and accumulators with Stipend, `transferred` with the token.
 contract StipendACLTest is StipendTestBase {
@@ -143,7 +143,7 @@ contract StipendACLTest is StipendTestBase {
         vm.prank(owner);
         stipend.removeViewer(id, viewer);
 
-        // Old handles: ACL grants cannot be withdrawn (documented, PLAN §8).
+        // Old handles: ACL grants cannot be withdrawn (documented in contracts/README.md, Viewers).
         _assertDecrypts(old[1], address(stipend), viewerKey, 120e6, "old periodCap still readable");
         _assertDecrypts(receipt, address(token), viewerKey, 30e6, "old receipt still readable");
 

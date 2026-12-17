@@ -1,4 +1,4 @@
-// Browser check for G2 (PLAN §4.2 A6, browser half). Runs in a real browser page:
+// Browser check for G2 (spike assumption A6, browser half: docs/spike.md). Runs in a real browser page:
 //   1. connect the injected wallet with @wagmi/core (Playwright injects an EIP-1193 provider; no extension)
 //   2. warm up the FHE client (encryption key + Sepolia key verification, transport key pair)
 //   3. encrypt a value (input proof from the relayer)

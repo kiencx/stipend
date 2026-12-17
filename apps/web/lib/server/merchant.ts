@@ -1,0 +1,127 @@
+// The demo merchant behind /api/merchant/*. Server only: the merchant key never leaves this process.
+//
+// Invoices are STATELESS (signed into the invoice secret, see packages/sdk/src/signed-invoice.ts), so the API is
+// correct on serverless platforms with many short-lived instances and no shared database:
+// - an observer without the secret gets nothing (the secret is checked before anything else);
+// - two different proofs cannot redeem one payment (a proof is txHash + invoiceId + the keccak preimage of invoiceId);
+// - ANYONE holding a valid proof (the buyer, or whoever it shares the proof with) can present it again until 10 min
+//   after the invoice expired and gets the SAME response again: `deliver` is a pure function of the verified payment
+//   (invoice id, tx, block), never of the clock. Every presentation re-verifies the payment on chain; the receipt's
+//   decrypted amount is cached in this process (handle -> amount, see `cachedFhe`), so a replay does not decrypt again.
+import "server-only";
+import { createHmac } from "node:crypto";
+import { createPublicClient, createWalletClient, http, isHex } from "viem";
+import type { Hex, PublicClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { bscTestnet, createStipendMerchant, toBaseUnits } from "@stipend/sdk";
+import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
+import { createNodeFhe } from "@stipend/sdk/node";
+import { RPC_URL } from "../endpoints";
+import { PRODUCTS } from "../products";
+import type { ProductSlug } from "../products";
+
+export class MerchantUnavailableError extends Error {}
+
+interface MerchantRuntime {
+  merchant: StipendMerchant;
+  fhe: FheClient;
+  publicClient: PublicClient;
+  gates: Map<ProductSlug, PaymentGate>;
+}
+
+function merchantKey(): Hex {
+  const key = process.env.MERCHANT_PRIVATE_KEY || process.env.SPIKE_MERCHANT_PRIVATE_KEY;
+  if (!key || !isHex(key) || key.length !== 66) throw new MerchantUnavailableError("MERCHANT_PRIVATE_KEY is not configured");
+  return key;
+}
+
+/** MERCHANT_INVOICE_KEY (32+ bytes hex) if set; else derived from the merchant key with HMAC-SHA256 under a fixed
+ *  label (a PRF of a 32-byte secret: independent of the signing use of the key). */
+function invoiceKey(merchantPrivateKey: Hex): Hex {
+  const explicit = process.env.MERCHANT_INVOICE_KEY;
+  if (explicit) {
+    if (!isHex(explicit) || explicit.length < 66) throw new MerchantUnavailableError("MERCHANT_INVOICE_KEY must be 32+ bytes of hex");
+    return explicit;
+  }
+  return `0x${createHmac("sha256", Buffer.from(merchantPrivateKey.slice(2), "hex")).update("stipend/demo-merchant/invoice-key/v1").digest("hex")}`;
+}
+
+const g = globalThis as unknown as { __stipendMerchant?: MerchantRuntime; __stipendAmounts?: Map<string, bigint> };
+
+/** Decrypted receipt amounts of this merchant, by handle (a handle never changes value). Shared by the payment gates
+ *  and the ledger. Process memory only; never logged. */
+export const amountCache: Map<string, bigint> = (g.__stipendAmounts ??= new Map());
+
+/** The merchant's FHE client with a decryption cache in front of it. Only successful decryptions are cached. */
+function cachedFhe(inner: FheClient): FheClient {
+  return {
+    ...inner,
+    async decryptUint64(items, options) {
+      const missing = items.filter((it) => !amountCache.has(it.handle.toLowerCase()));
+      if (missing.length > 0) {
+        const values = await inner.decryptUint64(missing, options);
+        missing.forEach((it, i) => amountCache.set(it.handle.toLowerCase(), values[i]!));
+      }
+      return items.map((it) => amountCache.get(it.handle.toLowerCase())!);
+    },
+  };
+}
+
+export function getMerchant(): MerchantRuntime {
+  if (g.__stipendMerchant) return g.__stipendMerchant;
+  const key = merchantKey();
+  const account = privateKeyToAccount(key);
+  const transport = http(RPC_URL, { timeout: 30_000, retryCount: 2 });
+  const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
+  const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
+  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: RPC_URL }));
+  const merchant = createStipendMerchant({
+    publicClient,
+    fhe,
+    signedInvoices: { key: invoiceKey(key), redeliverySeconds: 600 },
+    invoiceTtlSeconds: 300,
+    // Fits a serverless function: finality is usually a few seconds on chain 97; the agent retries on payment_pending.
+    confirmationTimeoutMs: 20_000,
+    // Never hold a request open waiting for an unknown transaction: the agent presents its proof only after its
+    // receipt, and retries on payment_pending.
+    receiptWaitMs: 0,
+    decryptTimeoutMs: 30_000,
+    pollIntervalMs: 1_000,
+  });
+  const gates = new Map<ProductSlug, PaymentGate>();
+  for (const p of PRODUCTS) {
+    gates.set(p.slug, merchant.requirePayment({ price: toBaseUnits(p.price), resource: p.path, description: p.title }));
+  }
+  g.__stipendMerchant = { merchant, fhe, publicClient, gates };
+  return g.__stipendMerchant;
+}
+
+/** The goods: synthetic demo data (no external feed is called). A pure function of the verified payment (invoice
+ *  id, tx, block, allowance), so every presentation of one proof returns the same response. Nothing here depends on
+ *  the clock or on `confirmations`/`finality`, which change between presentations. */
+export function deliver(slug: ProductSlug, payment: VerifiedPayment): unknown {
+  const at = new Date(Number(payment.blockTimestamp) * 1000).toISOString();
+  const receipt = {
+    txHash: payment.txHash,
+    invoiceId: payment.invoice.invoiceId,
+    allowanceId: payment.allowanceId.toString(),
+    blockNumber: payment.blockNumber.toString(),
+  };
+  if (slug === "quote") {
+    // Deterministic "market drift" seeded by the invoice id: -2.00 .. +1.99.
+    const seed = Number.parseInt(payment.invoice.invoiceId.slice(2, 10), 16);
+    const drift = (seed % 400) / 100 - 2;
+    return {
+      data: { pair: "BNB/USD", price: (612.4 + drift).toFixed(2), spreadBps: 4, source: "stipend demo feed (synthetic)", at },
+      receipt,
+    };
+  }
+  return {
+    data: {
+      title: "Order-flow report: BNB/USD, 24 h before the payment block (synthetic)",
+      sections: ["Liquidity by venue", "Large-trade clustering", "Funding drift"],
+      at,
+    },
+    receipt,
+  };
+}

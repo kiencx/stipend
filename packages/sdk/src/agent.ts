@@ -2,7 +2,14 @@ import { isAddressEqual, parseEventLogs } from "viem";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import { deployment as defaultDeployment } from "./chain.js";
 import type { StipendContext, StipendDeployment } from "./chain.js";
-import { ConfigError, ContractRevertError, MerchantProtocolError, PaymentDeliveryError, PaymentRejectedError } from "./errors.js";
+import {
+  ConfigError,
+  ContractRevertError,
+  MerchantProtocolError,
+  PaymentDeliveryError,
+  PaymentRejectedError,
+  TransactionError,
+} from "./errors.js";
 import type { DecryptOptions, FheClient } from "./fhe.js";
 import { stipendAbi } from "./generated/abis.js";
 import {
@@ -30,6 +37,9 @@ export interface StipendAgentOptions extends StipendContext {
   readonly allowanceId: bigint;
   /** Default client-side price guard for {@link StipendAgent.pay} and {@link StipendAgent.fetchWithPay}. */
   readonly maxPrice?: bigint;
+  /** Merchants this agent may pay (`payTo`). Strongly recommended when the agent fetches URLs it was told about: without
+   *  it, a site can relay another merchant's invoice and make the agent pay that merchant. */
+  readonly expectedPayTo?: Address | readonly Address[];
   /** `fetch` implementation. Default: global fetch. */
   readonly fetch?: typeof fetch;
 }
@@ -48,18 +58,36 @@ export interface PaymentResult {
   readonly timings: { readonly encryptMs: number; readonly txMs: number };
 }
 
+/** Progress of {@link StipendAgent.pay}: encryption started, transaction broadcast (not yet mined). */
+export type PayEvent =
+  | { readonly type: "encrypting" }
+  | { readonly type: "submitted"; readonly txHash: Hex; readonly encryptMs: number };
+
 /** Progress of {@link StipendAgent.fetchWithPay}. Carries the invoice terms (the agent's own quote, WITHOUT the
- *  secret), never a decrypted value. */
+ *  secret), never a decrypted value. Order: payment_required, encrypting, submitted, paid, then presenting (one per
+ *  paid request), pending (merchant not ready yet), done. */
 export type FetchWithPayEvent =
   | { readonly type: "payment_required"; readonly invoice: Invoice; readonly status: number }
+  | PayEvent
   | { readonly type: "paid"; readonly payment: PaymentResult }
+  | { readonly type: "presenting"; readonly attempt: number }
   | { readonly type: "pending"; readonly attempt: number; readonly reason?: string }
   | { readonly type: "done"; readonly status: number };
+
+export interface PayOptions {
+  /** Price guard for this call; can only tighten the agent's. */
+  readonly maxPrice?: bigint;
+  /** Merchants allowed for this call, checked in addition to the agent's `expectedPayTo`. */
+  readonly expectedPayTo?: Address | readonly Address[];
+  readonly onEvent?: (e: PayEvent) => void;
+}
 
 export interface FetchWithPayOptions {
   /** Client-side price guard (base units). Required here or in the agent options; when both are set the lower one
    *  applies (a per-call value can only tighten the agent's guard). */
   readonly maxPrice?: bigint;
+  /** Merchants allowed for this call, checked in addition to the agent's `expectedPayTo`. */
+  readonly expectedPayTo?: Address | readonly Address[];
   /** Resume a paid request whose delivery failed (`PaymentDeliveryError.proof`, or `PaymentRejectedError.proof` after
    *  `payment_pending` ran out): presents the proof without paying again. */
   readonly resume?: PaymentProof;
@@ -76,7 +104,7 @@ export interface StipendAgent {
   readonly deployment: StipendDeployment;
   /** Pays an invoice: checks it, encrypts the price, calls `Stipend.pay`. A refused payment still succeeds on chain
    *  (it moves 0); only decrypting the receipt tells. */
-  pay(invoice: IssuedInvoice | unknown, options?: { maxPrice?: bigint }): Promise<PaymentResult>;
+  pay(invoice: IssuedInvoice | unknown, options?: PayOptions): Promise<PaymentResult>;
   /** `fetch` with the x402-style loop: on 402, check the invoice against `maxPrice`, pay, retry with the proof. */
   fetchWithPay(input: string | URL, init?: RequestInit, options?: FetchWithPayOptions): Promise<Response>;
   /** Decrypts one of this agent's receipts (token context). */
@@ -116,23 +144,37 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
     ...(options.receiptTimeoutMs !== undefined ? { receiptTimeoutMs: options.receiptTimeoutMs } : {}),
   };
 
-  async function pay(raw: IssuedInvoice | unknown, opts: { maxPrice?: bigint } = {}): Promise<PaymentResult> {
+  async function pay(raw: IssuedInvoice | unknown, opts: PayOptions = {}): Promise<PaymentResult> {
     const invoice = parseInvoice(raw);
     const maxPrice = tighter(opts.maxPrice, options.maxPrice);
-    assertPayable(invoice, { deployment: d, allowanceId, ...(maxPrice !== undefined ? { maxPrice } : {}) });
+    const base = { deployment: d, allowanceId, ...(maxPrice !== undefined ? { maxPrice } : {}) };
+    assertPayable(invoice, { ...base, ...(options.expectedPayTo !== undefined ? { expectedPayTo: options.expectedPayTo } : {}) });
+    if (opts.expectedPayTo !== undefined) assertPayable(invoice, { ...base, expectedPayTo: opts.expectedPayTo });
+    const emit = opts.onEvent ?? (() => {});
+    const proofOf = (txHash: Hex): PaymentProof => ({ txHash, invoiceId: invoice.invoiceId, secret: invoice.secret });
+    emit({ type: "encrypting" });
     const t0 = performance.now();
     const { handles, inputProof } = await fhe.encryptUint64([invoicePrice(invoice)], d.stipend);
     const t1 = performance.now();
-    const r = await sendContract(
-      w,
-      {
-        address: d.stipend,
-        abi: stipendAbi,
-        functionName: "pay",
-        args: [allowanceId, invoice.payTo, handles[0], inputProof, invoice.invoiceId],
-      },
-      "pay",
-    );
+    let r: Awaited<ReturnType<typeof sendContract>>;
+    try {
+      r = await sendContract(
+        w,
+        {
+          address: d.stipend,
+          abi: stipendAbi,
+          functionName: "pay",
+          args: [allowanceId, invoice.payTo, handles[0], inputProof, invoice.invoiceId],
+        },
+        "pay",
+        { onSubmitted: (txHash) => emit({ type: "submitted", txHash, encryptMs: Math.round(t1 - t0) }) },
+      );
+    } catch (e) {
+      // Broadcast, but the receipt could not be read: the payment may still be mined. Keep the proof on the error
+      // (non-enumerable) so the caller can resume instead of paying twice.
+      if (e instanceof TransactionError && e.txHash) Object.defineProperty(e, "proof", { value: proofOf(e.txHash), enumerable: false });
+      throw e;
+    }
     const t2 = performance.now();
     const ev = parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs: r.receipt.logs }).find(
       (l) => isAddressEqual(l.address, d.stipend) && l.args.invoiceId.toLowerCase() === invoice.invoiceId,
@@ -147,8 +189,7 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
       paymentIndex: Number(ev.args.paymentIndex),
       timings: { encryptMs: Math.round(t1 - t0), txMs: Math.round(t2 - t1) },
     } as PaymentResult;
-    const proof: PaymentProof = { txHash: r.hash, invoiceId: invoice.invoiceId, secret: invoice.secret };
-    Object.defineProperty(result, "proof", { value: proof, enumerable: false });
+    Object.defineProperty(result, "proof", { value: proofOf(r.hash), enumerable: false });
     return result;
   }
 
@@ -187,7 +228,11 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
       emit({ type: "payment_required", invoice: withoutSecret(invoice), status: first.status });
 
       // Price guard and invoice checks happen in pay(), before anything is encrypted or sent.
-      const payment = await pay(invoice, { maxPrice });
+      const payment = await pay(invoice, {
+        maxPrice,
+        ...(opts.expectedPayTo !== undefined ? { expectedPayTo: opts.expectedPayTo } : {}),
+        onEvent: emit,
+      });
       emit({ type: "paid", payment });
       proof = payment.proof;
     }
@@ -201,6 +246,7 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       let b: Record<string, unknown> | undefined;
+      emit({ type: "presenting", attempt });
       try {
         res = await doFetch(input, paidInit);
         if (res.status !== 402) {
