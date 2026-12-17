@@ -1,0 +1,215 @@
+{
+  "target": "live",
+  "rpc": "https://bsc-testnet-rpc.publicnode.com",
+  "startedAt": "2026-12-17T04:34:11.166Z",
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+    "stipend": "0x144A9c48864eEac5154465cD836a74f3959D1881",
+    "faucet": "0x441Aa472d14aa169CA8ec39aacbe7e60175431bf",
+    "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "ACL": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
+  },
+  "steps": [
+    {
+      "step": "faucet.claim",
+      "tx": "0x5932c0b21c516317307e72b9bfb2fb297c5963bbbe06e03a3aeb55f1147136c8",
+      "block": "148939344",
+      "gasUsed": "395474",
+      "feeTBNB": "0.0000395474",
+      "hcuMeteredInBlock": "586064",
+      "ms": 5052
+    },
+    {
+      "step": "cUSDCMock.setOperator(Stipend, now+2d)",
+      "tx": "0xf8c66f9a76a6cfb50f03d68ef6369a83114846e1adb773be3fd3f8362670f081",
+      "block": "148939347",
+      "gasUsed": "51210",
+      "feeTBNB": "0.000005121",
+      "hcuMeteredInBlock": "0",
+      "ms": 1216
+    },
+    {
+      "step": "encrypt caps perTx=50 period=120 (owner)",
+      "handles": 2,
+      "ms": 10288
+    },
+    {
+      "step": "createAllowance (value 0.001 tBNB to agent)",
+      "tx": "0x5774d3e705915e76607070b386ec12d35cd90d6f2d06481d11ff2c961511b036",
+      "block": "148939373",
+      "gasUsed": "623036",
+      "feeTBNB": "0.0000623036",
+      "hcuMeteredInBlock": "162000",
+      "ms": 4934
+    },
+    {
+      "step": "encrypt pay 25 (in cap)",
+      "handles": 1,
+      "ms": 6000
+    },
+    {
+      "step": "pay 25 (in cap)",
+      "tx": "0x1458d3ad64f511ed9bc5d74c0af00b7387d0f7e8051b056fd54ef3ad23bc1378",
+      "block": "148939398",
+      "gasUsed": "898246",
+      "feeTBNB": "0.0000898246",
+      "hcuMeteredInBlock": "1669064",
+      "ms": 6321
+    },
+    {
+      "step": "encrypt pay 80 (over per-tx cap 50)",
+      "handles": 1,
+      "ms": 4751
+    },
+    {
+      "step": "pay 80 (over per-tx cap 50)",
+      "tx": "0xe98625412144cc0bc4d8e92bdad1b7d8d354a6b6456365b145982505c0bf71cb",
+      "block": "148939422",
+      "gasUsed": "898246",
+      "feeTBNB": "0.0000898246",
+      "hcuMeteredInBlock": "1669064",
+      "ms": 1276
+    },
+    {
+      "step": "encrypt replay probe",
+      "handles": 1,
+      "ms": 3718
+    },
+    {
+      "step": "cUSDCMock.setOperator(SpikePay G0, 0) — revoke",
+      "tx": "0xd86cba9dd8a8fb37e25f286962ec9a57de0d48492aef652c32dbf6607ead451c",
+      "block": "148939465",
+      "gasUsed": "29262",
+      "feeTBNB": "0.0000029262",
+      "hcuMeteredInBlock": "0",
+      "ms": 1257
+    }
+  ],
+  "checks": {
+    "replayed invoice": {
+      "revertData": "0x19b3f0f7000000000000000000000000000000000000000000000000000000000000000100000000000000000000000021789dc925fb23f42998aba55848f1a9b8b064f32365f9cb3d799568e705590bc08cd18d5616f149a006c68124a6d31211db8570",
+      "decoded": {
+        "name": "InvoiceAlreadyUsed",
+        "args": [
+          "1",
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0x2365f9cb3d799568e705590bc08cd18d5616f149a006c68124a6d31211db8570"
+        ]
+      }
+    },
+    "non-agent caller": {
+      "revertData": "0xeb5469b0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000021789dc925fb23f42998aba55848f1a9b8b064f3",
+      "decoded": {
+        "name": "NotAgent",
+        "args": [
+          "1",
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+        ]
+      }
+    },
+    "acl": {
+      "agentOnPerTx": false,
+      "agentOnPeriod": false,
+      "ownerOnPeriod": true,
+      "stipendOnPeriod": true,
+      "agentOnTransferred": true,
+      "merchantOnTransferred": true,
+      "stipendOnTransferred": false,
+      "merchantOnSpent": false
+    },
+    "spentCollidesWithMerchantBalance": false,
+    "spikePayOperatorAfter": false
+  },
+  "balancesBefore": {
+    "owner": "0.09542520174",
+    "agent": "0.0034424982"
+  },
+  "allowanceId": "1",
+  "handles": {
+    "perTx": "0x08c44cb62a8009a0582879c9aeb808b369777b16320000000000000000610500",
+    "period": "0x87c304d2fbe40334838b2d5dd0a2bb6b20770ebc0b0100000000000000610500",
+    "spent": "0xe6b9943a9a171c5ab764d736b54306d8e146b82397ff00000000000000610500",
+    "lifetime": "0xe6b9943a9a171c5ab764d736b54306d8e146b82397ff00000000000000610500",
+    "transferredInCap": "0x352d8dbb49e35a837a0a30b6c4b216ea100d1a1fbfff00000000000000610500",
+    "transferredOverCap": "0xef4f8c37f1a011627952fa10116663248063c03e74ff00000000000000610500"
+  },
+  "decryption": {
+    "merchant": {
+      "ms": 4124,
+      "attempts": 1,
+      "values": [
+        {
+          "label": "transferred in cap",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        },
+        {
+          "label": "transferred over cap",
+          "value": "0",
+          "expected": "0",
+          "ok": true
+        }
+      ]
+    },
+    "owner": {
+      "ms": 3493,
+      "attempts": 1,
+      "values": [
+        {
+          "label": "perTxCap",
+          "value": "50000000",
+          "expected": "50000000",
+          "ok": true
+        },
+        {
+          "label": "periodCap",
+          "value": "120000000",
+          "expected": "120000000",
+          "ok": true
+        },
+        {
+          "label": "spentInPeriod",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        },
+        {
+          "label": "lifetimeSpent",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        }
+      ]
+    },
+    "agentOwnReceipt": {
+      "ms": 2831,
+      "attempts": 1,
+      "values": [
+        {
+          "label": "agent's own receipt",
+          "value": "25000000",
+          "expected": "25000000",
+          "ok": true
+        }
+      ]
+    },
+    "agentOnCaps": {
+      "Stipend context": {
+        "REFUSED": true,
+        "error": "NotEntitledError: Account 0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79 is not entitled to decrypt encrypted value 0x08c44cb62a8009a0582879c9aeb808b369777b16320000000000000000610500 on contract 0x144A9c48864eEac5154465cD836a74f3959D1881. This is not a transient failure — the account needs an on-chain ACL grant before it"
+      },
+      "token context": {
+        "REFUSED": true,
+        "error": "NotEntitledError: Account 0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79 is not entitled to decrypt encrypted value 0x08c44cb62a8009a0582879c9aeb808b369777b16320000000000000000610500 on contract 0xbD875FBC6048461f703691793049Da082CeF9e78. This is not a transient failure — the account needs an on-chain ACL grant before it"
+      }
+    }
+  },
+  "balancesAfter": {
+    "owner": "0.09431530354",
+    "agent": "0.004262849"
+  },
+  "finishedAt": "2026-12-17T04:35:12.131Z"
+}

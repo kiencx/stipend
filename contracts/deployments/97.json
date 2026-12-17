@@ -1,0 +1,21 @@
+{
+  "chainId": 97,
+  "deployer": "0x358aC78450594066376737E1bad32a22e772aB5B",
+  "faucetAmount": 100000000,
+  "stipend": "0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30",
+  "stipendFaucet": "0x441Aa472d14aa169CA8ec39aacbe7e60175431bf",
+  "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+  "underlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+  "stipendDeployTx": "0x5b06807b25646f237a1714ddb3cf597a5e93689e7b1c30a7bf1d966644a2a11e",
+  "stipendDeployBlock": 148943697,
+  "stipendFaucetDeployTx": "0x939b3ff63fb62b24d40272e48e5088da3b20ec5ab8de1dc883f04e6d36cadecd",
+  "stipendFaucetDeployBlock": 148939304,
+  "superseded": [
+    {
+      "stipend": "0x144A9c48864eEac5154465cD836a74f3959D1881",
+      "deployTx": "0x85bed94865da5f875330acc514a010229b7d805a5bf13eaf2ac71c5972a7f00b",
+      "deployBlock": 148939299,
+      "reason": "G1 review R1: _checkTransferred accepted transient intermediates; do not use"
+    }
+  ]
+}

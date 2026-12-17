@@ -1,0 +1,134 @@
+{
+  "target": "anvil",
+  "rpc": "anvil fork of chain 97",
+  "startedAt": "2026-12-17T04:25:15.581Z",
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+    "stipend": "0xc7fbC519672817e32b4D401e83e3A5bA6d64c9AC",
+    "faucet": "0x144A9c48864eEac5154465cD836a74f3959D1881",
+    "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "ACL": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
+  },
+  "steps": [
+    {
+      "step": "faucet.claim",
+      "tx": "0xe4fb618aaddd325d5f9c37bb1de52836ec088d4aaeb2a0b3df587e2037edd020",
+      "block": "148938103",
+      "gasUsed": "395474",
+      "feeTBNB": "0.000395474",
+      "hcuMeteredInBlock": "586064",
+      "ms": 10482
+    },
+    {
+      "step": "cUSDCMock.setOperator(Stipend, now+2d)",
+      "tx": "0xe214b8a46529e9e8e1423ee9ef101e4522a432253671ec52b8b8e3e9f851a22f",
+      "block": "148938104",
+      "gasUsed": "51210",
+      "feeTBNB": "0.00005121",
+      "hcuMeteredInBlock": "0",
+      "ms": 273
+    },
+    {
+      "step": "encrypt caps perTx=50 period=120 (owner)",
+      "handles": 2,
+      "ms": 14354
+    },
+    {
+      "step": "createAllowance (value 0.001 tBNB to agent)",
+      "tx": "0x1e4854aebf7920aef4e6e64e2319a5ad975041ed8425659295d677839c727eec",
+      "block": "148938105",
+      "gasUsed": "623036",
+      "feeTBNB": "0.000623036",
+      "hcuMeteredInBlock": "162000",
+      "ms": 8711
+    },
+    {
+      "step": "encrypt pay 25 (in cap)",
+      "handles": 1,
+      "ms": 6404
+    },
+    {
+      "step": "pay 25 (in cap)",
+      "tx": "0xd3356a10586df6b899b44b1a2f094744f3db5c8ba1640e3f5af1fe61e31d1aa5",
+      "block": "148938106",
+      "gasUsed": "898246",
+      "feeTBNB": "0.000898246",
+      "hcuMeteredInBlock": "1669064",
+      "ms": 7386
+    },
+    {
+      "step": "encrypt pay 80 (over per-tx cap 50)",
+      "handles": 1,
+      "ms": 4426
+    },
+    {
+      "step": "pay 80 (over per-tx cap 50)",
+      "tx": "0x7a14c4280eda7423e15a7764a5ba6c703e811a958d168e507d70cfd35f6ff125",
+      "block": "148938107",
+      "gasUsed": "898234",
+      "feeTBNB": "0.000898234",
+      "hcuMeteredInBlock": "1669064",
+      "ms": 6506
+    },
+    {
+      "step": "encrypt replay probe",
+      "handles": 1,
+      "ms": 5072
+    }
+  ],
+  "checks": {
+    "replayed invoice": {
+      "revertData": "0x19b3f0f7000000000000000000000000000000000000000000000000000000000000000100000000000000000000000021789dc925fb23f42998aba55848f1a9b8b064f3ef6d01ec6ddf52252a965b8d6f2577bb37d2157a9d73d63a8994323842b90212",
+      "decoded": {
+        "name": "InvoiceAlreadyUsed",
+        "args": [
+          "1",
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0xef6d01ec6ddf52252a965b8d6f2577bb37d2157a9d73d63a8994323842b90212"
+        ]
+      }
+    },
+    "non-agent caller": {
+      "revertData": "0xeb5469b0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000021789dc925fb23f42998aba55848f1a9b8b064f3",
+      "decoded": {
+        "name": "NotAgent",
+        "args": [
+          "1",
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+        ]
+      }
+    },
+    "acl": {
+      "agentOnPerTx": false,
+      "agentOnPeriod": false,
+      "ownerOnPeriod": true,
+      "stipendOnPeriod": true,
+      "agentOnTransferred": true,
+      "merchantOnTransferred": true,
+      "stipendOnTransferred": false,
+      "merchantOnSpent": false
+    },
+    "spentCollidesWithMerchantBalance": false
+  },
+  "balancesBefore": {
+    "owner": "100",
+    "agent": "100"
+  },
+  "allowanceId": "1",
+  "handles": {
+    "perTx": "0x222638622918779c65758d2bfeb194410384ccd1860000000000000000610500",
+    "period": "0x614ae52e8d371748b179f1c9f591a20a74d89ae8b20100000000000000610500",
+    "spent": "0x907bfcbfcc4307ebf90651ac27c667852ad117383fff00000000000000610500",
+    "lifetime": "0x907bfcbfcc4307ebf90651ac27c667852ad117383fff00000000000000610500",
+    "transferredInCap": "0x2d40db9aa072afbdf7bc6fb4e17a85aa43ece6ace5ff00000000000000610500",
+    "transferredOverCap": "0x4454fe2ff1746d04f6f45d09c70fb8f34c7560f270ff00000000000000610500"
+  },
+  "decryption": "skipped on anvil: the handles exist only on the local fork",
+  "balancesAfter": {
+    "owner": "99.99793028",
+    "agent": "99.99920352"
+  },
+  "finishedAt": "2026-12-17T04:26:19.978Z"
+}

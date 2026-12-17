@@ -1,0 +1,152 @@
+# G1: Stipend deployment and live smoke run (chain 97)
+
+Date: 17 Dec 2026. Network: BNB Smart Chain testnet (chain 97). Contracts: `contracts/src/Stipend.sol`, `contracts/src/StipendFaucet.sol` (see `contracts/README.md`).
+
+Two Stipend deployments were made. **v2 is current.** v1 was superseded after the G1 review (finding R1: `_checkTransferred` accepted `pay`'s transient intermediates, such as `room`). The deployer's operator grant to v1 has been revoked, and v1 must not be used.
+
+## Addresses
+
+| Contract | Address | Deploy tx | Block | Gas | Source |
+|---|---|---|---|---|---|
+| **Stipend v2** (token pinned to cUSDCMock) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [0x5b06807b…](https://testnet.bscscan.com/tx/0x5b06807b25646f237a1714ddb3cf597a5e93689e7b1c30a7bf1d966644a2a11e) | 148,943,697 | 2,488,942 | Sourcify `match` |
+| StipendFaucet (unchanged; 100 cUSDCMock per claim, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [0x939b3ff6…](https://testnet.bscscan.com/tx/0x939b3ff63fb62b24d40272e48e5088da3b20ec5ab8de1dc883f04e6d36cadecd) | 148,939,304 | 334,668 | Sourcify `match` |
+| Stipend v1, **superseded** | `0x144A9c48864eEac5154465cD836a74f3959D1881` | [0x85bed948…](https://testnet.bscscan.com/tx/0x85bed94865da5f875330acc514a010229b7d805a5bf13eaf2ac71c5972a7f00b) | 148,939,299 | 2,478,370 | not verified |
+| cUSDCMock (token, not ours) | `0xbD875FBC6048461f703691793049Da082CeF9e78` | | | | |
+
+`contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 was deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet.
+
+Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account. The status is `match` (a partial match), because the build sets `cbor_metadata = false`. BscScan's own verification needs a BscScan or Etherscan API key, so it was skipped.
+
+Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
+
+| Role | Address |
+|---|---|
+| Owner/deployer | `0x358aC78450594066376737E1bad32a22e772aB5B` |
+| Agent | `0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79` |
+| Merchant (never funded) | `0x21789dc925Fb23f42998aBA55848F1a9B8b064f3` |
+
+## Live smoke run on v2
+
+Command: `node scripts/g1-smoke.mjs --target live --revoke-operator 0x144A9c48864eEac5154465cD836a74f3959D1881`. Results are in `scripts/results/g1-smoke-live.json`, which ends with "all checks passed", and the script exits 0. The script exits 1 if any expected value, ACL flag or refusal differs.
+
+Allowance id 1 on v2:
+- per-payment cap 50, period cap 120 (cUSDCMock, 6 decimals);
+- period 1 day, expiry 7 days, 10 payments per period;
+- 0.001 tBNB forwarded to the agent.
+
+| Step | Tx | Gas used | HCU (real HCULimit, block) |
+|---|---|---|---|
+| `StipendFaucet.claim()` | skipped: `TooSoon` (the owner had claimed 4 h earlier in the v1 run) | | |
+| `cUSDCMock.setOperator(Stipend v2, now + 2 days)` | [0x8d457ea6…](https://testnet.bscscan.com/tx/0x8d457ea64a3ae11a17b6f419db2327e6998b527d62496999998767fed117b778) | 51,210 | 0 |
+| `createAllowance` (2 encrypted caps, 1 proof, 0.001 tBNB to agent) | [0xc64eb422…](https://testnet.bscscan.com/tx/0xc64eb4223560804ec54f7004c79cd089e007f8c58fd95f2a45c784376328da28) | 623,024 | 162,000 |
+| `pay` 25 (in cap) | [0x52a4010a…](https://testnet.bscscan.com/tx/0x52a4010ab60e573c4dc6998ce1644b8d097f3083e66c6f15165b6dd190e55118) | 900,093 | 1,669,064 |
+| `pay` 80 (over the per-payment cap: moves 0, no revert) | [0x25bab4b9…](https://testnet.bscscan.com/tx/0x25bab4b972eb5248a695b3a79bd8e5c7fb8bb3c8b008b06e1417829a7ef87721) | 900,117 | 1,669,064 |
+| Revoke v1 operator: `cUSDCMock.setOperator(0x144A…1881, 0)` | [0xb41a7f8e…](https://testnet.bscscan.com/tx/0xb41a7f8ed7d2d7fb286b6ec1fd97377415374c552cc0169db12326c682733aa1) | 29,262 | 0 |
+
+**The accepted and refused payments cannot be told apart by cost.**
+- HCU is identical.
+- Execution gas is identical (873,685 each).
+- The 24-gas difference is calldata: the random input bytes held 152 and 150 zero bytes (intrinsic gas 26,408 and 26,432).
+
+The R1 fix added about 1,850 gas per `pay` compared with v1 (898,246). It is one ACL read and costs no HCU.
+
+**Costs and refusals:**
+- With a period rollover, `pay` costs 1,831,064 HCU (fork measurement, `test_fork_hcuAndGas`). The cap is 20,000,000 HCU.
+- Simulated with eth_call (no gas), replaying invoice 1 returns `InvoiceAlreadyUsed(1, merchant, invoiceId)`.
+- Simulated the same way, the merchant calling `pay` returns `NotAgent(1, merchant)`.
+
+**Operator state after the run.** On the deployer's cUSDCMock:
+
+| Operator | `isOperator` |
+|---|---|
+| Stipend v2 | `true` (expires in 2 days) |
+| Stipend v1 | `false` |
+| SpikePay | `false` |
+
+### Decryption (relayer + KMS, `@zama-fhe/sdk` 3.9.2, Node)
+
+| Who | Handles | Context (`contractAddress`) | Result |
+|---|---|---|---|
+| Merchant | `transferred` of both payments | cUSDCMock | 25,000,000 and 0, first attempt, 4.9 s |
+| Owner | `perTxCap`, `periodCap`, `spentInPeriod`, `lifetimeSpent` | Stipend v2 | 50,000,000 / 120,000,000 / 25,000,000 / 25,000,000, first attempt, 3.5 s |
+| Agent | its own `transferred` | cUSDCMock | 25,000,000 (positive control), 2.9 s |
+| Agent | `perTxCap`, `periodCap` | Stipend v2, and cUSDCMock | **Refused** under both contexts: `NotEntitledError` wrapping `@fhevm/sdk` `AclUserDecryptionError` |
+
+**Where the agent's refusal happens.** `@fhevm/sdk` raises it after checking the real chain-97 ACL, before the request reaches the relayer. A refusal by the KMS itself was not exercised, because the SDK never sends the request.
+
+**On-chain ACL, read directly.**
+
+| Handle | Account | `persistAllowed` |
+|---|---|---|
+| `perTxCap` | agent | false |
+| `periodCap` | agent | false |
+| `periodCap` | owner | true |
+| `periodCap` | Stipend | true |
+| `transferred` | agent | true |
+| `transferred` | merchant | true |
+| `transferred` | Stipend | false |
+| `spentInPeriod` | merchant | false |
+
+**Collision check.** The accumulator handle (shared by `spentInPeriod` and `lifetimeSpent`, as expected before the first rollover) differs from the merchant's balance handle.
+
+## v1 run (superseded contract, kept for the record)
+
+Results are in `scripts/results/g1-smoke-live-v1.json`. It used the same flow on v1 and produced the same decrypted values and ACL flags.
+
+| Step | Tx | Gas used | HCU |
+|---|---|---|---|
+| `StipendFaucet.claim()` | [0x5932c0b2…](https://testnet.bscscan.com/tx/0x5932c0b21c516317307e72b9bfb2fb297c5963bbbe06e03a3aeb55f1147136c8) | 395,474 | 586,064 |
+| `setOperator(v1, now + 2 days)` | [0xf8c66f9a…](https://testnet.bscscan.com/tx/0xf8c66f9a76a6cfb50f03d68ef6369a83114846e1adb773be3fd3f8362670f081) | 51,210 | 0 |
+| `createAllowance` | [0x5774d3e7…](https://testnet.bscscan.com/tx/0x5774d3e705915e76607070b386ec12d35cd90d6f2d06481d11ff2c961511b036) | 623,036 | 162,000 |
+| `pay` 25 | [0x1458d3ad…](https://testnet.bscscan.com/tx/0x1458d3ad64f511ed9bc5d74c0af00b7387d0f7e8051b056fd54ef3ad23bc1378) | 898,246 | 1,669,064 |
+| `pay` 80 | [0xe9862541…](https://testnet.bscscan.com/tx/0xe98625412144cc0bc4d8e92bdad1b7d8d354a6b6456365b145982505c0bf71cb) | 898,246 | 1,669,064 |
+| G0 clean-up: `setOperator(SpikePay 0xe766…cefe, 0)` | [0xd86cba9d…](https://testnet.bscscan.com/tx/0xd86cba9dd8a8fb37e25f286962ec9a57de0d48492aef652c32dbf6607ead451c) | 29,262 | 0 |
+
+Before any spending, the deploy script and the smoke script also ran against an anvil fork of chain 97. That fork used the real host bytecode and real relayer input proofs. Results: `scripts/results/g1-smoke-anvil.json` (v1 code). v2 went straight to live; the fork and unit suites cover the change.
+
+## tBNB
+
+| | Deployer | Agent |
+|---|---|---|
+| Before G1 | 0.0957652863 | 0.0034424982 |
+| After v1 deploy + v1 smoke run | 0.0943153035 | 0.0042628490 |
+| **Now** (after v2 deploy + v2 smoke run) | **0.0929462809** | **0.0050828280** |
+
+Gas spent in G1:
+
+| Phase | Deployer | Agent | Total |
+|---|---|---|---|
+| v1 | 0.00045 | 0.00018 | 0.00063 |
+| v2 | 0.00037 | 0.00018 | 0.00055 |
+| **All of G1** | | | **0.00118** |
+
+The deployer also sent 2 × 0.001 tBNB to the agent through `createAllowance`; that stays in project wallets. The budget was 0.04 tBNB.
+
+### Incident: a deploy transaction priced at 1 wei
+
+The first v1 `forge script --broadcast` sent the deployment (nonce 7) with `maxFeePerGas = maxPriorityFeePerGas = 1 wei`. That is forge's EIP-1559 estimate on BSC testnet, where the base fee is 0. The node accepted the transaction into its pool, but it could never be mined.
+
+The fix:
+1. A 0-value self-transfer at nonce 7, priced at 0.12 gwei, replaced it ([0xe06d2c04…](https://testnet.bscscan.com/tx/0xe06d2c04a3c1e9db2d4be0ddb63c91a90df2cffeee430e79e0ddef60c8a5cc1b), 21,000 gas).
+2. The script was rerun with explicit prices.
+
+**Always pass `--with-gas-price 120000000 --priority-gas-price 120000000` on chain 97.** The forge script writes `deployments/97.json` during its simulation, so a broadcast that fails afterwards still leaves the file rewritten; check the receipts. viem, used by the Node scripts, prices transactions correctly by itself (0.1–0.12 gwei).
+
+## Reproduce
+
+```sh
+cd contracts
+set -a; source ../.env; set +a
+forge build
+# STIPEND_FAUCET=<addr> keeps an existing faucet; omit it to deploy a new one
+STIPEND_FAUCET=0x441Aa472d14aa169CA8ec39aacbe7e60175431bf \
+forge script script/DeployStipend.s.sol --rpc-url bnb_smart_chain_testnet --broadcast --slow \
+  --with-gas-price 120000000 --priority-gas-price 120000000      # writes deployments/97.json
+forge verify-contract --chain 97 --verifier sourcify <stipend> src/Stipend.sol:Stipend \
+  --constructor-args $(cast abi-encode "c(address)" 0xbD875FBC6048461f703691793049Da082CeF9e78)
+
+cd ../scripts
+node g1-smoke.mjs --target live [--revoke-operator <old stipend>]   # -> results/g1-smoke-live.json, exit 1 on any mismatch
+```
+
+A second live run on the same day skips the faucet step (`TooSoon`, 24 h per address) and creates the next allowance id.

@@ -10,11 +10,20 @@ optimizer = true
 optimizer_runs = 800
 cbor_metadata = false
 bytecode_hash = "none"
-# The live script reads/writes deployment output here.
+# script/DeployStipend.s.sol writes deployments/<chainid>.json here.
 fs_permissions = [{ access = "read-write", path = "./deployments" }]
 
+# Test layout:
+#   test/unit  in-memory cleartext FHEVM stack (@fhevm/forge), token double, NO RPC needed.
+#   test/fork  fork of chain 97 with the real cUSDCMock. These FAIL (never skip) when
+#              BNB_SMART_CHAIN_TESTNET_RPC_URL is unset, so a missing variable cannot pass as green.
+# `forge test` runs both; CI must run plain `forge test` with the RPC URL as a secret.
+# `FOUNDRY_PROFILE=unit forge test` runs test/unit only (fast local loop; it is NOT the full suite).
+[profile.unit]
+test = "test/unit"
+
 [rpc_endpoints]
-# Public endpoint by default; override with BSC_TESTNET_RPC_URL (see .env.example).
+# Set BNB_SMART_CHAIN_TESTNET_RPC_URL (see .env.example), e.g. https://bsc-testnet-rpc.publicnode.com
 bnb_smart_chain_testnet = "${BNB_SMART_CHAIN_TESTNET_RPC_URL}"
 
 [fmt]

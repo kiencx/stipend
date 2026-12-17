@@ -9,8 +9,10 @@ import {IFHEVMExecutor} from "@fhevm/forge/interfaces/IFHEVMExecutor.sol";
 import {euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {ZamaConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
-import {SpikePay} from "../src/SpikePay.sol";
-import {IERC7984Legacy} from "../src/interfaces/IERC7984Legacy.sol";
+import {SpikePay} from "../../src/SpikePay.sol";
+import {IERC7984Legacy} from "../../src/interfaces/IERC7984Legacy.sol";
+import {IInputVerifier} from "@fhevm/forge/interfaces/IInputVerifier.sol";
+import {ForkConfig} from "./ForkConfig.sol";
 
 interface IUSDCMock {
     function mint(address to, uint256 amount) external;
@@ -28,7 +30,8 @@ contract EthConfigProbe is ZamaEthereumConfig {}
 ///         the USDCMock are the REAL deployed bytecode. The FHEVM host contracts (ACL, executor, input verifier, KMS
 ///         verifier, HCU limit) keep their REAL storage and addresses, but fhevm-forge swaps their code for its
 ///         cleartext implementation and registers its own input/KMS signers (see docs/spike.md, "What the fork proves").
-/// @dev Needs BNB_SMART_CHAIN_TESTNET_RPC_URL; every test skips without it.
+/// @dev Needs BNB_SMART_CHAIN_TESTNET_RPC_URL. Without it setUp FAILS (it used to skip, which let a missing variable
+///      pass as green). `FOUNDRY_PROFILE=unit forge test` runs only the unit tests, which need no RPC.
 contract SpikePayForkTest is TestFhevm {
     IERC7984Legacy internal constant CUSDC = IERC7984Legacy(0xbD875FBC6048461f703691793049Da082CeF9e78);
     IUSDCMock internal constant USDC = IUSDCMock(0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC);
@@ -47,17 +50,15 @@ contract SpikePayForkTest is TestFhevm {
     uint256 internal outsiderKey;
 
     SpikePay internal spike;
-    bool internal forked;
 
     function setUp() public override {
         super.setUp();
-        if (bytes(vm.envOr("BNB_SMART_CHAIN_TESTNET_RPC_URL", string(""))).length == 0) return;
+        ForkConfig.requireRpc(vm);
 
         uint256 forkBlock = vm.envOr("BSC_TESTNET_FORK_BLOCK", uint256(0));
         FhevmChain memory chain = getFhevmChain("testnet", "bnb_smart_chain_testnet");
         if (forkBlock == 0) fhevm.createSelectFork(chain);
         else fhevm.createSelectFork(chain, forkBlock);
-        forked = true;
 
         (owner, ownerKey) = makeAddrAndKey("owner");
         (agent, agentKey) = makeAddrAndKey("agent");
@@ -88,8 +89,7 @@ contract SpikePayForkTest is TestFhevm {
     // A7: config contract for chain 97
     // ------------------------------------------------------------------------------------------------------------
 
-    function test_A7_bscConfigResolvesChain97Stack() public {
-        vm.skip(!forked);
+    function test_A7_bscConfigResolvesChain97Stack() public view {
         assertEq(block.chainid, 97);
         // SpikePay inherits ZamaBscConfig: its stored coprocessor config must be the real chain-97 stack.
         assertEq(getFhevmCoprocessorConfigOf(address(spike)).acl, ACL, "acl");
@@ -100,7 +100,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A7_ethereumConfigRevertsOnChain97() public {
-        vm.skip(!forked);
         vm.expectRevert(ZamaConfig.ZamaProtocolUnsupported.selector);
         new EthConfigProbe();
     }
@@ -120,7 +119,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A1_A2_A5_inCapPaymentMovesFunds() public {
-        vm.skip(!forked);
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(25e6, 100e6);
 
         vm.prank(agent);
@@ -143,7 +141,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A1_overCapPaymentMovesZeroWithoutRevert() public {
-        vm.skip(!forked);
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(250e6, 100e6);
 
         vm.prank(agent);
@@ -155,7 +152,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A1_insufficientOwnerBalanceMovesZero() public {
-        vm.skip(!forked);
         // Within the cap, but larger than the owner's balance: the token itself moves an encrypted zero.
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(FUND + 1, type(uint64).max);
 
@@ -167,7 +163,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A3_withoutTransientGrantTokenReverts() public {
-        vm.skip(!forked);
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(25e6, 100e6);
 
         vm.prank(agent);
@@ -182,7 +177,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A3_tokenRejectsHandleTheCallerCannotUse() public {
-        vm.skip(!forked);
         // The token's own guard: an operator that passes a handle it has no access to gets
         // ERC7984UnauthorizedUseOfEncryptedAmount (checked before the operator check).
         euint64 balance = CUSDC.confidentialBalanceOf(owner);
@@ -196,7 +190,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_operatorRequired() public {
-        vm.skip(!forked);
         vm.prank(owner);
         CUSDC.setOperator(address(spike), 0); // revoke (until = 0 is in the past)
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(25e6, 100e6);
@@ -208,7 +201,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A5_proofIsBoundToSender() public {
-        vm.skip(!forked);
         // Two values encrypted for (spike, outsider), then sent by the agent: the input verifier must refuse.
         EncryptedInput memory e = encryptValues(tvUint64(25e6), tvUint64(100e6), address(spike), outsider);
         externalEuint64 a = e.externalEuint64At(0);
@@ -219,7 +211,8 @@ contract SpikePayForkTest is TestFhevm {
             fail("a proof made for another user must be refused");
         } catch (bytes memory err) {
             emit log_named_bytes("A5 wrong-sender revert data", err);
-            assertGt(err.length, 0);
+            assertEq(bytes4(err), IInputVerifier.InvalidSigner.selector, "InvalidSigner(address) = 0xbf18af43");
+            assertEq(IInputVerifier.InvalidSigner.selector, bytes4(0xbf18af43));
         }
     }
 
@@ -231,7 +224,6 @@ contract SpikePayForkTest is TestFhevm {
     /// `FHE.allow(spent, owner)` lets the owner decrypt the merchant's balance. The values are equal by construction,
     /// so no new value leaks, but the equality is public and per-handle ACL assumptions break.
     function test_finding_spentCollidesWithFreshMerchantBalance() public {
-        vm.skip(!forked);
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(25e6, 100e6);
         vm.prank(agent);
         spike.pay(merchant, a, c, proof);
@@ -247,7 +239,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_negativeACL_outsiderAgentMerchantCannotDecrypt() public {
-        vm.skip(!forked);
         // Give the merchant a prior balance so its next balance handle cannot collide with `spent` (see above).
         vm.startPrank(merchant);
         USDC.mint(merchant, 1e6);
@@ -300,7 +291,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A4_A5_fullPathCapsAndPeriod() public {
-        vm.skip(!forked);
         _setCaps(50e6, 120e6); // per-tx 50, period 120
         assertEq(decrypt(spike.perTxCap(), address(spike), ownerKey), 50e6, "A5 owner-side: value 0");
         assertEq(decrypt(spike.periodCap(), address(spike), ownerKey), 120e6, "A5 owner-side: value 1");
@@ -318,7 +308,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A4_hcuAndGas_minimalPath() public {
-        vm.skip(!forked);
         (externalEuint64 a, externalEuint64 c, bytes memory proof) = _encAmountAndCap(25e6, 100e6);
         resetHCU();
         vm.prank(agent);
@@ -333,7 +322,6 @@ contract SpikePayForkTest is TestFhevm {
     }
 
     function test_A4_hcuAndGas_fullPath() public {
-        vm.skip(!forked);
         _setCaps(50e6, 120e6);
         _payFull(10e6); // warm the merchant balance and the period accumulators
         (externalEuint64 a, bytes memory proof) = encryptUint64(20e6, address(spike), agent);
