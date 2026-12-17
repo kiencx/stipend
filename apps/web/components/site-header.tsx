@@ -7,6 +7,7 @@ import { Logo } from "./logo";
 import { cx } from "./ui";
 
 const NAV = [
+  { href: "/leak-lab", label: "Leak Lab" },
   { href: "/app", label: "Owner console" },
   { href: "/app/agent", label: "Demo agent" },
   { href: "/merchant", label: "Merchant" },
@@ -36,7 +37,7 @@ export function SiteHeader() {
         </nav>
         <div className="ml-auto flex items-center gap-3">
           <FheStatusPill />
-          <ConnectButton />
+          <ConnectButton align="right" />
         </div>
       </div>
       <nav aria-label="Main (compact)" className="flex gap-1 overflow-x-auto border-t border-line/60 px-3 py-2 lg:hidden">

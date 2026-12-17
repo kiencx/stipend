@@ -236,10 +236,15 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
       emit({ type: "paid", payment });
       proof = payment.proof;
     }
-    const paidInit = withHeaders(init, {
-      [ALLOWANCE_HEADER]: allowanceId.toString(),
-      [PAYMENT_HEADER]: encodePaymentHeader(proof),
-    });
+    // A request that carries the proof never follows a redirect: the proof (with the invoice secret) must reach the
+    // URL it was paid for and nothing else, whatever the caller's `redirect` option.
+    const paidInit: RequestInit = {
+      ...withHeaders(init, {
+        [ALLOWANCE_HEADER]: allowanceId.toString(),
+        [PAYMENT_HEADER]: encodePaymentHeader(proof),
+      }),
+      redirect: "error",
+    };
 
     // From here the payment is made: never lose its proof.
     const retries = opts.pendingRetries ?? 10;

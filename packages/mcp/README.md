@@ -1,0 +1,111 @@
+# @stipend/mcp
+
+An MCP server (stdio) that lets an AI agent pay for HTTP 402 resources from its **encrypted Stipend allowance** on BNB
+Smart Chain testnet (chain 97). Built on `@stipend/sdk`'s agent API and the official MCP TypeScript SDK v2
+(`@modelcontextprotocol/server` 2.5.0).
+
+The allowance's caps are encrypted on chain: the agent cannot read them, a payment over a cap moves 0, and the merchant
+then refuses to deliver. This server adds client-side guardrails on top.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `stipend_fetch(url, method?, headers?, body?, max_price?, resume_tx?)` | Requests the URL. On a `402` with a Stipend invoice it checks the invoice (price at most the limit, merchant allowed, invoice well formed), encrypts the price, calls `Stipend.pay` and retries with the payment proof. Returns the status, the body and the payment (`txHash`, price, `payTo`, invoice id). `resume_tx` presents an earlier payment of this session again (after a delivery error) to the resource it was paid for, without paying twice. |
+| `stipend_pay(invoice, resource_url?, max_price?)` | Pays an invoice obtained elsewhere (the `invoice` object of a 402 body, or the whole body), then decrypts the agent's own receipt to report whether the contract accepted it (the amount) or refused it (0). With `resource_url` it presents the payment there and returns the delivery. |
+| `stipend_status()` | The agent's address and gas balance, the allowance's public state (active / paused / revoked / expired, payments used this period, expiry, allowlist), the guardrails, and the payments of this session. Never the caps: the agent cannot decrypt them. |
+
+## Guardrails
+
+- **Hard price limit** `STIPEND_MAX_PRICE`, required. A tool argument `max_price` can only lower it, never raise it. An
+  invoice above the limit is refused before anything is encrypted or sent.
+- **Merchants** `STIPEND_EXPECTED_PAY_TO`, required. An invoice whose `payTo` is not listed is refused (a site cannot
+  relay another merchant's invoice to the agent).
+- **Origins** `STIPEND_ALLOWED_ORIGINS`, optional but recommended. When set, `stipend_fetch` and `resource_url` only send
+  requests to these origins. When unset, any public `http`/`https` URL can be called, but local and private hosts are
+  refused (`localhost`, loopback, RFC 1918, link-local such as `169.254.169.254`, CGNAT, IPv6 ULA/link-local, by IP literal
+  or name): list an origin explicitly to reach one, e.g. a merchant on `http://localhost:3000`. A public hostname that
+  resolves to a private address is not detected (no DNS lookup); set the allowlist to rule that out. Reason for blocking
+  by default: the server runs next to the user's other local services, and a prompt-injected model should not be able to
+  make it call them.
+- **Redirects are not followed.** A `3xx` answer is returned to the model with its `location` (marked `followed: false`);
+  the model must call the new URL itself, which goes through the same checks. A request that carries a payment proof
+  refuses redirects in the SDK as well (`redirect: "error"`), so a proof never reaches a second origin.
+- **Proofs are bound to the resource they paid for.** A payment made by `stipend_fetch` (or by `stipend_pay` with
+  `resource_url`) can be presented again with `resume_tx` only to the same origin and path. A `stipend_pay` without
+  `resource_url` is bound on its first presentation, and that presentation requires `STIPEND_ALLOWED_ORIGINS`; without
+  it, such a payment can only be presented through `resource_url`.
+- **No secrets in output.** The agent key is never returned or logged. Invoice secrets (the preimage that proves a
+  payment) are removed from every tool result, structurally (any `secret` field, payment headers) and by value (every key
+  or secret the process has seen is replaced with `[redacted]` in the final text), including from merchant responses
+  that echo them. Payment proofs stay in the server's memory, keyed by transaction hash, for `resume_tx`.
+- The contract enforces the rest on chain: the encrypted per-payment cap and budget per period, the public maximum number
+  of payments per period, the merchant allowlist when enabled, pause, revoke and expiry.
+
+Payments are real testnet transactions. The agent needs a little tBNB for gas (about 0.0001 per payment).
+
+## Configuration
+
+| Variable | Required | What |
+|---|---|---|
+| `STIPEND_AGENT_PRIVATE_KEY` | yes | The agent's testnet key (0x + 64 hex), the `agent` of the allowance. Keep it out of shared config files. |
+| `STIPEND_ALLOWANCE_ID` | yes | The allowance it pays from. |
+| `STIPEND_MAX_PRICE` | yes | Highest price per payment, in tokens, e.g. `2.00`. |
+| `STIPEND_EXPECTED_PAY_TO` | yes | Comma-separated merchant addresses it may pay. |
+| `STIPEND_ALLOWED_ORIGINS` | no (recommended) | Comma-separated origins the tools may call. Unset: any public URL; local and private hosts refused. |
+| `STIPEND_RPC_URL` | no | Chain-97 RPC. Default `https://bsc-testnet-rpc.publicnode.com`. |
+
+Create the allowance in the web app's owner console (or with `@stipend/sdk`'s `createStipendOwner`) for the agent's
+address, and forward it a little tBNB.
+
+## Claude Code
+
+```sh
+pnpm install && pnpm build && pnpm --filter @stipend/mcp build
+
+claude mcp add stipend \
+  --env STIPEND_AGENT_PRIVATE_KEY=0x... \
+  --env STIPEND_ALLOWANCE_ID=1 \
+  --env STIPEND_MAX_PRICE=2.00 \
+  --env STIPEND_EXPECTED_PAY_TO=0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 \
+  --env STIPEND_ALLOWED_ORIGINS=https://stipend-theta.vercel.app \
+  -- node /absolute/path/to/stipend/packages/mcp/dist/index.js
+```
+
+Then ask, for example: "Use stipend_fetch to buy https://stipend-theta.vercel.app/api/merchant/quote and tell me the
+price you paid and the transaction."
+
+## Claude Desktop
+
+`claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "stipend": {
+      "command": "node",
+      "args": ["/absolute/path/to/stipend/packages/mcp/dist/index.js"],
+      "env": {
+        "STIPEND_AGENT_PRIVATE_KEY": "0x...",
+        "STIPEND_ALLOWANCE_ID": "1",
+        "STIPEND_MAX_PRICE": "2.00",
+        "STIPEND_EXPECTED_PAY_TO": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+        "STIPEND_ALLOWED_ORIGINS": "https://stipend-theta.vercel.app"
+      }
+    }
+  }
+}
+```
+
+`0x21789dc9…64f3` is the `payTo` of the public demo merchant (`/api/merchant/catalog`).
+
+## Tests
+
+```sh
+pnpm --filter @stipend/mcp test     # unit tests with a mocked agent, the three tools through an in-memory MCP client, and the
+                                    # redirect / proof-binding guardrails with the real SDK agent against local HTTP servers
+pnpm --filter @stipend/mcp build && node packages/mcp/scripts/live-run.mjs   # live, chain 97: a scripted MCP client buys
+                                                                             # the demo merchant's quote (spends gas)
+```
+
+The live run's record is in `docs/g4.md` and `packages/mcp/results/live-run.json`.

@@ -17,6 +17,7 @@ import { bscTestnet, createStipendMerchant, toBaseUnits } from "@stipend/sdk";
 import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
 import { createNodeFhe } from "@stipend/sdk/node";
 import { RPC_URL } from "../endpoints";
+import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";
 import type { ProductSlug } from "../products";
 
@@ -27,6 +28,8 @@ interface MerchantRuntime {
   fhe: FheClient;
   publicClient: PublicClient;
   gates: Map<ProductSlug, PaymentGate>;
+  /** Leak Lab's item. Its minimum price is the list price; the seller bot issues invoices at its own quote. */
+  labGate: PaymentGate;
 }
 
 function merchantKey(): Hex {
@@ -92,7 +95,8 @@ export function getMerchant(): MerchantRuntime {
   for (const p of PRODUCTS) {
     gates.set(p.slug, merchant.requirePayment({ price: toBaseUnits(p.price), resource: p.path, description: p.title }));
   }
-  g.__stipendMerchant = { merchant, fhe, publicClient, gates };
+  const labGate = merchant.requirePayment({ price: ITEM.listPrice, resource: ITEM.path, description: ITEM.title });
+  g.__stipendMerchant = { merchant, fhe, publicClient, gates, labGate };
   return g.__stipendMerchant;
 }
 
@@ -123,5 +127,16 @@ export function deliver(slug: ProductSlug, payment: VerifiedPayment): unknown {
       at,
     },
     receipt,
+  };
+}
+
+/** Leak Lab's delivery: what the seller received (decrypted with its key when it verified the payment), so the lab
+ *  can show it next to the public column's visible transfer. Pure function of the verified payment. */
+export function deliverLabItem(payment: VerifiedPayment): unknown {
+  return {
+    item: ITEM.title,
+    received: payment.amount.toString(),
+    finality: payment.finality,
+    receipt: { txHash: payment.txHash, invoiceId: payment.invoice.invoiceId, allowanceId: payment.allowanceId.toString(), blockNumber: payment.blockNumber.toString() },
   };
 }

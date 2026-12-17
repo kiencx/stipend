@@ -1,21 +1,27 @@
 "use client";
 // Builds SDK clients for the connected owner, wiring wallet prompts into the step runner so every encrypt / sign /
 // mine / decrypt phase shows its own state.
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import type { FheClient, StipendOwner } from "@stipend/sdk";
 import type { Hex, WalletClient } from "viem";
 import { publicClient } from "./chain";
 import { fheFor, onPermit } from "./fhe-runtime";
 import type { RunControl } from "./use-runner";
 
-/** A wallet client whose transaction prompts are reported to `ctl`: "Confirm in your wallet", then "Waiting for the
- *  block" with the hash. */
+/** Fired on `window` with the hash whenever a transaction from the connected wallet is broadcast. Balance views
+ *  listen to it (`useRefreshAfterTx`) and refresh once the transaction is mined. */
+export const OWNER_TX_EVENT = "stipend:owner-tx";
+
+/** A wallet client whose transaction prompts are reported to `ctl` (when given): "Confirm in your wallet", then
+ *  "Waiting for the block" with the hash. Every broadcast is also announced with {@link OWNER_TX_EVENT}. */
 export function trackedWallet(walletClient: WalletClient, ctl?: RunControl, what = "transaction"): WalletClient {
-  if (!ctl) return walletClient;
   type AnyFn = (a: unknown) => Promise<Hex>;
   const track = (fn: AnyFn): AnyFn => async (a) => {
-    ctl.step("sign", `Confirm the ${what} in your wallet`);
+    ctl?.step("sign", `Confirm the ${what} in your wallet`);
     const hash = await fn(a);
-    ctl.step("mine", "Waiting for the block", { txHash: hash });
+    ctl?.step("mine", "Waiting for the block", { txHash: hash });
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(OWNER_TX_EVENT, { detail: hash }));
     return hash;
   };
   return {
@@ -47,4 +53,23 @@ export async function withDecryptSteps<T>(ctl: RunControl, account: string, fn: 
   } finally {
     off();
   }
+}
+
+/** Refreshes the queries under `keys` after every transaction of the connected wallet is mined (gas and token
+ *  balances, which a transaction changes: gas, tBNB forwarded to an agent, faucet claims). */
+export function useRefreshAfterTx(keys: readonly (readonly unknown[])[]): void {
+  const qc = useQueryClient();
+  const serialized = JSON.stringify(keys);
+  useEffect(() => {
+    const list = JSON.parse(serialized) as unknown[][];
+    const onTx = (e: Event) => {
+      const hash = (e as CustomEvent<Hex>).detail;
+      void publicClient()
+        .waitForTransactionReceipt({ hash, timeout: 180_000 })
+        .catch(() => undefined)
+        .then(() => Promise.all(list.map((queryKey) => qc.invalidateQueries({ queryKey }))));
+    };
+    window.addEventListener(OWNER_TX_EVENT, onTx);
+    return () => window.removeEventListener(OWNER_TX_EVENT, onTx);
+  }, [qc, serialized]);
 }

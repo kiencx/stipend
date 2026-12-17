@@ -14,7 +14,7 @@ import { clearDemoAgentKey, createDemoAgentKey, demoAgentAddress, demoAgentWalle
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { fheFor } from "@/lib/fhe-runtime";
 import { errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, periodLabel, shortHex } from "@/lib/format";
-import { trackedWallet } from "@/lib/owner-session";
+import { trackedWallet, useRefreshAfterTx } from "@/lib/owner-session";
 import { newPurchase, reducePurchase } from "@/lib/purchase-log";
 import type { PurchaseEvent, PurchaseLog } from "@/lib/purchase-log";
 import type { Product } from "@/lib/products";
@@ -69,6 +69,7 @@ function AgentWorkspace({ agentKey }: { agentKey: Hex }) {
   const bnb = useQuery({ queryKey: ["bnb", address], queryFn: () => publicClient().getBalance({ address }), refetchInterval: 10_000 });
   const allowances = useQuery({ queryKey: ["agent-allowances", address], queryFn: () => listAllowances({ agent: address }), refetchInterval: 20_000 });
   const [selected, setSelected] = useState<string>();
+  useRefreshAfterTx([["bnb"]]);
   const usable = (allowances.data ?? []).filter((a) => allowanceStatus(a, now).key === "active");
   const current = allowances.data?.find((a) => a.id.toString() === selected) ?? usable[0] ?? allowances.data?.[0];
 
@@ -370,7 +371,7 @@ function Shop({ walletClient, allowance, gas }: { walletClient: WalletClient; al
           , which narrows this allowance&apos;s caps.
         </p>
       </div>
-      <div className="hatch min-h-48 bg-night p-5 text-night-text" aria-label="Purchase log">
+      <div className="hatch-soft min-h-48 bg-night p-5 text-night-text" aria-label="Purchase log">
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-night-muted">Agent log</p>
         {logs.length === 0 && <p className="mt-3 text-[13px] text-night-muted">Purchases appear here step by step, with timings and transactions.</p>}
         <ul className="mt-2 space-y-5">
@@ -390,7 +391,7 @@ function LogEntry({ log, canResume, onResume }: { log: PurchaseLog; canResume: b
   const last = Math.max(...log.steps.map((s) => s.endedAt ?? 0));
   const outcome = log.outcome;
   return (
-    <li className="rounded-xl border border-night-line bg-night-2/80 p-4" data-testid="purchase" data-outcome={outcome ?? "running"}>
+    <li className="rounded-xl border border-night-edge bg-night-2 p-4 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)]" data-testid="purchase" data-outcome={outcome ?? "running"}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{log.product}</p>
         {log.price && <span className="font-mono text-[12px] text-night-muted">{log.price} {TOKEN_SYMBOL}</span>}
@@ -418,7 +419,7 @@ function LogEntry({ log, canResume, onResume }: { log: PurchaseLog; canResume: b
         </Button>
       )}
       {outcome === "delivered" && log.data !== undefined && (
-        <pre className="mt-3 overflow-x-auto rounded-lg bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-night-text">{JSON.stringify((log.data as { data?: unknown }).data ?? log.data, null, 2)}</pre>
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-night-line bg-night-deep p-3 font-mono text-[12px] leading-relaxed text-night-text">{JSON.stringify((log.data as { data?: unknown }).data ?? log.data, null, 2)}</pre>
       )}
     </li>
   );

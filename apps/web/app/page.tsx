@@ -1,6 +1,26 @@
 import Link from "next/link";
 import { AllowanceSlip, ContractList, PAY_SNIPPET, WhoDecryptsTable } from "@/components/content";
 import { Card, Eyebrow } from "@/components/ui";
+import { formatToken } from "@/lib/format";
+import { outcome } from "@/lib/leak-lab/rules";
+import type { LabRun } from "@/lib/leak-lab/rules";
+import { RECORDED_RUN } from "@/lib/leak-lab/recorded-run";
+
+/** The recorded Leak Lab result, in one line, with its transactions one click away. */
+function HeroProof({ run }: { run: LabRun }) {
+  const o = outcome(run);
+  return (
+    <p className="mt-4 max-w-xl rounded-xl border border-line bg-card px-4 py-3 text-[14px] text-ink-2">
+      Recorded on BSC testnet against this project&apos;s scripted seller bot, which quotes 90% of any budget it can read. Same 50.00 budget, same{" "}
+      {formatToken(BigInt(run.item.listPrice))} item: the agent with a public allowance paid{" "}
+      <strong className="tabular text-seal-ink">{formatToken(o.publicPaid)}</strong>, the Stipend agent paid{" "}
+      <strong className="tabular text-moss">{formatToken(o.stipendPaid)}</strong>.{" "}
+      <Link href="/leak-lab" className="underline decoration-seal/40 underline-offset-4 hover:decoration-seal">
+        See the transactions
+      </Link>
+    </p>
+  );
+}
 
 export default function Landing() {
   return (
@@ -12,12 +32,15 @@ export default function Landing() {
           <h1 className="mt-4 font-display text-[44px] leading-[1.02] font-medium tracking-tight text-ink sm:text-[60px]">
             Your agent&apos;s wallet is its negotiating hand. <span className="text-seal">Don&apos;t show it.</span>
           </h1>
-          <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-ink-2">
-            Stipend gives an AI agent a spending allowance whose caps and running spend stay <strong>encrypted on-chain</strong>. The contract
-            enforces them on ciphertexts, so the agent can pay for APIs and data without ever showing a seller how much it is allowed to
-            spend. Funds stay in your wallet until an approved payment moves them to a merchant.
+          <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-ink" data-testid="hero-sentence">
+            When an AI agent&apos;s spending limit is a public allowance, every seller can read it and price up to it; Stipend keeps the limit{" "}
+            <strong>encrypted on-chain</strong> and enforces it there, so the agent pays the list price.
           </p>
+          {RECORDED_RUN && <HeroProof run={RECORDED_RUN} />}
           <div className="mt-8 flex flex-wrap items-center gap-3">
+            <Link href="/leak-lab" className="inline-flex h-12 items-center rounded-full bg-seal px-6 text-[15px] font-medium text-white hover:bg-seal-2" data-testid="cta-leak-lab">
+              See the leak in the Leak Lab
+            </Link>
             <Link href="/app" className="inline-flex h-12 items-center rounded-full bg-ink px-6 text-[15px] font-medium text-paper hover:bg-ink-2">
               Open the app
             </Link>
@@ -25,7 +48,10 @@ export default function Landing() {
               How it works
             </Link>
           </div>
-          <p className="mt-4 text-[13px] text-muted">Bring any injected wallet with a little tBNB. Test cUSDC comes from the built-in faucet.</p>
+          <p className="mt-4 text-[13px] text-muted">
+            The Leak Lab needs no wallet. To run it live or use the app, bring any browser wallet with a little tBNB; test cUSDC comes from the
+            built-in faucet.
+          </p>
         </div>
         <AllowanceSlip />
       </section>
@@ -46,9 +72,15 @@ export default function Landing() {
                 The cap you set to protect yourself becomes the price you get quoted, and your spend per supplier is visible to competitors.
               </p>
               <pre className="mt-4 overflow-x-auto rounded-lg bg-night p-3 font-mono text-[12px] leading-relaxed text-night-text">
-                {`// any seller's pricing bot
-quote = min(listPrice * 3, allowance(owner, agent) * 0.9)`}
+                {`// the Leak Lab's seller bot, in full
+ceiling = min(allowance(owner, agent), balanceOf(owner))
+quote   = max(listPrice, ceiling * 0.9)`}
               </pre>
+              <p className="mt-3 text-[14px]">
+                <Link href="/leak-lab" className="text-seal-ink underline decoration-seal/40 underline-offset-4 hover:decoration-seal">
+                  Watch it happen on testnet, next to a Stipend allowance →
+                </Link>
+              </p>
             </Card>
             <Card className="p-6">
               <p className="font-mono text-[12px] text-muted">cUSDCMock.setOperator(agent, until)</p>

@@ -1,7 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 import { parseEther } from "viem";
@@ -10,8 +10,9 @@ import { confidentialBalanceHandle, faucetStatus, listAllowances, operatorStatus
 import { CHAIN_ID, TBNB_FAUCET_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { loadDemoAgentKey, demoAgentAddress } from "@/lib/demo-agent";
 import { forgetAccounts } from "@/lib/fhe-runtime";
+import { reconnectStore } from "@/lib/wallets";
 import { formatBnb, formatDate, formatToken, relativeTime } from "@/lib/format";
-import { ownerClient, ownerFhe, withDecryptSteps } from "@/lib/owner-session";
+import { ownerClient, ownerFhe, useRefreshAfterTx, withDecryptSteps } from "@/lib/owner-session";
 import { useRunner } from "@/lib/use-runner";
 import { ADDRESSES } from "@/lib/config";
 import { SealedValue, useMounted, useNowSeconds } from "../client-ui";
@@ -26,6 +27,7 @@ export function OwnerConsole() {
   const mounted = useMounted();
   const { address, chainId, status } = useConnection();
   const { data: walletClient } = useWalletClient({ chainId: CHAIN_ID });
+  const reconnectPending = useSyncExternalStore(reconnectStore.subscribe, reconnectStore.getSnapshot, reconnectStore.getServerSnapshot);
 
   // Wallet change: drop FHE clients (and their in-memory decrypted values) of every other account. The workspace below
   // is keyed by address, so its React state (decrypted caps, receipts) is discarded too.
@@ -37,7 +39,7 @@ export function OwnerConsole() {
     forgetAccounts(keep);
   }, [address]);
 
-  if (!mounted || status === "reconnecting" || status === "connecting") {
+  if (!mounted || status === "reconnecting" || status === "connecting" || (reconnectPending && status !== "connected")) {
     return <Card className="p-8 text-sm text-muted">Looking for your wallet…</Card>;
   }
   if (status !== "connected" || !address) return <ConnectPrompt />;
@@ -88,6 +90,8 @@ function ConnectPrompt() {
 function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient: WalletClient }) {
   const allowances = useQuery({ queryKey: ["allowances", owner], queryFn: () => listAllowances({ owner }), refetchInterval: 30_000 });
   const operator = useQuery({ queryKey: ["operator", owner], queryFn: () => operatorStatus(owner) });
+  // Gas and token balances change with every owner transaction (gas, tBNB forwarded to an agent, faucet).
+  useRefreshAfterTx([["bnb"], ["cbalance", owner], ["faucet", owner]]);
   return (
     <div className="space-y-10">
       <FheBanner />

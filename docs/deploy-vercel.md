@@ -17,8 +17,8 @@ stateless (signed into the invoice secret), see `/docs#merchant-storage` on the 
 | "Include source files outside of the Root Directory" | enabled (the app imports `packages/sdk`) |
 
 `next.config.ts` sets `outputFileTracingRoot` to the monorepo root and adds the `@fhevm/sdk` WASM files to the merchant
-routes' function bundle (`outputFileTracingIncludes`); the Zama packages are `serverExternalPackages`. The merchant routes
-run on the Node.js runtime with `maxDuration = 60`.
+and Leak Lab routes' function bundles (`outputFileTracingIncludes` for `/api/merchant/**` and `/api/leak-lab/**`); the Zama
+packages are `serverExternalPackages`. These routes run on the Node.js runtime with `maxDuration = 60`.
 
 ## Environment variables
 
@@ -31,6 +31,11 @@ run on the Node.js runtime with `maxDuration = 60`.
 | `NEXT_PUBLIC_REPO_URL` | no (public) | recommended | Repository link shown in the footer. |
 | `NEXT_PUBLIC_BSC_RPC_URL` | no (public) | no | Chain-97 RPC for browser and server. Default `https://bsc-testnet-rpc.publicnode.com`. It is added to the CSP automatically. It must allow `eth_getLogs` over 9,000 blocks. |
 
+**G4 adds no environment variable.** The Leak Lab's seller bot is the demo merchant: it uses `MERCHANT_PRIVATE_KEY` only to
+sign its own (refused) decryption request and to issue the signed invoice, and never sends a transaction. There is no
+server-side signer and no funded server key: the live run's transactions are signed in the visitor's browser by throwaway
+keys funded from the visitor's wallet.
+
 Never give a secret a `NEXT_PUBLIC_` prefix: Next.js inlines those into the browser bundle. After a build you can check the
 output for every key in a local `.env` with `pnpm --filter @stipend/web scan:keys` (prints names only).
 
@@ -38,10 +43,13 @@ output for every key in a local `.env` with `pnpm --filter @stipend/web scan:key
 
 `/api/merchant/*` does chain reads and, for new receipts, a relayer decryption. Decrypted amounts are cached per server
 instance, and requests without a valid invoice secret are answered without touching the chain, but a public deployment should
-still cap the request rate. In the Vercel dashboard, Firewall → Rules → add a **Rate limit** rule:
+still cap the request rate. `/api/leak-lab/seller` does a few chain reads and one (refused) decryption attempt per call, and
+`/api/leak-lab/item` verifies a payment like the merchant routes. Both have an in-process limit (12 and 40 requests per
+minute per IP and instance, `lib/server/rate-limit.ts`), which on serverless is per instance only. In the Vercel dashboard,
+Firewall → Rules → add **Rate limit** rules:
 
-- If: Request path starts with `/api/merchant/`
-- Then: Rate limit, fixed window 60 s, 30 requests, keyed by IP; action Deny (429).
+- If: Request path starts with `/api/merchant/`. Then: rate limit, fixed window 60 s, 30 requests, keyed by IP; action Deny (429).
+- If: Request path starts with `/api/leak-lab/`. Then: rate limit, fixed window 60 s, 20 requests, keyed by IP; action Deny (429).
 
 One purchase uses 2–6 requests (402, payment, a few `payment_pending` retries), and the merchant page polls the ledger every
 3 s while receipts are still being decrypted, so 30 per minute per IP leaves room for a demo.
@@ -60,7 +68,12 @@ Replace `$URL` with the deployment URL.
    load (faucet status, operator status).
 6. One purchase: create an allowance for a demo agent (forward 0.002 tBNB), open the demo agent, buy the 1.50 quote:
    the log ends with "delivered"; the 8.00 report ends with "refused"; the merchant page lists both.
-7. Function logs show only `GET /api/merchant/<product> -> <status>` lines: no amounts, keys or invoice secrets.
+7. Function logs show only `GET /api/merchant/<product> -> <status>`, `POST /api/leak-lab/seller <side> -> <status>` and
+   `GET /api/leak-lab/item -> <status>` lines: no amounts, keys or invoice secrets.
+8. Open `$URL/leak-lab` without a wallet: the recorded result (45.00 vs 4.00) and both columns show; "Ask the bot now" answers
+   with `refused` and the ACL message within a few seconds (server decryption path works on the platform).
+9. `curl -s -X POST $URL/api/leak-lab/seller -H 'content-type: application/json' -d '{"side":"stipend","allowanceId":10}'`
+   returns `"acl":{"seller":false,...}` and `"refused":true`.
 
 ## First production deployment (17 Dec 2026)
 

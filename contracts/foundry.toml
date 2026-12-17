@@ -17,7 +17,9 @@ fs_permissions = [{ access = "read-write", path = "./deployments" }]
 #   test/unit  in-memory cleartext FHEVM stack (@fhevm/forge), token double, NO RPC needed.
 #   test/fork  fork of chain 97 with the real cUSDCMock. These FAIL (never skip) when
 #              BNB_SMART_CHAIN_TESTNET_RPC_URL is unset, so a missing variable cannot pass as green.
-# `forge test` runs both; CI must run plain `forge test` with the RPC URL as a secret.
+# `forge test` runs both. CI (.github/workflows/ci.yml) runs the unit profile always and plain `forge test` when the
+# repository secret BNB_SMART_CHAIN_TESTNET_RPC_URL is set (otherwise the fork job is skipped with a
+# "Full contract suite NOT run" warning).
 # `FOUNDRY_PROFILE=unit forge test` runs test/unit only (fast local loop; it is NOT the full suite).
 [profile.unit]
 test = "test/unit"

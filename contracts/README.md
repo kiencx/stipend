@@ -128,7 +128,7 @@ forge test                               # without the RPC variable the fork sui
 FOUNDRY_PROFILE=unit forge test          # test/unit only, no RPC: a fast local loop, NOT the full suite
 ```
 
-There is no CI workflow yet. When one is added, it must run plain `forge test` with `BNB_SMART_CHAIN_TESTNET_RPC_URL` set from a repository secret, so a missing secret fails the build instead of passing without fork tests.
+CI (`.github/workflows/ci.yml`): the `contracts` job always runs `forge build` and the unit profile (no RPC; not the full suite). The `fork` job runs plain `forge test` (unit + fork) only when the repository secret `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; without it the `fork` job shows as skipped and the `rpc-secret` job reports "Full contract suite NOT run" as a warning and in the job summary, so a green run without the secret never claims the fork tests passed.
 
 
 | Suite | Needs RPC | Contents |

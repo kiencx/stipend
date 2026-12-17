@@ -6,6 +6,7 @@ import { parseEventLogs } from "viem";
 import type { Hex, Log } from "viem";
 import { deployment, stipendAbi, toBaseUnits } from "@stipend/sdk";
 import { ADDRESSES } from "../config";
+import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";
 import { amountCache as amounts, getMerchant } from "./merchant";
 import type { Ledger, LedgerEntry } from "../server-types";
@@ -124,7 +125,7 @@ async function build(): Promise<Ledger> {
       }),
   );
 
-  const prices = PRODUCTS.map((p) => ({ title: p.title, units: toBaseUnits(p.price) }));
+  const prices = [...PRODUCTS.map((p) => ({ title: p.title, units: toBaseUnits(p.price) })), { title: `Leak Lab: ${ITEM.title}`, units: ITEM.listPrice }];
   let revenue = 0n;
   let refused = 0;
   const entries: LedgerEntry[] = newest.map((l) => {

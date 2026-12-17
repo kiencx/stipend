@@ -29,7 +29,7 @@ pnpm --filter @stipend/web scan:keys   # scan .next for every key in the root .e
 | S-04 | `/merchant` | The demo merchant's ledger: the 12 newest payments to it in the last ~25 h (public events) with the amount decrypted ON THE SERVER with the merchant key (the ciphertext handle is shown beside it), paid/refused status, revenue over the decrypted rows, catalogue, and a sample 402 with the secret masked. The server decrypts at most 6 new receipts per request and returns the rest as "Decrypting…"; the page polls every 3 s until all are filled. The banner says plainly that the page is public: anyone sees the amount and outcome of every payment to the demo merchant, including the visitor's own, by allowance id, which narrows that allowance's caps. The who-decrypts table has a footnote that a merchant can disclose its own receipts, and the agent page repeats this next to the Buy buttons. |
 | S-06 | `/docs` | Confidentiality model and decryption contexts, who-decrypts table, threat model and limits (from contracts/README.md, plus demo-specific limits), architecture diagram and the 402 flow, SDK snippets (owner, agent, merchant route handler), the invoice design, contracts and endpoints, run locally, costs and mainnet readiness. |
 
-Leak Lab (S-05) is G4; no placeholder route.
+Leak Lab (S-05) was added in G4: see [`g4.md`](g4.md).
 
 Screenshots: `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png` at 390 px), taken by the E2E run.
 

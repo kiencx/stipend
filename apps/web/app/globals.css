@@ -21,6 +21,9 @@
   --color-night: #121418;
   --color-night-2: #1b1e24;
   --color-night-line: #2c3038;
+  /* Card edges on the dark log panel; text on night-2 / night-deep keeps at least 6:1 (WCAG AA needs 4.5:1). */
+  --color-night-edge: #4a505c;
+  --color-night-deep: #0d0f12;
   --color-night-text: #e7e2d6;
   --color-night-muted: #a39e92;
 
@@ -83,6 +86,10 @@
   }
   .hatch {
     background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.16) 0 2px, transparent 2px 7px);
+  }
+  /* A fainter hatch for panels that hold cards: the cards sit on solid surfaces, the pattern only shows around them. */
+  .hatch-soft {
+    background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.06) 0 2px, transparent 2px 9px);
   }
   .tabular {
     font-variant-numeric: tabular-nums;

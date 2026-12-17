@@ -9,6 +9,7 @@ import { useCatalog } from "@/lib/catalog";
 import { ADDRESSES, TOKEN_SYMBOL } from "@/lib/config";
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { formatDate, formatToken, parseTokenInput, periodLabel, relativeTime, shortHex } from "@/lib/format";
+import { markDecrypted, wasDecrypted } from "@/lib/fhe-runtime";
 import { ownerClient, ownerFhe, withDecryptSteps } from "@/lib/owner-session";
 import { allowanceStatus, currentPeriod } from "@/lib/status";
 import { useRunner } from "@/lib/use-runner";
@@ -110,6 +111,10 @@ function Overview({
   const sealState = (k: keyof AllowanceRow["handles"]): SealState =>
     plain && plain.handles[k] === row.handles[k] ? "revealed" : run.busy ? "decrypting" : "sealed";
   const stale = plain && fields.some((f) => plain.handles[f.key] !== row.handles[f.key]);
+  // Survives navigation between pages (not a reload, not a wallet change that dropped the permit), so the card can
+  // explain why the values are gone.
+  const flagKey = `allowance:${row.id}`;
+  const decryptedBefore = !plain && wasDecrypted(owner, flagKey);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
@@ -165,10 +170,11 @@ function Overview({
                   ),
                 );
                 setPlain({ handles, perTxCap: values[0]!, periodCap: values[1]!, spentInPeriod: values[2]!, lifetimeSpent: values[3]! });
+                markDecrypted(owner, flagKey);
               })
             }
           >
-            {plain && !stale ? "Decrypt again" : "Decrypt caps and spending"}
+            {(plain && !stale) || decryptedBefore ? "Decrypt again" : "Decrypt caps and spending"}
           </Button>
           {plain && (
             <Button variant="ghost" size="sm" onClick={() => setPlain(undefined)}>
@@ -177,6 +183,12 @@ function Overview({
           )}
           {stale && <span className="text-[12px] text-brass">Values changed on chain since you decrypted.</span>}
         </div>
+        {decryptedBefore && (
+          <p className="mt-2 text-[12px] text-ink-2" data-testid="decrypt-cleared-note">
+            Decrypted earlier in this session. The values were cleared when you hid them or left this page; decrypting again needs no new
+            signature while your decryption permit is valid.
+          </p>
+        )}
         <p className="mt-2 text-[12px] text-muted">Decrypted values stay in this page&apos;s memory and are cleared when you switch wallets or reload.</p>
         <RunSteps steps={run.steps} error={run.error} />
       </div>

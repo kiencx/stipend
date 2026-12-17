@@ -1,0 +1,108 @@
+# CI for Stipend. No secrets are stored in this file. Actions are pinned to commit SHAs.
+#
+#   js         install, forge build (the SDK's tests check its generated ABIs against contracts/out), SDK/MCP build,
+#              typecheck, lint, unit tests (SDK, web, MCP; no network), web production build
+#   contracts  forge build and the UNIT suites (test/unit, in-memory FHEVM, no RPC). This is NOT the full suite.
+#   rpc-secret checks whether the repository secret BNB_SMART_CHAIN_TESTNET_RPC_URL is set; if not, it warns
+#              "Full contract suite NOT run" (annotation and job summary)
+#   fork       the FULL contract suite (plain `forge test`: unit + fork tests against the real cUSDCMock on chain 97).
+#              Runs only when the secret is set; otherwise it shows as skipped.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FOUNDRY_VERSION: v1.10.1
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0 (pnpm version from package.json "packageManager")
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - name: Build contracts (contracts/out feeds the SDK's ABI check)
+        working-directory: contracts
+        run: forge soldeer install && forge build
+      - run: pnpm install --frozen-lockfile
+      - name: Build @stipend/sdk and @stipend/mcp
+        run: pnpm build && pnpm --filter @stipend/mcp build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - name: Unit tests (SDK incl. generated-ABI check, web, MCP)
+        run: pnpm test
+      - name: Web production build
+        run: pnpm --filter @stipend/web build
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - run: forge soldeer install
+      - run: forge build
+      - name: Unit suites only (FOUNDRY_PROFILE=unit, no RPC; not the full suite)
+        run: FOUNDRY_PROFILE=unit forge test
+
+  rpc-secret:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - id: check
+        env:
+          RPC: ${{ secrets.BNB_SMART_CHAIN_TESTNET_RPC_URL }}
+        run: |
+          if [ -n "$RPC" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Full contract suite NOT run::Repository secret BNB_SMART_CHAIN_TESTNET_RPC_URL is not set, so the fork tests (test/fork) will not run and the 'fork' job is skipped. Only the unit profile ran in the 'contracts' job; that is not the full suite."
+            {
+              echo "### Full contract suite NOT run"
+              echo "Set the repository secret \`BNB_SMART_CHAIN_TESTNET_RPC_URL\` (a chain-97 RPC URL) to run plain \`forge test\` (unit + fork)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  fork:
+    needs: [contracts, rpc-secret]
+    if: needs.rpc-secret.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BNB_SMART_CHAIN_TESTNET_RPC_URL: ${{ secrets.BNB_SMART_CHAIN_TESTNET_RPC_URL }}
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - run: forge soldeer install
+      - name: Full suite (unit + fork against chain 97)
+        run: forge test

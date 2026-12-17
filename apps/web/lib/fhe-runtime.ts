@@ -74,6 +74,11 @@ export function onPermit(cb: (account: string, phase: PermitPhase) => void): () 
   return () => permitListeners.delete(cb);
 }
 
+/** The wallet client most recently handed to `fheFor` for each account. Permits are signed with THIS one, so an FHE
+ *  client created earlier (cached per account) never signs through a provider the user has since switched away from
+ *  (several wallet extensions can hold the same address). */
+const signers = new Map<string, WalletClient>();
+
 function withPermitHook(walletClient: WalletClient): WalletClient {
   const account = walletClient.account!.address;
   const emit = (p: PermitPhase) => {
@@ -84,7 +89,8 @@ function withPermitHook(walletClient: WalletClient): WalletClient {
     signTypedData: (async (args: Parameters<WalletClient["signTypedData"]>[0]) => {
       emit("requested");
       try {
-        const sig = await walletClient.signTypedData(args);
+        const signer = signers.get(account.toLowerCase()) ?? walletClient;
+        const sig = await signer.signTypedData(args);
         emit("signed");
         return sig;
       } catch (e) {
@@ -125,6 +131,7 @@ export function startWarmUp(publicClient: PublicClient): Promise<void> {
 export function fheFor(publicClient: PublicClient, walletClient: WalletClient): Promise<FheClient> {
   const address = walletClient.account?.address.toLowerCase();
   if (!address) return Promise.reject(new Error("wallet client has no account"));
+  signers.set(address, walletClient);
   let p = clients.get(address);
   if (!p) {
     p = (async () => {
@@ -139,10 +146,26 @@ export function fheFor(publicClient: PublicClient, walletClient: WalletClient): 
   return p;
 }
 
+/** "Decrypted something in this session" flags, per account (a flag only, never a value). They live as long as the
+ *  account's FHE client and its permits: `forgetAccounts` drops both, so the UI never promises a signature-free
+ *  decryption after the permit is gone. */
+const decryptedFlags = new Map<string, Set<string>>();
+export function markDecrypted(account: string, what: string): void {
+  const a = account.toLowerCase();
+  const set = decryptedFlags.get(a) ?? new Set<string>();
+  set.add(what);
+  decryptedFlags.set(a, set);
+}
+export function wasDecrypted(account: string, what: string): boolean {
+  return clients.has(account.toLowerCase()) && (decryptedFlags.get(account.toLowerCase())?.has(what) ?? false);
+}
+
 /** Drops FHE clients (and their in-memory decrypted values and permits) of every account not in `keep`. */
 export function forgetAccounts(keep: readonly string[]): void {
   const k = new Set(keep.map((a) => a.toLowerCase()));
+  for (const a of [...decryptedFlags.keys()]) if (!k.has(a)) decryptedFlags.delete(a);
   for (const a of [...clients.keys()]) if (!k.has(a)) clients.delete(a);
+  for (const a of [...signers.keys()]) if (!k.has(a)) signers.delete(a);
 }
 
 /** True once warm-up finished: encrypt actions are enabled. */

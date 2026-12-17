@@ -13,6 +13,8 @@ const TOC = [
   ["threat-model", "Threat model and limits"],
   ["architecture", "Architecture and the 402 flow"],
   ["integrate", "Integrate the SDK"],
+  ["mcp", "Use it from an AI agent (MCP)"],
+  ["leak-lab", "How the Leak Lab works"],
   ["merchant-storage", "Merchant invoices without a database"],
   ["addresses", "Contracts and endpoints"],
   ["local", "Run it locally"],
@@ -223,6 +225,45 @@ export async function GET(request: Request) {
             <P>
               Use the gate (<C>gate.handle</C>, <C>gate.node</C>) or <C>verifyProof</C>. The lower-level <C>verifyPayment(txHash, invoiceId)</C>{" "}
               trusts its caller, because a payment&apos;s transaction hash and invoice id are public as soon as it is broadcast.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="mcp">Use it from an AI agent (MCP)</H2>
+            <P>
+              <C>@stipend/mcp</C> is a stdio MCP server with three tools: <C>stipend_fetch(url)</C> (request a URL; on 402 pay the invoice from
+              the allowance and retry), <C>stipend_pay(invoice)</C> and <C>stipend_status()</C>. It is configured by environment: the agent key,
+              the allowance id, a hard maximum price (a tool call can only lower it) and the merchants it may pay (required), optionally the
+              origins it may call. Tool results never contain the key or an invoice secret.
+            </P>
+            <Code label="Claude Code">{`claude mcp add stipend \
+  --env STIPEND_AGENT_PRIVATE_KEY=0x... \
+  --env STIPEND_ALLOWANCE_ID=1 \
+  --env STIPEND_MAX_PRICE=2.00 \
+  --env STIPEND_EXPECTED_PAY_TO=<merchant payTo> \
+  -- node packages/mcp/dist/index.js`}</Code>
+            <P>
+              The package README has the Claude Desktop configuration and the guardrails in detail. The caps stay encrypted: the server reports
+              the allowance&apos;s public state, never the caps, because the agent cannot decrypt them.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="leak-lab">How the Leak Lab works</H2>
+            <P>
+              The <a href="/leak-lab" className="underline">Leak Lab</a> runs the same purchase twice on chain 97. A throwaway owner (funded by
+              the visitor&apos;s wallet with one transaction) approves its agent for 50.00 USDCMock in public, and creates a Stipend allowance
+              with the same 50.00 cap, encrypted. A seller bot on this site&apos;s server (the demo merchant&apos;s key; deterministic rules, no
+              LLM, it never sends a transaction) reads <C>allowance()</C> and <C>balanceOf()</C> and quotes 90% of the visible ceiling; for the
+              Stipend allowance it reads the cap handles, checks <C>ACL.persistAllowed(handle, seller)</C> (false) and attempts a user
+              decryption, which the Zama SDK refuses after checking the same on-chain ACL (<C>AclUserDecryptionError</C>), before any request
+              reaches the relayer. A request sent to the relayer anyway would face the same ACL; that path is not exercised here. The bot quotes
+              the list price; the agent pays it through Stipend and the seller decrypts its receipt.
+            </P>
+            <P>
+              Visitors without a wallet see a run recorded with the same code (every transaction linked) and can repeat the bot&apos;s reads live.
+              What it does not show: that caps cannot be inferred. A seller can still guess high and see whether the payment comes back as 0,
+              at the price of lost sales and payment attempts.
             </P>
           </section>
 

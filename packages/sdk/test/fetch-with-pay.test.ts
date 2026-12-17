@@ -48,6 +48,17 @@ function setup(price: bigint, opts: { agentMaxPrice?: bigint } = {}) {
 }
 
 describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
+  it("never follows a redirect while presenting a proof, even if the caller asked to follow", async () => {
+    const { requests, agent } = setup(1_500_000n);
+    const proof = { txHash: randomTxHash(), ...newInvoiceSecret() };
+    await expect(
+      agent.fetchWithPay("https://merchant.test/api/data", { redirect: "follow" }, { maxPrice: 2_000_000n, resume: proof, pendingRetries: 0 }),
+    ).rejects.toBeInstanceOf(PaymentRejectedError);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.headers.get(PAYMENT_HEADER)).not.toBeNull();
+    expect(requests[0]!.redirect).toBe("error");
+  });
+
   it("gets 402, pays the invoice, retries with X-PAYMENT and receives the data", async () => {
     const { agent, chain, requests, merchant } = setup(1_500_000n);
     const events: string[] = [];
@@ -65,6 +76,8 @@ describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
     expect(requests).toHaveLength(2);
     expect(requests[0]!.headers.get(ALLOWANCE_HEADER)).toBe("1");
     expect(requests[0]!.headers.get(PAYMENT_HEADER)).toBeNull();
+    // The request carrying the proof refuses redirects.
+    expect(requests[1]!.redirect).toBe("error");
     const proof = JSON.parse(requests[1]!.headers.get(PAYMENT_HEADER)!);
     expect(invoiceIdOf(proof.secret)).toBe(proof.invoiceId);
     // The secret is sent to the merchant only: not in events, not on chain.

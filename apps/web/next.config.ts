@@ -26,6 +26,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: join(here, "../.."),
   outputFileTracingIncludes: {
     "/api/merchant/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
+    "/api/leak-lab/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
   },
   poweredByHeader: false,
   reactStrictMode: true,

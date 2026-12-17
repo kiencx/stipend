@@ -12,7 +12,7 @@ import type { Page } from "@playwright/test";
 import { formatEther, parseEther } from "viem";
 import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { injectWallet } from "./wallet";
+import { connectWallet, injectWallet } from "./wallet";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "../../..");
@@ -68,7 +68,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   await page.goto("/app");
   await shoot(page, "s02-console-disconnected");
   await t("connect wallet", async () => {
-    await page.getByRole("main").getByRole("button", { name: "Connect wallet" }).click();
+    await connectWallet(page.getByRole("main"), page);
     await expect(page.getByTestId("wallet-address")).toBeVisible();
   });
 
@@ -169,6 +169,17 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   });
   await card.scrollIntoViewIfNeeded();
   await shoot(page, "s02-console-decrypted");
+  await t("owner: values cleared by navigation are explained; decrypting again needs no new permit", async () => {
+    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    await nav.getByRole("link", { name: "Demo agent" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Watch an agent pay");
+    await nav.getByRole("link", { name: "Owner console" }).click();
+    await expect(card.getByTestId("decrypt-cleared-note")).toBeVisible({ timeout: 60_000 });
+    const signsBefore = w.log.filter((l) => l.method === "eth_signTypedData_v4").length;
+    await card.getByRole("button", { name: "Decrypt again" }).click();
+    await expect(card.getByTestId("value-perTxCap")).toContainText("5.00", { timeout: 120_000 });
+    expect(w.log.filter((l) => l.method === "eth_signTypedData_v4").length).toBe(signsBefore);
+  });
   await t("owner: payment history, receipts decrypted", async () => {
     await card.getByRole("tab", { name: "payments" }).click();
     await card.getByRole("button", { name: /Decrypt receipts/ }).click();
@@ -209,7 +220,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
     consoleErrors: consoleErrors.slice(0, 40),
   };
   mkdirSync(join(HERE, "results"), { recursive: true });
-  writeFileSync(join(HERE, "results/g3-e2e-live.json"), JSON.stringify(out, null, 2));
+  writeFileSync(join(HERE, `results/${process.env.E2E_RESULT_NAME ?? "g3-e2e-live"}.json`), JSON.stringify(out, null, 2));
   console.log(JSON.stringify(out, null, 2));
   expect(ownerBefore - ownerAfter).toBeLessThan(parseEther("0.005"));
 });

@@ -1,0 +1,37 @@
+{
+  "name": "@stipend/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets an AI agent pay for HTTP 402 resources from its encrypted Stipend allowance (BNB Smart Chain testnet, Zama Protocol)",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "stipend-mcp": "./dist/index.js"
+  },
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/index.js",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "live": "node scripts/live-run.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "@stipend/sdk": "workspace:*",
+    "viem": "2.58.13",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

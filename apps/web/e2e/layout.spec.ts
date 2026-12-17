@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Hex } from "viem";
-import { injectWallet } from "./wallet";
+import { connectWallet, injectWallet } from "./wallet";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 process.loadEnvFile(join(HERE, "../../../.env"));
@@ -64,7 +64,7 @@ test("no horizontal overflow at 390 px", async ({ page }) => {
 
   await page.goto("/app");
   await noOverflow(page, "/app disconnected");
-  await page.getByRole("main").getByRole("button", { name: "Connect wallet" }).click();
+  await connectWallet(page.getByRole("main"), page);
   await expect(page.getByTestId("wallet-address")).toBeVisible();
   const card = page.getByTestId("allowance-3");
   await expect(card).toBeVisible({ timeout: 60_000 });

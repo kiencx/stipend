@@ -1,0 +1,145 @@
+{
+  "at": "2026-12-17T10:09:12.515Z",
+  "base": "https://stipend-theta.vercel.app",
+  "allowanceId": "1",
+  "serverTools": [
+    "stipend_fetch",
+    "stipend_pay",
+    "stipend_status"
+  ],
+  "checks": {
+    "quoteDelivered": true,
+    "quoteTx": "0x288be4bcf38d425b8df30382735c7d58769e47a823a2027abf27a35753b9c0a8",
+    "reportRefusedLocally": true,
+    "noKeyInOutput": true,
+    "noSecretField": true
+  },
+  "steps": [
+    {
+      "tool": "stipend_status",
+      "args": {},
+      "ms": 183,
+      "isError": false,
+      "output": {
+        "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+        "gasBalanceTbnb": "0.004219",
+        "allowance": {
+          "id": "1",
+          "status": "active",
+          "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+          "paymentsThisPeriod": "5 of 10",
+          "periodSeconds": 86400,
+          "expiresAt": "2026-12-24T05:07:34.000Z",
+          "merchantAllowlist": false,
+          "caps": "encrypted on chain; this agent cannot decrypt them. A payment over a cap moves 0."
+        },
+        "guardrails": {
+          "maxPricePerPayment": "2",
+          "expectedPayTo": [
+            "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+          ],
+          "allowedOrigins": [
+            "https://stipend-theta.vercel.app"
+          ]
+        },
+        "sessionPayments": []
+      }
+    },
+    {
+      "tool": "stipend_fetch",
+      "args": {
+        "url": "https://stipend-theta.vercel.app/api/merchant/quote"
+      },
+      "ms": 37397,
+      "isError": false,
+      "output": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "data": {
+            "pair": "BNB/USD",
+            "price": "613.81",
+            "spreadBps": 4,
+            "source": "stipend demo feed (synthetic)",
+            "at": "2026-12-17T10:09:03.000Z"
+          },
+          "receipt": {
+            "txHash": "0x288be4bcf38d425b8df30382735c7d58769e47a823a2027abf27a35753b9c0a8",
+            "invoiceId": "0xb7aae2250f89b92f21dd2b6b9a09302a7e19afdcc23f8881b11e8fd5bb74d4e9",
+            "allowanceId": "1",
+            "blockNumber": "148983777"
+          }
+        },
+        "payment": {
+          "txHash": "0x288be4bcf38d425b8df30382735c7d58769e47a823a2027abf27a35753b9c0a8",
+          "price": "1.5",
+          "payTo": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "invoiceId": "0xb7aae2250f89b92f21dd2b6b9a09302a7e19afdcc23f8881b11e8fd5bb74d4e9"
+        }
+      }
+    },
+    {
+      "tool": "stipend_fetch",
+      "args": {
+        "url": "https://stipend-theta.vercel.app/api/merchant/report"
+      },
+      "ms": 457,
+      "isError": true,
+      "output": {
+        "error": "price_limit",
+        "message": "invoice price is above the client's maximum price; nothing was paid",
+        "invoice": {
+          "price": "8",
+          "payTo": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "invoiceId": "0xf2628c19985cf31e2bf852db20537be13fc00454b0a7c75e9fd2534bc87f74e6",
+          "expiresAt": 1797502451
+        },
+        "price": "8",
+        "maxPrice": "2",
+        "paid": false
+      }
+    },
+    {
+      "tool": "stipend_status",
+      "args": {},
+      "ms": 393,
+      "isError": false,
+      "output": {
+        "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+        "gasBalanceTbnb": "0.004111",
+        "allowance": {
+          "id": "1",
+          "status": "active",
+          "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+          "paymentsThisPeriod": "6 of 10",
+          "periodSeconds": 86400,
+          "expiresAt": "2026-12-24T05:07:34.000Z",
+          "merchantAllowlist": false,
+          "caps": "encrypted on chain; this agent cannot decrypt them. A payment over a cap moves 0."
+        },
+        "guardrails": {
+          "maxPricePerPayment": "2",
+          "expectedPayTo": [
+            "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+          ],
+          "allowedOrigins": [
+            "https://stipend-theta.vercel.app"
+          ]
+        },
+        "sessionPayments": [
+          {
+            "txHash": "0x288be4bcf38d425b8df30382735c7d58769e47a823a2027abf27a35753b9c0a8",
+            "price": "1.5",
+            "payTo": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+            "invoiceId": "0xb7aae2250f89b92f21dd2b6b9a09302a7e19afdcc23f8881b11e8fd5bb74d4e9",
+            "resource": "https://stipend-theta.vercel.app/api/merchant/quote",
+            "outcome": "delivered"
+          }
+        ]
+      }
+    }
+  ],
+  "stderr": [
+    "stipend-mcp: agent 0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79, allowance #1, chain 97"
+  ]
+}
