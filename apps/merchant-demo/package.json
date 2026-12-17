@@ -1,0 +1,21 @@
+{
+  "name": "@stipend/merchant-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal x402-style merchant selling one data endpoint for an encrypted Stipend payment, and the testnet E2E run",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "e2e:testnet": "tsx e2e/testnet.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stipend/sdk": "workspace:*",
+    "viem": "2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

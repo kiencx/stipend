@@ -1,0 +1,102 @@
+{
+  "at": "2026-12-17T05:39:17.768Z",
+  "mode": "vite build + preview (production bundle)",
+  "coi": true,
+  "wallKMs": 18135,
+  "result": {
+    "done": true,
+    "ok": true,
+    "env": {
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+      "crossOriginIsolated": true,
+      "sharedArrayBuffer": true,
+      "hardwareConcurrency": 11,
+      "origin": "http://localhost:4318",
+      "relayerUrl": "preset (https://relayer.testnet.zama.org)"
+    },
+    "steps": [
+      {
+        "name": "wagmi connect (injected EIP-1193)",
+        "ok": true,
+        "ms": 12,
+        "detail": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79"
+      },
+      {
+        "name": "warmUp (FHE key + Sepolia verification + transport key pair)",
+        "ok": true,
+        "ms": 5982
+      },
+      {
+        "name": "encrypt 1 value (after warm-up)",
+        "ok": true,
+        "ms": 6846,
+        "detail": {
+          "handles": 1,
+          "proofBytes": 230
+        }
+      },
+      {
+        "name": "user-decrypt an existing receipt (token context, permit signed by the wallet)",
+        "ok": true,
+        "ms": 4715,
+        "detail": {
+          "matchesExpected": true
+        }
+      }
+    ]
+  },
+  "txs": [],
+  "walletMethods": {
+    "wallet_requestPermissions": 1,
+    "eth_requestAccounts": 1,
+    "eth_chainId": 2,
+    "eth_signTypedData_v4": 1
+  },
+  "walletErrors": [],
+  "hosts": {
+    "localhost:4318": {
+      "requests": 5,
+      "failed": 0,
+      "statuses": {
+        "200": 5
+      }
+    },
+    "bsc-testnet-rpc.publicnode.com": {
+      "requests": 13,
+      "failed": 0,
+      "statuses": {
+        "200": 13
+      }
+    },
+    "relayer.testnet.zama.org": {
+      "requests": 5,
+      "failed": 0,
+      "statuses": {
+        "200": 3,
+        "202": 2
+      }
+    },
+    "zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com": {
+      "requests": 2,
+      "failed": 0,
+      "statuses": {
+        "200": 2
+      }
+    },
+    "ethereum-sepolia-rpc.publicnode.com": {
+      "requests": 12,
+      "failed": 0,
+      "statuses": {
+        "200": 12
+      }
+    },
+    "": {
+      "requests": 12,
+      "failed": 0,
+      "statuses": {
+        "200": 12
+      }
+    }
+  },
+  "console": []
+}

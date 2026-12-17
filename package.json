@@ -1,0 +1,19 @@
+{
+  "name": "stipend",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.3.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "gen": "pnpm --filter @stipend/sdk gen",
+    "build": "pnpm --filter @stipend/sdk build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:network": "pnpm --filter @stipend/sdk test:network",
+    "e2e:testnet": "pnpm build && pnpm --filter @stipend/merchant-demo e2e:testnet",
+    "merchant:demo": "pnpm build && pnpm --filter @stipend/merchant-demo start",
+    "browser:check": "pnpm build && pnpm --filter @stipend/browser-check check"
+  }
+}

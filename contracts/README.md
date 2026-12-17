@@ -128,7 +128,7 @@ forge test                               # without the RPC variable the fork sui
 FOUNDRY_PROFILE=unit forge test          # test/unit only, no RPC: a fast local loop, NOT the full suite
 ```
 
-CI runs plain `forge test` with `BNB_SMART_CHAIN_TESTNET_RPC_URL` set from a repository secret, so a missing secret fails the build instead of passing without fork tests.
+There is no CI workflow yet. When one is added, it must run plain `forge test` with `BNB_SMART_CHAIN_TESTNET_RPC_URL` set from a repository secret, so a missing secret fails the build instead of passing without fork tests.
 
 
 | Suite | Needs RPC | Contents |
@@ -136,6 +136,7 @@ CI runs plain `forge test` with `BNB_SMART_CHAIN_TESTNET_RPC_URL` set from a rep
 | `test/unit/Stipend.t.sol` | no | every public rule of `createAllowance`, `pay`, periods, `updateCaps`, management, viewers |
 | `test/unit/StipendACL.t.sol` | no | who-decrypts-what matrix, agent never gets caps, viewer lifecycle, collision regression |
 | `test/unit/StipendSecurity.t.sol` | no | malicious token (including R1: every transient intermediate of `pay`), empty proofs, proof replay, reentrancy |
+| `test/unit/StipendSecurityR1c.t.sol` | no | a token that owns an allowance returns its own cap as `transferred`: refused only by the "Stipend already holds it" clause of `_checkTransferred` (and shown to leak without it) |
 | `test/unit/StipendFuzz.t.sol` | no | single-payment fuzz and random-sequence invariants |
 | `test/unit/StipendFaucet.t.sol` | no | faucet |
 | `test/fork/StipendFork.t.sol` | yes | the same flows against the real cUSDCMock bytecode, HCU |

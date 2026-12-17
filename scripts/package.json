@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@zama-fhe/sdk": "3.9.2",
-    "viem": "^2.58.13"
+    "viem": "2.58.13"
   },
   "scripts": {
     "spike:anvil": "node spike.mjs --target anvil",

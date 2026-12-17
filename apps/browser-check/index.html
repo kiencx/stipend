@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stipend browser check</title>
+    <style>
+      body { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 2rem; }
+      li.ok::marker { content: "ok  "; }
+      li.fail::marker { content: "FAIL  "; }
+    </style>
+  </head>
+  <body>
+    <h1>Stipend browser check (chain 97)</h1>
+    <p>Encrypt, pay and user-decrypt with <code>@zama-fhe/sdk</code> through <code>@stipend/sdk/web</code>, wallet via <code>@wagmi/core</code> injected connector.</p>
+    <p id="env"></p>
+    <ol id="steps"></ol>
+    <p id="status">running…</p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

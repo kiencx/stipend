@@ -1,0 +1,107 @@
+// Offline tests of the decryption retry loop and error mapping (fhe.ts), with the real Zama SDK error classes.
+import { describe, expect, it } from "vitest";
+import { NoCiphertextError, NotEntitledError as ZamaNotEntitledError, ZamaError } from "@zama-fhe/sdk";
+import { DecryptionError, NotEntitledError, decryptWithRetry } from "../src/index.js";
+import type { DecryptItem } from "../src/index.js";
+import { AGENT, D } from "./helpers.js";
+
+const H = `0x${"AB".repeat(32)}` as const;
+const items: DecryptItem[] = [{ handle: H, contractAddress: D.token }];
+const fast = { retryDelayMs: 1, timeoutMs: 200 };
+
+function scripted(steps: (() => Record<string, unknown>)[]) {
+  let calls = 0;
+  const fn = async () => {
+    const step = steps[Math.min(calls, steps.length - 1)]!;
+    calls++;
+    return step();
+  };
+  return { fn, calls: () => calls };
+}
+
+describe("decryptWithRetry", () => {
+  it("returns values in input order, whatever the key case", async () => {
+    const s = scripted([() => ({ [H.toLowerCase()]: 25n })]);
+    expect(await decryptWithRetry(AGENT.address, items, s.fn, fast)).toEqual([25n]);
+  });
+
+  it("maps the Zama NotEntitledError to NotEntitledError at once (no retry)", async () => {
+    const s = scripted([
+      () => {
+        throw new ZamaNotEntitledError({ encryptedValue: H, contractAddress: D.token, account: AGENT.address });
+      },
+    ]);
+    const e = await decryptWithRetry(AGENT.address, items, s.fn, fast).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(NotEntitledError);
+    expect((e as NotEntitledError).account).toBe(AGENT.address);
+    expect(s.calls()).toBe(1);
+  });
+
+  it("finds an ACL refusal deeper in the cause chain", async () => {
+    const s = scripted([
+      () => {
+        throw new Error("wrapped", { cause: Object.assign(new Error("acl"), { name: "AclUserDecryptionError" }) });
+      },
+    ]);
+    await expect(decryptWithRetry(AGENT.address, items, s.fn, fast)).rejects.toBeInstanceOf(NotEntitledError);
+    expect(s.calls()).toBe(1);
+  });
+
+  it("retries while the ciphertext is not ready, then succeeds", async () => {
+    const s = scripted([
+      () => {
+        throw new NoCiphertextError("not yet");
+      },
+      () => {
+        throw new NoCiphertextError("not yet");
+      },
+      () => ({ [H]: "7" }),
+    ]);
+    expect(await decryptWithRetry(AGENT.address, items, s.fn, fast)).toEqual([7n]);
+    expect(s.calls()).toBe(3);
+  });
+
+  it("retries network errors until the deadline, then fails retryable", async () => {
+    const s = scripted([
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ]);
+    const e = await decryptWithRetry(AGENT.address, items, s.fn, { retryDelayMs: 5, timeoutMs: 60 }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DecryptionError);
+    expect((e as DecryptionError).retryable).toBe(true);
+    expect(s.calls()).toBeGreaterThan(2);
+  });
+
+  it("fails at once, not retryable, on a non-retryable Zama error", async () => {
+    const s = scripted([
+      () => {
+        throw new ZamaError("CONFIGURATION", "bad config", { retryable: false });
+      },
+    ]);
+    const e = await decryptWithRetry(AGENT.address, items, s.fn, fast).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DecryptionError);
+    expect((e as DecryptionError).retryable).toBe(false);
+    expect(s.calls()).toBe(1);
+  });
+
+  it("refuses an answer without the requested handle", async () => {
+    const s = scripted([() => ({ "0x00": 1n })]);
+    const e = await decryptWithRetry(AGENT.address, items, s.fn, fast).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DecryptionError);
+    expect((e as DecryptionError).retryable).toBe(false);
+  });
+
+  it("stops waiting when aborted", async () => {
+    const s = scripted([
+      () => {
+        throw new NoCiphertextError("not yet");
+      },
+    ]);
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(new Error("stop")), 20);
+    await expect(decryptWithRetry(AGENT.address, items, s.fn, { retryDelayMs: 1_000, timeoutMs: 10_000, signal: ac.signal })).rejects.toThrow(
+      "stop",
+    );
+  });
+});

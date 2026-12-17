@@ -1,0 +1,128 @@
+{
+  "at": "2026-12-17T06:17:43.535Z",
+  "mode": "vite build + preview (production bundle)",
+  "coi": false,
+  "wallKMs": 107239,
+  "result": {
+    "done": true,
+    "ok": true,
+    "env": {
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+      "crossOriginIsolated": false,
+      "sharedArrayBuffer": false,
+      "hardwareConcurrency": 11,
+      "origin": "http://localhost:4318",
+      "relayerUrl": "preset (https://relayer.testnet.zama.org)"
+    },
+    "steps": [
+      {
+        "name": "wagmi connect (injected EIP-1193)",
+        "ok": true,
+        "ms": 13,
+        "detail": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79"
+      },
+      {
+        "name": "warmUp (FHE key + Sepolia verification + transport key pair)",
+        "ok": true,
+        "ms": 74008
+      },
+      {
+        "name": "encrypt 1 value (after warm-up)",
+        "ok": true,
+        "ms": 10410,
+        "detail": {
+          "handles": 1,
+          "proofBytes": 230
+        }
+      },
+      {
+        "name": "user-decrypt an existing receipt (token context, permit signed by the wallet)",
+        "ok": true,
+        "ms": 4957,
+        "detail": {
+          "matchesExpected": true
+        }
+      },
+      {
+        "name": "agent.pay (encrypt in browser + Stipend.pay via wallet eth_sendTransaction)",
+        "ok": true,
+        "ms": 13536,
+        "detail": {
+          "txHash": "0xf839df308f632c0a565ce61dede9f13d9c6b3297d9268e87a524174faee22200",
+          "block": "148953083",
+          "timings": {
+            "encryptMs": 7772,
+            "txMs": 5761
+          }
+        }
+      },
+      {
+        "name": "agent decrypts its new receipt (token context)",
+        "ok": true,
+        "ms": 3852,
+        "detail": {
+          "equalsPrice": true
+        }
+      }
+    ]
+  },
+  "txs": [
+    "0xf839df308f632c0a565ce61dede9f13d9c6b3297d9268e87a524174faee22200"
+  ],
+  "walletMethods": {
+    "wallet_requestPermissions": 1,
+    "eth_requestAccounts": 1,
+    "eth_chainId": 3,
+    "eth_signTypedData_v4": 1,
+    "eth_sendTransaction": 1
+  },
+  "walletErrors": [],
+  "hosts": {
+    "localhost:4318": {
+      "requests": 5,
+      "failed": 0,
+      "statuses": {
+        "200": 5
+      }
+    },
+    "bsc-testnet-rpc.publicnode.com": {
+      "requests": 24,
+      "failed": 0,
+      "statuses": {
+        "200": 24
+      }
+    },
+    "relayer.testnet.zama.org": {
+      "requests": 9,
+      "failed": 0,
+      "statuses": {
+        "200": 5,
+        "202": 4
+      }
+    },
+    "zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com": {
+      "requests": 2,
+      "failed": 0,
+      "statuses": {
+        "200": 2
+      }
+    },
+    "ethereum-sepolia-rpc.publicnode.com": {
+      "requests": 12,
+      "failed": 0,
+      "statuses": {
+        "200": 12
+      }
+    },
+    "": {
+      "requests": 1,
+      "failed": 0,
+      "statuses": {
+        "200": 1
+      }
+    }
+  },
+  "console": [
+    "warning: This browser does not support threads. Verify that your server returns correct headers:\n 'Cross-Origin-Opener-Policy': 'same-origin'\n 'Cross-Origin-Embedder-Policy': 'require-corp'"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@stipend/browser-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "G2 browser check: @zama-fhe/sdk encryption, a Stipend payment and user decryption in a real (headless) Chromium on chain 97",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "playwright test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stipend/sdk": "workspace:*",
+    "@wagmi/core": "3.6.10",
+    "viem": "2.58.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}

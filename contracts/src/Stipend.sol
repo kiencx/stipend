@@ -492,7 +492,9 @@ contract Stipend is ZamaBscConfig {
     ///        access to them, because this contract grants the token nothing except `approved`, whose value the
     ///        agent learns from an honest receipt anyway;
     ///      - any handle this contract already holds persistently (a cap or an accumulator of some allowance);
-    ///      - a handle this contract cannot use, or one that is not an euint64.
+    ///      - a handle this contract cannot use.
+    ///      A handle of another type (not an euint64) is not refused here; the executor refuses it at the first
+    ///      `FHE.add` in `_recordPayment`, so such a payment still reverts.
     ///      `internal virtual` only so test harnesses can show what happens without it; the deployed contract is
     ///      final and non-upgradeable.
     function _checkTransferred(euint64 transferred) internal view virtual {

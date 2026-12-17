@@ -1,0 +1,214 @@
+{
+  "startedAt": "2026-12-17T06:14:18.889Z",
+  "rpc": "https://bsc-testnet-rpc.publicnode.com",
+  "deployment": {
+    "chainId": 97,
+    "stipend": "0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30",
+    "stipendFaucet": "0x441Aa472d14aa169CA8ec39aacbe7e60175431bf",
+    "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "underlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+    "stipendDeployBlock": "148943697",
+    "faucetAmount": "100000000"
+  },
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+  },
+  "steps": [
+    {
+      "step": "warm up 3 FHE clients in parallel (keys + Sepolia check + transport key pairs)",
+      "ms": 6577
+    },
+    {
+      "step": "owner.getTestFunds (faucet)",
+      "ms": 257,
+      "result": {
+        "claimed": false,
+        "reason": "cooldown",
+        "nextClaimAt": "1797568456"
+      }
+    },
+    {
+      "step": "owner.authorize (setOperator, 2 days)",
+      "ms": 4859,
+      "result": {
+        "txHash": "0x98541b3d523a3ff2e1a3e5746dd25175482a89405539a16a704125bbf95b2699",
+        "blockNumber": "148952667",
+        "until": 1797660866
+      }
+    },
+    {
+      "step": "owner.createAllowance (perTx 5, period 12/day, 10 payments/day, encrypted caps in one proof)",
+      "ms": 10048,
+      "result": {
+        "id": "3",
+        "txHash": "0x6ba236e75784141ff37f36f658aeec319b6aef77aa07a5d747845dada79468a0",
+        "blockNumber": "148952689"
+      }
+    },
+    {
+      "step": "agent.fetchWithPay /api/data (price 1.5): 402 -> pay -> retry",
+      "ms": 14612,
+      "status": 200,
+      "timeline": [
+        {
+          "type": "payment_required",
+          "atMs": 8,
+          "status": 402
+        },
+        {
+          "type": "paid",
+          "atMs": 10055,
+          "txHash": "0x1ee96c22e65a75fa6e3fdff6bd0dbb5408e1e599df945de851642fbe51f4d7e7",
+          "encryptMs": 5106,
+          "txMs": 4940
+        },
+        {
+          "type": "done",
+          "atMs": 14612,
+          "status": 200
+        }
+      ],
+      "merchantVerifyMs": 4557,
+      "receipt": {
+        "txHash": "0x1ee96c22e65a75fa6e3fdff6bd0dbb5408e1e599df945de851642fbe51f4d7e7",
+        "invoiceId": "0x7a52726417fdf945ffa4d3cc94306ed07cc6bcae35317444c32c5c622e1c3162",
+        "allowanceId": "3"
+      }
+    },
+    {
+      "step": "observer replays the public {txHash, invoiceId}",
+      "status": 400
+    },
+    {
+      "step": "buyer replays its full proof",
+      "status": 402,
+      "reason": "invoice_used"
+    },
+    {
+      "step": "R1 race: observer presents the public payment before the buyer",
+      "payTx": "0x138e5301beea77f2e924eea7b77b338539ce60e95b700bdb4affe3aa055b3ad4",
+      "observer": {
+        "status": 402,
+        "reason": "invalid_payment_proof",
+        "gotData": false,
+        "echoedInvoice": false
+      },
+      "invoiceStateAfterObserver": "open",
+      "buyerStatus": 200
+    },
+    {
+      "step": "agent guard: /api/premium (8) with maxPrice 2",
+      "error": "PriceLimitError",
+      "txSent": false
+    },
+    {
+      "step": "agent.fetchWithPay /api/premium (price 8 > per-payment cap 5)",
+      "ms": 14571,
+      "error": "PaymentRejectedError",
+      "reason": "payment_refused",
+      "timeline": [
+        {
+          "type": "payment_required",
+          "atMs": 5,
+          "status": 402
+        },
+        {
+          "type": "paid",
+          "atMs": 9123,
+          "txHash": "0x45bf403c15d9b93d413c1f6d0a71e972ebb1fa0ea3a2008f451173b5a802c727",
+          "encryptMs": 3553,
+          "txMs": 5565
+        }
+      ]
+    },
+    {
+      "step": "agent decrypts its own two receipts (token context)",
+      "ms": 6186
+    },
+    {
+      "step": "owner.decryptAllowance (Stipend context)",
+      "ms": 6427,
+      "result": {
+        "perTxCap": "5000000",
+        "periodCap": "12000000",
+        "spentInPeriod": "3000000",
+        "lifetimeSpent": "3000000",
+        "paymentsInPeriod": 3
+      }
+    },
+    {
+      "step": "owner.listPayments (events)",
+      "ms": 268,
+      "result": [
+        {
+          "tx": "0x1ee96c22e65a75fa6e3fdff6bd0dbb5408e1e599df945de851642fbe51f4d7e7",
+          "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "index": 1
+        },
+        {
+          "tx": "0x138e5301beea77f2e924eea7b77b338539ce60e95b700bdb4affe3aa055b3ad4",
+          "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "index": 2
+        },
+        {
+          "tx": "0x45bf403c15d9b93d413c1f6d0a71e972ebb1fa0ea3a2008f451173b5a802c727",
+          "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "index": 3
+        }
+      ]
+    },
+    {
+      "step": "owner.decryptPayments (token context)",
+      "ms": 4326,
+      "result": 3
+    },
+    {
+      "step": "agent.decryptAllowance (must be refused)",
+      "result": "NotEntitledError"
+    }
+  ],
+  "txs": {
+    "setOperator": "0x98541b3d523a3ff2e1a3e5746dd25175482a89405539a16a704125bbf95b2699",
+    "createAllowance": "0x6ba236e75784141ff37f36f658aeec319b6aef77aa07a5d747845dada79468a0",
+    "payData": "0x1ee96c22e65a75fa6e3fdff6bd0dbb5408e1e599df945de851642fbe51f4d7e7",
+    "payRace": "0x138e5301beea77f2e924eea7b77b338539ce60e95b700bdb4affe3aa055b3ad4",
+    "payPremiumOverCap": "0x45bf403c15d9b93d413c1f6d0a71e972ebb1fa0ea3a2008f451173b5a802c727"
+  },
+  "failures": [],
+  "balancesBefore": {
+    "owner": "0.09286855522",
+    "agent": "0.00475879164"
+  },
+  "allowanceId": "3",
+  "dataPayment": {
+    "txHash": "0x1ee96c22e65a75fa6e3fdff6bd0dbb5408e1e599df945de851642fbe51f4d7e7",
+    "blockNumber": "148952712",
+    "invoiceId": "0x7a52726417fdf945ffa4d3cc94306ed07cc6bcae35317444c32c5c622e1c3162",
+    "payTo": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+    "transferred": "0xebb6bf6a826cd3aa4f45e6d419b0d2d0701ac37a20ff00000000000000610500",
+    "paymentIndex": 1,
+    "timings": {
+      "encryptMs": 5106,
+      "txMs": 4940
+    }
+  },
+  "serverLog": [
+    "GET /api/data -> 402 (invoice issued)",
+    "GET /api/data -> 200 (paid: invoice 0x7a527264…, allowance 3, tx 0x1ee96c22…)",
+    "GET /api/data -> 400",
+    "GET /api/data -> 402 (invoice issued)",
+    "GET /api/data -> 402 (invoice issued)",
+    "GET /api/data -> 402 (invoice issued)",
+    "GET /api/data -> 200 (paid: invoice 0x1cde2380…, allowance 3, tx 0x138e5301…)",
+    "GET /api/premium -> 402 (invoice issued)",
+    "GET /api/premium -> 402 (invoice issued)",
+    "GET /api/premium -> 402 (invoice issued)"
+  ],
+  "balancesAfter": {
+    "owner": "0.09279083098",
+    "agent": "0.0044347524"
+  },
+  "finishedAt": "2026-12-17T06:15:45.549Z"
+}

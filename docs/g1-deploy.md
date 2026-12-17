@@ -27,7 +27,7 @@ Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
 ## Live smoke run on v2
 
-Command: `node scripts/g1-smoke.mjs --target live --revoke-operator 0x144A9c48864eEac5154465cD836a74f3959D1881`. Results are in `scripts/results/g1-smoke-live.json`, which ends with "all checks passed", and the script exits 0. The script exits 1 if any expected value, ACL flag or refusal differs.
+Command: `node scripts/g1-smoke.mjs --target live --revoke-operator 0x144A9c48864eEac5154465cD836a74f3959D1881`. Results are in `scripts/results/g1-smoke-live.json`, which has `"failures": []`, and the script printed "all checks passed" and exited 0. The script exits 1 if any expected value, ACL flag or refusal differs.
 
 Allowance id 1 on v2:
 - per-payment cap 50, period cap 120 (cUSDCMock, 6 decimals);
@@ -36,7 +36,7 @@ Allowance id 1 on v2:
 
 | Step | Tx | Gas used | HCU (real HCULimit, block) |
 |---|---|---|---|
-| `StipendFaucet.claim()` | skipped: `TooSoon` (the owner had claimed 4 h earlier in the v1 run) | | |
+| `StipendFaucet.claim()` | skipped: `TooSoon` (the owner had claimed about 33 min earlier in the v1 run) | | |
 | `cUSDCMock.setOperator(Stipend v2, now + 2 days)` | [0x8d457ea6…](https://testnet.bscscan.com/tx/0x8d457ea64a3ae11a17b6f419db2327e6998b527d62496999998767fed117b778) | 51,210 | 0 |
 | `createAllowance` (2 encrypted caps, 1 proof, 0.001 tBNB to agent) | [0xc64eb422…](https://testnet.bscscan.com/tx/0xc64eb4223560804ec54f7004c79cd089e007f8c58fd95f2a45c784376328da28) | 623,024 | 162,000 |
 | `pay` 25 (in cap) | [0x52a4010a…](https://testnet.bscscan.com/tx/0x52a4010ab60e573c4dc6998ce1644b8d097f3083e66c6f15165b6dd190e55118) | 900,093 | 1,669,064 |

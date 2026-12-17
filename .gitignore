@@ -13,3 +13,9 @@ vendor-ref/
 
 # Foundry Soldeer dependencies (restored with `forge soldeer install`)
 contracts/dependencies/
+
+# G2 workspace
+.data/
+test-results/
+playwright-report/
+*.tsbuildinfo
