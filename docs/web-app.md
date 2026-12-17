@@ -1,4 +1,4 @@
-# G3: the web app (`apps/web`)
+# The web app (`apps/web`)
 
 Date: 17 Dec 2026. Contract: Stipend v2 `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` on chain 97 (unchanged). Packages pinned:
 Next.js 16.5.3 (App Router, Turbopack), React 19.3.1, Tailwind CSS 4.3.5, wagmi 3.7.12 (`@wagmi/core` 3.6.10), viem 2.58.13,
@@ -11,7 +11,7 @@ Next.js 16.5.3 (App Router, Turbopack), React 19.3.1, Tailwind CSS 4.3.5, wagmi 
 pnpm install
 pnpm web:build                      # SDK + next build (production)
 pnpm web:start                      # http://localhost:3000 (merchant key from the root .env)
-pnpm test                           # SDK (121) + web (23) unit tests, no network
+pnpm test                           # SDK, web and MCP unit tests, no network
 pnpm lint                           # ESLint (web)
 pnpm typecheck
 pnpm web:e2e                        # Playwright against next build + next start on :3100, chain 97, spends a little tBNB
@@ -29,9 +29,9 @@ pnpm --filter @stipend/web scan:keys   # scan .next for every key in the root .e
 | S-04 | `/merchant` | The demo merchant's ledger: the 12 newest payments to it in the last ~25 h (public events) with the amount decrypted ON THE SERVER with the merchant key (the ciphertext handle is shown beside it), paid/refused status, revenue over the decrypted rows, catalogue, and a sample 402 with the secret masked. The server decrypts at most 6 new receipts per request and returns the rest as "Decrypting…"; the page polls every 3 s until all are filled. The banner says plainly that the page is public: anyone sees the amount and outcome of every payment to the demo merchant, including the visitor's own, by allowance id, which narrows that allowance's caps. The who-decrypts table has a footnote that a merchant can disclose its own receipts, and the agent page repeats this next to the Buy buttons. |
 | S-06 | `/docs` | Confidentiality model and decryption contexts, who-decrypts table, threat model and limits (from contracts/README.md, plus demo-specific limits), architecture diagram and the 402 flow, SDK snippets (owner, agent, merchant route handler), the invoice design, contracts and endpoints, run locally, costs and mainnet readiness. |
 
-Leak Lab (S-05) was added in G4: see [`g4.md`](g4.md).
+Leak Lab (S-05): see [`leak-lab-mcp.md`](leak-lab-mcp.md).
 
-Screenshots: `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png` at 390 px), taken by the E2E run.
+Screenshots: the E2E run writes them to `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png` at 390 px; not committed, the README's crops are in `docs/img/`).
 
 ## Merchant API and the storage decision
 
@@ -40,7 +40,7 @@ Screenshots: `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png`
 (server only, `import "server-only"`; locally `next.config.ts` copies just the three merchant variables from the root `.env`).
 
 **Decision: stateless signed invoices** (new SDK option `signedInvoices: { key }`, `packages/sdk/src/signed-invoice.ts`). Vercel runs
-many short-lived instances and the G2 stores are per process, so a store would not enforce single use without an external KV/SQL
+many short-lived instances and the SDK's in-memory and file stores are per process, so a store would not enforce single use without an external KV/SQL
 service. Instead the 32-byte invoice secret encodes `0x5e | price u64 | expiresAt u32 | bound allowance u32 | 5-byte nonce` followed by
 an 80-bit HMAC-SHA256 tag over those bytes plus chain id, Stipend, token, payTo and the resource path. `invoiceId = keccak256(secret)` as
 before, so the agent and the contract are unchanged.
@@ -88,19 +88,25 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; o
 form-action 'self'; frame-ancestors 'none'
 ```
 
-Measured in G3: the SDK spawns its encryption worker and TFHE threads from `blob:` URLs and probes `fetch("data:…")` to decode its
+The Sepolia RPC is there because the Zama SDK's `bscTestnet` preset verifies the FHE public key against Zama's
+`KMSGeneration` contract on Ethereum Sepolia before first use; the app's banner calls this step "verifying Zama's public
+key" (see [`architecture.md`](architecture.md#why-the-browser-talks-to-ethereum-sepolia)).
+
+Measured while building the app: the SDK spawns its encryption worker and TFHE threads from `blob:` URLs and probes `fetch("data:…")` to decode its
 embedded WASM (without `data:` it logs a CSP violation and falls back to a slower decoder). No `unsafe-eval` is needed in production.
 `style-src 'unsafe-inline'` remains (React style attributes and Next's font CSS).
 
 COOP `same-origin` + COEP `credentialless` are ON (`STIPEND_CROSS_ORIGIN_ISOLATION=off` disables them). Spike in a Next production build:
 encrypt one value 6.2 s isolated (both `credentialless` and `require-corp`) vs 10.6 s without; `crossOriginIsolated` true. `credentialless`
 was chosen over `require-corp` because it does not block cross-origin no-cors subresources and Safari (no support) simply stays
-single-threaded. wagmi with an injected EIP-1193 provider works under these headers (E2E). **Not verified: a real MetaMask extension**
-(its provider is injected by a content script, which COOP/COEP do not affect, and approvals open in extension windows, not page
-popups; wallets that use `window.open` popups, such as the Coinbase Smart Wallet, would break under COOP `same-origin`, but the app only
-offers injected wallets).
+single-threaded. wagmi with an injected EIP-1193 provider works under these headers (E2E), and so does a real MetaMask extension: on 17 Dec
+2026 a real Chrome profile (MetaMask, with Phantom, Binance Wallet and OKX Wallet also installed) connected, signed transactions
+and decryption permits, and decrypted on the deployed site (see [`deploy-vercel.md`](deploy-vercel.md), smoke steps 5–7).
+Extension wallets inject their provider with a content script, which COOP/COEP do not affect, and open approvals in
+extension windows, not page popups. Wallets that use `window.open` popups, such as the Coinbase Smart Wallet, would break
+under COOP `same-origin`; the app only offers injected wallets.
 
-## SDK changes (G2 review notes, and what the web app needed)
+## SDK changes (internal review notes, and what the web app needed)
 
 All in `packages/sdk`; tests in `test/g3-hardening.test.ts` (28 new tests; 121 unit tests in total, plus the 7 read-only network tests,
 all passing).
@@ -118,11 +124,11 @@ all passing).
 
 ## E2E run (`pnpm web:e2e`)
 
-`apps/web/e2e/app.spec.ts`: headless Chromium, production build (`next build && next start`), the G2 injected-provider harness
+`apps/web/e2e/app.spec.ts`: headless Chromium, production build (`next build && next start`), the SDK browser check's injected-provider harness
 (`e2e/wallet.ts`, signing in Node with `DEPLOYER_PRIVATE_KEY` read from `.env` at runtime). The demo agent key is generated by the page;
 the test reads it back from sessionStorage only to sweep the agent's leftover gas to the owner at the end (also on failure).
 
-Final run 08:26 UTC, after the review fixes (`apps/web/e2e/results/g3-e2e-live.json`), passed in 1.6 min, allowance **#7**. The spec
+Final run 08:26 UTC, after fixes from an internal review (`apps/web/e2e/results/g3-e2e-live.json`), passed in 1.6 min, allowance **#7**. The spec
 now records each purchase's tx hash at its own step; the payment index of each was checked on chain (in-cap = index 1, over-cap = 2).
 
 | Step | Result | ms |
@@ -155,16 +161,47 @@ faucet…" instead) and sent nothing. Run 2 (allowance #4) passed the whole agen
 handles of a cached row while a refetch brought newer ones; decryption now reads the current handles from chain first. Its throwaway
 agent `0x577eAfA57fa78733328273CAB5ACf3258115226F` kept 0.00028 tBNB (the sweep was added after). Runs 3 (#5), 4 (#6) and 5 (#7) passed.
 
-## tBNB
+## Judge-facing fixes after the real-browser review (17 Dec 2026)
+
+A run in a real Chrome with MetaMask, Phantom, Binance Wallet and OKX Wallet installed found discoverability and wording
+problems; each fix has a Playwright check against the local production build:
+
+- Leak Lab: "Replay step by step" scrolls to the columns and keeps the newest step on screen (instant under
+  `prefers-reduced-motion`); the two prices at the top reappear when their payments do. Before and right after "Run it
+  live" every step shows as waiting, never as done from the recording (`e2e/leak-lab-recorded.spec.ts`,
+  `e2e/leak-lab-live.spec.ts`).
+- Demo agent opened in a new tab while the wallet owns allowances: the page explains that their demo agent keys stayed in
+  the other tab's session storage and offers a fresh demo agent with the owner console's create form opened and filled in
+  (`/app?create=demo-agent`). Step 3 of the console folds behind "Create another allowance" once allowances exist
+  (`e2e/demo-paths.spec.ts`).
+- The FHE keys load once per tab and survive navigation through the site's links (`e2e/demo-paths.spec.ts`); a full reload
+  loads them again.
+- Times are UTC everywhere, labelled. Disabled primary buttons use a solid muted surface with dark text (8.7:1); comments
+  on the striped code panels are 8:1. "Switch wallet" is now "Disconnect and choose another" (same behaviour: every
+  connection is closed and the picker opens at once); while a wallet's approval window is open the picker says so. Wallet
+  icons: any `data:image/…` URI a wallet announces is shown; without one, a neutral wallet glyph (no third-party logos are
+  bundled). Only wallets that announce themselves through EIP-6963 are listed.
+- The merchant page answers with its rows after the chain scan (about 3 s locally) and fills in the amounts as the
+  server's decryption completes in the background; when the ledger window holds few payments, three pinned earlier
+  receipts are shown, decrypted the same way.
+
+Run against the local production build: `app.spec.ts` (allowance #16; in-cap purchase
+[0x224989f1…](https://testnet.bscscan.com/tx/0x224989f16cb9bcf63b2b54dd1859ec5782a03dcc301873869d0fc925ca267999) delivered,
+over-cap [0x3ccd22fc…](https://testnet.bscscan.com/tx/0x3ccd22fc72ef65fa4dbec53debb8426837db2d81e6acd26912fe26372a685afb)
+refused; `e2e/results/app-e2e-live.json`) and `leak-lab-live.spec.ts` (allowance #19, 71 s, 0.00027 tBNB;
+`e2e/results/leak-lab-live.json`).
+
+## Deployment
+
+Live at https://stipend-theta.vercel.app (Vercel, auto-deployed from `main`). Project settings, environment variables, rate
+limits and the post-deploy smoke checklist with its recorded results: [`deploy-vercel.md`](deploy-vercel.md). The WASM file
+tracing for the server routes is exercised on Vercel: the merchant page's amounts are decrypted there with the merchant key,
+and the Leak Lab's seller bot runs its (refused) decryption attempt there.
+
+## Appendix: tBNB used
 
 | | |
 |---|---|
-| Owner/deployer before G3 | 0.09279083098 |
-| Owner/deployer after G3 (5 E2E runs) | 0.09130777106 |
-| **Spent in G3** | **0.00148** (of which 0.00028 stranded on run 2's agent), budget 0.02 |
-
-## Deployment (not done)
-
-See [`deploy-vercel.md`](deploy-vercel.md): project settings (root directory `apps/web`, Node 22.x, pnpm workspace commands), the env
-var list with which are secret and how to generate `MERCHANT_INVOICE_KEY`, a suggested rate-limit rule for `/api/merchant/*`, and a
-post-deploy smoke checklist. The WASM file tracing for the merchant routes was not exercised on Vercel.
+| Owner/deployer before the web app's E2E runs | 0.09279083098 |
+| Owner/deployer after them (5 E2E runs) | 0.09130777106 |
+| **Spent** | **0.00148** (of which 0.00028 stranded on run 2's agent), budget 0.02 |

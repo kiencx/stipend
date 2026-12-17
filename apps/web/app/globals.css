@@ -26,6 +26,8 @@
   --color-night-deep: #0d0f12;
   --color-night-text: #e7e2d6;
   --color-night-muted: #a39e92;
+  /* Code comments on the striped code panels: 8:1 on the stripes. */
+  --color-night-comment: #c4bfb3;
 
   --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
@@ -84,15 +86,33 @@
   .ledger-rule {
     background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgb(199 189 168 / 0.45) 31px 32px);
   }
+  /* Kept faint so muted text on it stays above 4.5:1 (WCAG AA) even on a stripe. */
   .hatch {
-    background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.16) 0 2px, transparent 2px 7px);
+    background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.07) 0 2px, transparent 2px 7px);
   }
   /* A fainter hatch for panels that hold cards: the cards sit on solid surfaces, the pattern only shows around them. */
   .hatch-soft {
     background-image: repeating-linear-gradient(135deg, rgb(231 226 214 / 0.06) 0 2px, transparent 2px 9px);
   }
+  /* A step or figure that has just appeared (Leak Lab replay and live run). Off under prefers-reduced-motion (below). */
+  .lab-reveal {
+    animation: lab-reveal 0.9s ease-out;
+  }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes lab-reveal {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px);
+    background-color: rgb(138 90 0 / 0.14);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    background-color: transparent;
   }
 }
 

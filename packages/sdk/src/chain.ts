@@ -7,13 +7,13 @@ export { bscTestnet };
 /** BNB Smart Chain testnet. The only chain with a Stipend deployment. */
 export const STIPEND_CHAIN_ID = 97;
 
-/** Public chain-97 RPC used by the G0/G1 scripts. Any chain-97 RPC works. */
+/** Public chain-97 RPC used by the spike and smoke scripts. Any chain-97 RPC works. */
 export const DEFAULT_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
 
 /**
  * Gas price used for every transaction the SDK sends: 0.12 gwei, legacy pricing. Chain 97 has a zero base fee, and
- * tools that estimate EIP-1559 fees from it can price a transaction at 1 wei, which is never mined (G1 incident,
- * docs/g1-deploy.md). Always passing an explicit price avoids that whatever the wallet or RPC does.
+ * tools that estimate EIP-1559 fees from it can price a transaction at 1 wei, which is never mined (deployment incident,
+ * docs/deployment.md). Always passing an explicit price avoids that whatever the wallet or RPC does.
  */
 export const DEFAULT_GAS_PRICE = 120_000_000n;
 

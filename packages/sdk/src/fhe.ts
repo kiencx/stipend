@@ -31,7 +31,7 @@ export interface FheClient {
 }
 
 export interface DecryptOptions {
-  /** Give up after this long, in ms. Default 90 000. */
+  /** Give up after this long, in ms, whatever the relayer does (a hard deadline). Default 90 000. */
   readonly timeoutMs?: number;
   /** Wait between attempts, in ms. Default 3 000. */
   readonly retryDelayMs?: number;
@@ -155,9 +155,13 @@ export async function decryptWithRetry(
   const timeoutMs = opts.timeoutMs ?? 90_000;
   const delay = opts.retryDelayMs ?? 3_000;
   const deadline = Date.now() + timeoutMs;
+  // `timeoutMs` is a hard bound, not only a bound on retries: one relayer attempt can otherwise hang until the Zama SDK's
+  // own request timeout (an hour). The attempt is aborted through its signal and abandoned at the deadline.
+  const hard = AbortSignal.timeout(timeoutMs);
+  const signal = opts.signal && typeof AbortSignal.any === "function" ? AbortSignal.any([opts.signal, hard]) : (opts.signal ?? hard);
   for (;;) {
     try {
-      const res = await decrypt(opts.signal);
+      const res = await beforeDeadline(decrypt(signal), deadline);
       return items.map((it) => {
         const v = res[it.handle] ?? res[it.handle.toLowerCase()];
         if (v === undefined || v === null) throw new DecryptionError("relayer returned no value for a handle", { retryable: false });
@@ -174,6 +178,16 @@ export async function decryptWithRetry(
       await sleep(delay, opts.signal);
     }
   }
+}
+
+/** `p`, or a retryable {@link DecryptionError} once `deadline` (epoch ms) passes. */
+function beforeDeadline<T>(p: Promise<T>, deadline: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DecryptionError("decryption timed out", { retryable: true })), Math.max(0, deadline - Date.now()));
+  });
+  p.catch(() => {}); // an attempt abandoned at the deadline may still reject later
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
 function isNotEntitled(e: unknown): boolean {

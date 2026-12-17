@@ -58,6 +58,8 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
   const { open: popOpen, setOpen: setPopOpen, ref: popRef } = usePopover();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<string>();
+  /** The picker was opened by "Disconnect and choose another". */
+  const [switching, setSwitching] = useState(false);
 
   if (!mounted || status === "reconnecting" || (reconnectPending && status !== "connected")) {
     return (
@@ -91,6 +93,7 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
           aria-expanded={popOpen}
           onClick={() => {
             setError(undefined);
+            setSwitching(false);
             setPopOpen((o) => !o);
           }}
         >
@@ -98,7 +101,7 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
         </Button>
         {popOpen && (
           <div role="menu" aria-label="Choose a wallet" className={cx(popoverClass(align), "top-full")} data-testid="wallet-picker">
-            <p className="px-2 pb-1 pt-1 text-[12px] font-medium text-muted">Choose a wallet</p>
+            <p className="px-2 pb-1 pt-1 text-[12px] font-medium text-muted">{switching ? "Disconnected. Choose the wallet to connect" : "Choose a wallet"}</p>
             <ul>
               {options.map((o) => (
                 <li key={o.key}>
@@ -115,6 +118,7 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
                         await connect.mutateAsync({ connector: o.target, chainId: CHAIN_ID });
                         rememberLastWallet(o.id);
                         setPopOpen(false);
+                        setSwitching(false);
                       } catch (e) {
                         setError(errorMessage(e));
                       } finally {
@@ -124,11 +128,9 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
                   >
                     {o.icon ? (
                       // eslint-disable-next-line @next/next/no-img-element -- a data: URI announced by the wallet
-                      <img src={o.icon} alt="" width={24} height={24} className="size-6 shrink-0 rounded-md" />
+                      <img src={o.icon} alt="" width={24} height={24} className="size-6 shrink-0 rounded-md" data-testid="wallet-option-icon" />
                     ) : (
-                      <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-paper-2 text-[11px] font-semibold text-ink-2">
-                        {o.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      <WalletGlyph />
                     )}
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
                     {pending === o.key ? (
@@ -140,6 +142,12 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
                 </li>
               ))}
             </ul>
+            {pending && (
+              <p role="status" className="px-2 pt-1 text-[12px] text-brass" data-testid="approve-in-wallet">
+                Approve the connection in {options.find((o) => o.key === pending)?.name ?? "your wallet"}. No window? Click the wallet&apos;s icon in
+                the browser toolbar.
+              </p>
+            )}
             {error && (
               <p role="alert" className="px-2 pt-1 text-[12px] text-seal-ink">
                 {error}
@@ -211,12 +219,14 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
             type="button"
             className="w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-paper-2"
             onClick={async () => {
+              // Every connection is closed first (two live connections once sent requests to the wrong wallet); the
+              // picker then opens at once, in the disconnected state, to choose the next one.
               await disconnectAll();
-              // The picker opens once disconnected (this component re-renders in the disconnected state).
+              setSwitching(true);
               setPopOpen(true);
             }}
           >
-            Switch wallet
+            Disconnect and choose another
           </button>
           <button
             role="menuitem"
@@ -233,5 +243,19 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
         </div>
       )}
     </div>
+  );
+}
+
+/** Shown for a wallet that announced no usable icon: a neutral wallet outline, never a made-up logo. */
+function WalletGlyph() {
+  return (
+    <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-paper-2 text-ink-2" data-testid="wallet-option-glyph">
+      <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="2.5" y="5" width="15" height="11" rx="2" />
+        <path d="M5 5V4a1.5 1.5 0 0 1 1.9-1.4L14 4.6" />
+        <path d="M13 10.5h4.5" />
+        <circle cx="13.5" cy="10.5" r="0.6" fill="currentColor" />
+      </svg>
+    </span>
   );
 }

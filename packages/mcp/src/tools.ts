@@ -7,6 +7,13 @@ import type { McpConfig } from "./config.js";
 import { SecretRegistry } from "./redact.js";
 
 /** What the tools need from an agent. `createStipendAgent` provides all but `gasBalance`. */
+
+/** HTTP 429, or 403 from a firewall in front of the site: tell the model to wait instead of retrying at once. */
+export function rateLimitNote(status: number): string | undefined {
+  return status === 429 || status === 403
+    ? `HTTP ${status}: the site is rate limiting or blocking requests from this client. Wait about a minute before calling it again.`
+    : undefined;
+}
 export interface AgentPort {
   readonly address: Address;
   readonly allowanceId: bigint;
@@ -48,7 +55,8 @@ export class ToolInputError extends Error {}
  *  STIPEND_ALLOWED_ORIGINS. A public hostname that RESOLVES to a private address is not detected (no DNS lookup here):
  *  set STIPEND_ALLOWED_ORIGINS to rule that out. */
 export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // "localhost." and "127.0.0.1." name the same host as without the trailing dot (absolute DNS names).
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0" || h === "::" || h === "::1") return true;
   const v4 = h.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (v4) {
@@ -87,6 +95,8 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
       throw new ToolInputError("url must be an absolute http(s) URL");
     }
     if (u.protocol !== "https:" && u.protocol !== "http:") throw new ToolInputError("url must be http or https");
+    // Normalise an absolute DNS name ("merchant.example.") so the origin checks and a proof's binding see one host.
+    if (u.hostname.endsWith(".")) u.hostname = u.hostname.replace(/\.+$/, "");
     if (config.allowedOrigins) {
       if (!config.allowedOrigins.includes(u.origin)) throw new ToolInputError(`origin ${u.origin} is not in STIPEND_ALLOWED_ORIGINS`);
     } else if (isPrivateHost(u.hostname)) {
@@ -113,7 +123,7 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
   }
 
   function failure(e: unknown, extra: Record<string, unknown> = {}, bound?: URL): ToolOutput {
-    const err = e as { code?: string; message?: string; reason?: string; txHash?: Hex; errorName?: string; price?: bigint; maxPrice?: bigint; proof?: PaymentProof };
+    const err = e as { code?: string; message?: string; reason?: string; txHash?: Hex; errorName?: string; price?: bigint; maxPrice?: bigint; proof?: PaymentProof; status?: number };
     if (e instanceof ToolInputError) return { ok: false, data: { error: "invalid_input", message: e.message, ...extra } };
     const data: Record<string, unknown> = { error: err.code ?? "error", message: (err.message ?? String(e)).split("\n")[0]!.slice(0, 300), ...extra };
     if (err.code === "price_limit" && err.price !== undefined && err.maxPrice !== undefined) {
@@ -127,6 +137,10 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
       hold(err.proof, bound);
       data.paid = true;
       data.resume = { tool: "stipend_fetch", resume_tx: err.proof.txHash, note: "present this payment again without paying twice" };
+    }
+    if (err.code === "payment_delivery" && err.status !== undefined) {
+      const note = rateLimitNote(err.status);
+      if (note) data.note = `${note} Then resume with resume_tx; do not pay again.`;
     }
     return { ok: false, data };
   }
@@ -182,6 +196,7 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
           body,
           payment: paid ? { txHash: paid.txHash, price: paid.price, payTo: paid.payTo, invoiceId: paid.invoiceId } : null,
           ...(quoted && !paid ? { invoice: quoted } : {}),
+          ...(rateLimitNote(res.status) ? { note: rateLimitNote(res.status) } : {}),
         },
       };
     } catch (e) {
@@ -203,8 +218,10 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
     if (raw && typeof raw === "object" && "invoice" in raw && typeof (raw as { invoice: unknown }).invoice === "object") raw = (raw as { invoice: unknown }).invoice;
     if (raw && typeof raw === "object") secrets.add((raw as { secret?: string }).secret);
     let entry: SessionPayment | undefined;
+    // Outside the try: a payment whose delivery fails must stay bound to this resource when failure() holds its proof.
+    let resource: URL | undefined;
     try {
-      const resource = input.resource_url ? checkUrl(input.resource_url) : undefined;
+      resource = input.resource_url ? checkUrl(input.resource_url) : undefined;
       const maxPrice = parseLimit(input.max_price, config.maxPrice);
       const invoice: IssuedInvoice = parseInvoice(raw);
       const p = await agent.pay(invoice, { maxPrice });
@@ -243,7 +260,7 @@ export function createTools(agent: AgentPort, config: McpConfig, secrets = new S
       };
       return { ok: true, data: out };
     } catch (e) {
-      return failure(e, entry ? { payment: { txHash: entry.txHash, price: entry.price } } : {});
+      return failure(e, entry ? { payment: { txHash: entry.txHash, price: entry.price } } : {}, resource);
     }
   }
 

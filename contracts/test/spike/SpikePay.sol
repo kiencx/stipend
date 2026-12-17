@@ -3,10 +3,10 @@ pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
-import {IERC7984Legacy} from "./interfaces/IERC7984Legacy.sol";
+import {IERC7984Legacy} from "../../src/interfaces/IERC7984Legacy.sol";
 
-/// @title SpikePay (G0 spike only, NOT the production Stipend contract)
-/// @notice Exercises the non-custodial operator design (docs/spike.md) against the real cUSDCMock on chain 97:
+/// @title SpikePay (feasibility spike only, NOT the production Stipend contract)
+/// @notice Exercises the non-custodial operator design (docs/fhevm-spike.md) against the real cUSDCMock on chain 97:
 ///         this contract is an ERC-7984 operator of `owner`, computes an approved amount under FHE, and pulls it with
 ///         `confidentialTransferFrom(owner, merchant, approved)`.
 /// @dev Two payment paths:

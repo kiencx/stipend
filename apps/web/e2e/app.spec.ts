@@ -1,4 +1,4 @@
-// G3 end-to-end run of the web app on BNB Smart Chain testnet, with a judge's flow:
+// End-to-end run of the web app on BNB Smart Chain testnet, with a judge's flow:
 //   landing -> connect -> faucet (or cooldown) -> authorize -> create allowance for a demo agent generated in the page
 //   -> agent buys in-cap (delivered) and over-cap (refused) -> agent's cap decryption refused -> owner decrypts caps,
 //   spending and receipts -> merchant view shows the receipt.
@@ -91,6 +91,10 @@ test("a judge's full flow on chain 97", async ({ page }) => {
 
   // 3. Create an allowance for a demo agent generated in the page.
   const allowanceId = await t("create allowance (encrypt caps + tx)", async () => {
+    // An owner who already has allowances sees step 3 folded: open it.
+    const another = page.getByTestId("create-another");
+    await expect(another.or(page.locator("#agent"))).toBeVisible({ timeout: 60_000 });
+    if (await another.isVisible()) await another.click();
     await page.getByRole("button", { name: /Generate a demo agent key|Use this tab's demo agent/ }).click();
     await expect(page.locator("#agent")).toHaveValue(/^0x[0-9a-fA-F]{40}$/);
     await page.locator("#gas").fill(AGENT_GAS);
@@ -166,6 +170,8 @@ test("a judge's full flow on chain 97", async ({ page }) => {
     await expect(card.getByTestId("value-spentInPeriod")).toContainText("1.50");
     await expect(card.getByTestId("value-lifetimeSpent")).toContainText("1.50");
     await expect(card.getByTestId("payments-used")).toHaveText("2 of 10");
+    // Equal values computed the same way share a handle: the card says so instead of looking like a bug.
+    await expect(card.getByTestId("same-handle-note")).toBeVisible();
   });
   await card.scrollIntoViewIfNeeded();
   await shoot(page, "s02-console-decrypted");
@@ -181,7 +187,13 @@ test("a judge's full flow on chain 97", async ({ page }) => {
     expect(w.log.filter((l) => l.method === "eth_signTypedData_v4").length).toBe(signsBefore);
   });
   await t("owner: payment history, receipts decrypted", async () => {
+    // Switching tabs does not move the page.
+    await card.getByRole("tab", { name: "payments" }).scrollIntoViewIfNeeded();
+    const tabTop = async () => (await card.getByRole("tab", { name: "payments" }).boundingBox())!.y;
+    const before = await tabTop();
     await card.getByRole("tab", { name: "payments" }).click();
+    await page.waitForTimeout(300);
+    expect(Math.abs((await tabTop()) - before)).toBeLessThanOrEqual(8); // was a jump of hundreds of pixels
     await card.getByRole("button", { name: /Decrypt receipts/ }).click();
     await expect(card.getByTestId("receipt").filter({ hasText: "1.50" })).toBeVisible({ timeout: 120_000 });
     await expect(card.getByTestId("receipt").filter({ hasText: "refused" })).toBeVisible();
@@ -194,8 +206,8 @@ test("a judge's full flow on chain 97", async ({ page }) => {
     const rows = page.getByTestId("ledger-row");
     await expect(rows.first()).toBeVisible({ timeout: 120_000 });
     const ours = rows.filter({ hasText: `#${allowanceId}` });
-    await expect(ours.filter({ hasText: "1.50" })).toBeVisible();
-    await expect(ours.filter({ hasText: "Refused" })).toBeVisible();
+    await expect(ours.filter({ hasText: "1.50" })).toBeVisible({ timeout: 120_000 });
+    await expect(ours.filter({ hasText: "Refused" })).toBeVisible({ timeout: 120_000 });
   });
   await shoot(page, "s04-merchant");
 

@@ -1,14 +1,27 @@
 // Chain reads for the browser (public data only). Uses multicall for allowance lists and chunked eth_getLogs for
-// history (the public RPC refuses ranges above 10k blocks).
-import { createPublicClient, http, parseAbiItem, parseEventLogs } from "viem";
+// history (the public RPC refuses ranges above 10k blocks). Reads fall back to other public RPCs (lib/transport.ts);
+// log scans stay on the primary RPC.
+import { createPublicClient, parseAbiItem, parseEventLogs } from "viem";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import { bscTestnet, confidentialTokenAbi, deployment, stipendAbi, stipendFaucetAbi } from "@stipend/sdk";
-import { RPC_URL } from "./endpoints";
+import { chainTransport, logsTransport } from "./transport";
 
 let client: PublicClient | undefined;
 export function publicClient(): PublicClient {
-  client ??= createPublicClient({ chain: bscTestnet, transport: http(RPC_URL, { retryCount: 3, timeout: 30_000 }) }) as PublicClient;
+  client ??= createPublicClient({ chain: bscTestnet, transport: chainTransport() }) as PublicClient;
   return client;
+}
+
+let logs: PublicClient | undefined;
+/** For eth_getLogs scans only (primary RPC, see lib/transport.ts). */
+function logsClient(): PublicClient {
+  logs ??= createPublicClient({ chain: bscTestnet, transport: logsTransport() }) as PublicClient;
+  return logs;
+}
+
+/** A log scan failed after its retries: say so plainly instead of an RPC error dump. */
+function scanError(what: string, e: unknown): Error {
+  return new Error(`Could not read ${what} from the chain-97 RPC right now (${(e as Error)?.name ?? "error"}). Try again in a moment.`, { cause: e });
 }
 
 export interface AllowanceRow {
@@ -138,8 +151,10 @@ export async function operatorStatus(owner: Address): Promise<OperatorStatus> {
   if (until === undefined && active) {
     const head = await c.getBlockNumber();
     for (let to = head, i = 0; i < 4 && until === undefined; i++, to -= 9_000n) {
-      const logs = await c.getLogs({ address: deployment.token, event: operatorSet, args: { holder: owner, operator: deployment.stipend }, fromBlock: to - 8_999n, toBlock: to });
-      const last = logs.at(-1);
+      const found = await logsClient()
+        .getLogs({ address: deployment.token, event: operatorSet, args: { holder: owner, operator: deployment.stipend }, fromBlock: to - 8_999n, toBlock: to })
+        .catch(() => []);
+      const last = found.at(-1);
       if (last) until = Number(last.args.until);
     }
   }
@@ -204,12 +219,15 @@ export async function listPayments(id: bigint, fromBlock?: bigint): Promise<Paym
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= head; a += 9_000n) ranges.push([a, a + 8_999n > head ? head : a + 8_999n]);
   const rows: PaymentRow[] = [];
+  const scanner = logsClient();
   for (let i = 0; i < ranges.length; i += 3) {
     const batch = await Promise.all(
       ranges.slice(i, i + 3).map(([a, b]) =>
-        c.getLogs({ address: deployment.stipend, event: paymentEvent as never, args: { id } as never, fromBlock: a, toBlock: b }) as Promise<Log[]>,
+        scanner.getLogs({ address: deployment.stipend, event: paymentEvent as never, args: { id } as never, fromBlock: a, toBlock: b }) as Promise<Log[]>,
       ),
-    );
+    ).catch((e: unknown) => {
+      throw scanError("the payment history", e);
+    });
     for (const logs of batch) {
       for (const l of parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs })) {
         rows.push({

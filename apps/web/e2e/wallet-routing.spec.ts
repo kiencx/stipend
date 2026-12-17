@@ -58,7 +58,7 @@ test("transactions and permits reach the picked wallet, not window.ethereum", as
     await expect(header.getByTestId("wallet-address")).not.toContainText(picked.account.address.slice(0, 6));
     {
       await header.getByTestId("wallet-address").click();
-      await page.getByRole("menuitem", { name: "Switch wallet" }).click();
+      await page.getByRole("menuitem", { name: "Disconnect and choose another" }).click();
     }
     await page.getByTestId("wallet-picker").getByRole("menuitem", { name: /MetaMask/ }).click();
     await expect(header.getByTestId("wallet-address")).toContainText(picked.account.address.slice(0, 6));

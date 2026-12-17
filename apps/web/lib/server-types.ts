@@ -20,9 +20,14 @@ export interface Ledger {
   readonly payTo: Hex;
   readonly fromBlock: string;
   readonly toBlock: string;
+  /** Unix seconds of the window's first block, when known. */
+  readonly fromTimestamp: number | null;
   readonly totalPayments: number;
   readonly shown: number;
   readonly entries: LedgerEntry[];
+  /** Pinned earlier receipts (outside the window), present when the window holds few payments. Not counted in the
+   *  stats. */
+  readonly earlier: LedgerEntry[];
   readonly revenue: string;
   readonly refused: number;
   readonly decryptMs: number | null;

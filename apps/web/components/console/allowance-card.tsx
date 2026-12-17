@@ -8,7 +8,7 @@ import { isMerchantAllowed, listPayments, publicClient } from "@/lib/chain";
 import { useCatalog } from "@/lib/catalog";
 import { ADDRESSES, TOKEN_SYMBOL } from "@/lib/config";
 import { useDemoAgent } from "@/lib/use-demo-agent";
-import { formatDate, formatToken, parseTokenInput, periodLabel, relativeTime, shortHex } from "@/lib/format";
+import { formatDate, formatToken, parseTokenInput, perPeriodPhrase, relativeTime, shortHex } from "@/lib/format";
 import { markDecrypted, wasDecrypted } from "@/lib/fhe-runtime";
 import { ownerClient, ownerFhe, withDecryptSteps } from "@/lib/owner-session";
 import { allowanceStatus, currentPeriod } from "@/lib/status";
@@ -66,7 +66,7 @@ export function AllowanceCard({ row, owner, walletClient }: { row: AllowanceRow;
           ))}
         </div>
       </div>
-      <div role="tabpanel" id={`panel-${id}-${tab}`} aria-labelledby={`tab-${id}-${tab}`} className="p-5">
+      <div role="tabpanel" id={`panel-${id}-${tab}`} aria-labelledby={`tab-${id}-${tab}`} className="p-5 lg:min-h-[22rem]" data-testid="allowance-panel">
         {tab === "overview" && <Overview row={row} owner={owner} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} now={now} />}
         {tab === "payments" && <Payments row={row} owner={owner} walletClient={walletClient} />}
         {tab === "settings" && <Settings row={row} owner={owner} walletClient={walletClient} />}
@@ -104,7 +104,7 @@ function Overview({
   const [plain, setPlain] = useState<Plain>();
   const fields: { key: keyof AllowanceRow["handles"]; label: string; note?: string }[] = [
     { key: "perTxCap", label: "Per-payment cap" },
-    { key: "periodCap", label: `Budget per ${periodLabel(row.periodLength)}` },
+    { key: "periodCap", label: `Budget ${perPeriodPhrase(row.periodLength)}` },
     { key: "spentInPeriod", label: "Spent this period", note: row.periodElapsed ? "last period; resets at the next payment" : undefined },
     { key: "lifetimeSpent", label: "Spent in total" },
   ];
@@ -152,6 +152,13 @@ function Overview({
             </div>
           ))}
         </dl>
+        {row.handles.spentInPeriod.toLowerCase() === row.handles.lifetimeSpent.toLowerCase() && (
+          <p className="mt-2 text-[12px] text-muted" data-testid="same-handle-note">
+            &quot;Spent this period&quot; and &quot;Spent in total&quot; show the same handle: until the period first rolls over both are the
+            same sum of the same receipts, and FHEVM derives a handle from the computation, so equal results computed the same way share
+            one.
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
             variant="ink"

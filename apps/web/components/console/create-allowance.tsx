@@ -6,7 +6,7 @@ import { ADDRESSES, DEMO_AGENT_GAS, TOKEN_SYMBOL } from "@/lib/config";
 import { rememberCreatedBlock } from "@/lib/chain";
 import { validateAllowanceForm } from "@/lib/allowance-form";
 import type { AllowanceFormInput } from "@/lib/allowance-form";
-import { createDemoAgentKey, demoAgentAddress } from "@/lib/demo-agent";
+import { createDemoAgentKey, demoAgentAddress, loadDemoAgentKey } from "@/lib/demo-agent";
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { PERIOD_CHOICES } from "@/lib/format";
 import { ownerClient } from "@/lib/owner-session";
@@ -32,16 +32,25 @@ export function CreateAllowanceForm({
   walletClient,
   operatorUntil,
   operatorActive,
+  prefillDemo,
+  onCreated,
 }: {
   owner: Address;
   walletClient: WalletClient;
   operatorUntil: number | undefined;
   operatorActive: boolean;
+  /** Fill in this tab's demo agent (generated now if the tab has none). */
+  prefillDemo?: boolean;
+  onCreated?: () => void;
 }) {
   const qc = useQueryClient();
   const fhe = useFheState();
   const run = useRunner();
-  const [input, setInput] = useState<AllowanceFormInput>(DEFAULTS);
+  const [input, setInput] = useState<AllowanceFormInput>(() => {
+    // Reads sessionStorage directly (the agent page created the key before linking here); never generates one here.
+    const key = prefillDemo ? loadDemoAgentKey() : undefined;
+    return key ? { ...DEFAULTS, agent: demoAgentAddress(key), gasForAgent: DEMO_AGENT_GAS } : DEFAULTS;
+  });
   const [touched, setTouched] = useState(false);
   const demoAgent = useDemoAgent().address;
   const [created, setCreated] = useState<{ id: bigint; agent: Address }>();
@@ -88,6 +97,7 @@ export function CreateAllowanceForm({
           });
           rememberCreatedBlock(r.id, r.blockNumber);
           setCreated({ id: r.id, agent: p.agent });
+          onCreated?.();
           await qc.invalidateQueries({ queryKey: ["allowances", owner] });
           await qc.invalidateQueries({ queryKey: ["agent-allowances"] });
         });

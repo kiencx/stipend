@@ -6,7 +6,7 @@ import {Impl} from "@fhevm/solidity/lib/Impl.sol";
 import {Stipend} from "../../src/Stipend.sol";
 import {IERC7984Legacy} from "../../src/interfaces/IERC7984Legacy.sol";
 
-/// @notice TEST ONLY. Stipend with the first G1 version of the `transferred` check (refuse only handles Stipend holds
+/// @notice TEST ONLY. Stipend with the first version of the `transferred` check (refuse only handles Stipend holds
 ///         persistently). Used to show the review finding R1 is real: a token returning a transient intermediate such
 ///         as `room` passed that check and the agent could decrypt it.
 contract StipendOldCheck is Stipend {

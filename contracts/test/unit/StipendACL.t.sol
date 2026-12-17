@@ -184,7 +184,7 @@ contract StipendACLTest is StipendTestBase {
         _assertDecrypts(hs[3], address(stipend), viewerKey, 33e6, "lifetime");
     }
 
-    // -- handle collisions (G0 finding) -------------------------------------------------------------------------------
+    // -- handle collisions (spike finding) -------------------------------------------------------------------------------
 
     function test_collision_neverFundedMerchant_accumulatorsDifferFromBalance() public {
         // `merchant2` has never held a balance: its first balance is the token's add(uninitialised, transferred).

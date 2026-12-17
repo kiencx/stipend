@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { publicClient } from "@/lib/chain";
 import { fheStore, startWarmUp } from "@/lib/fhe-runtime";
@@ -24,7 +25,7 @@ export function FheStatusPill() {
   const busy = s.phase === "loading" || s.phase === "warming";
   const now = useTicker(busy, 1000);
   if (s.phase === "idle") return null;
-  const elapsed = s.startedAt ? (s.readyAt ?? now) - s.startedAt : 0;
+  const elapsed = s.startedAt ? Math.max(0, (s.readyAt ?? now) - s.startedAt) : 0;
   return (
     <div
       role="status"
@@ -55,7 +56,7 @@ export function FheBanner() {
   const busy = s.phase === "loading" || s.phase === "warming";
   const now = useTicker(busy, 1000);
   if (s.phase === "ready" || s.phase === "idle") return null;
-  const elapsed = s.startedAt ? now - s.startedAt : 0;
+  const elapsed = s.startedAt ? Math.max(0, now - s.startedAt) : 0;
   return (
     <div role="status" aria-live="polite" className={cx("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3 text-sm", busy ? "border-brass/30 bg-brass-wash text-brass" : "border-seal/30 bg-seal-wash text-seal-ink")}>
       {busy ? <Spinner className="size-4" /> : null}
@@ -63,8 +64,12 @@ export function FheBanner() {
         <>
           <strong className="font-semibold">Preparing encryption keys… {Math.round(elapsed / 1000)}s</strong>
           <span>
-            Your browser is downloading Zama&apos;s FHE public key and checking it against Sepolia. The first time can take up to a minute;
-            encrypt buttons unlock when it is done.
+            Your browser is downloading Zama&apos;s FHE public key and verifying it (
+            <Link href="/docs#local" className="underline">
+              why
+            </Link>
+            ). The first time can take up to a
+            minute; encrypt buttons unlock when it is done, and stay unlocked as you move between pages.
           </span>
         </>
       ) : (

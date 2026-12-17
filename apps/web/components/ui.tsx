@@ -9,8 +9,9 @@ export function cx(...c: (string | false | null | undefined)[]): string {
 
 type Variant = "ink" | "seal" | "outline" | "ghost" | "quiet";
 const VARIANTS: Record<Variant, string> = {
-  ink: "bg-ink text-paper hover:bg-ink-2 disabled:bg-ink/40",
-  seal: "bg-seal text-white hover:bg-seal-2 disabled:bg-seal/40",
+  // Disabled: a solid muted surface with dark text (8.7:1), not a faded colour with white text.
+  ink: "bg-ink text-paper hover:bg-ink-2 disabled:border disabled:border-line-2 disabled:bg-paper-2 disabled:text-ink-2",
+  seal: "bg-seal text-white hover:bg-seal-2 disabled:border disabled:border-line-2 disabled:bg-paper-2 disabled:text-ink-2",
   outline: "border border-line-2 bg-card text-ink hover:border-ink disabled:text-muted",
   ghost: "text-ink hover:bg-paper-2 disabled:text-muted",
   quiet: "text-seal-ink underline decoration-seal/40 underline-offset-4 hover:decoration-seal disabled:text-muted",

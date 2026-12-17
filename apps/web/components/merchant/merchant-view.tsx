@@ -1,26 +1,37 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import type { Ledger } from "@/lib/server-types";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import type { Ledger, LedgerEntry } from "@/lib/server-types";
 import { useCatalog } from "@/lib/catalog";
 import { TOKEN_SYMBOL } from "@/lib/config";
 import { formatDate, formatMs, formatToken, shortHex } from "@/lib/format";
+import { apiErrorMessage, ledgerPollDelay } from "@/lib/http";
 import { SealedValue } from "../client-ui";
 import { AddressLink, Badge, Button, Card, TxLink, cx } from "../ui";
 
 async function fetchLedger(): Promise<Ledger> {
   const r = await fetch("/api/merchant/ledger", { cache: "no-store" });
-  if (!r.ok) throw new Error(r.status === 503 ? "The demo merchant is not configured on this deployment." : `ledger: HTTP ${r.status}`);
-  return (await r.json()) as Ledger;
+  if (!r.ok) throw new Error(apiErrorMessage("The merchant's ledger", r.status, await r.json().catch(() => undefined)));
+  const l = (await r.json()) as Ledger;
+  return { ...l, earlier: l.earlier ?? [] };
 }
+
+const hasPending = (l: Ledger | undefined) => !!l && [...l.entries, ...l.earlier].some((e) => e.amount === null);
 
 export function MerchantView() {
   const catalog = useCatalog();
-  // Poll quickly while the server is still decrypting new receipts (it decrypts a few per request).
+  // Poll while the server is still decrypting receipts, backing off (lib/http.ts: 3, 4, 6, 10, 20 s), then every 30 s:
+  // one visitor stays well under the site's limit of 30 API requests per minute.
+  const pendingPolls = useRef(0);
   const ledger = useQuery({
     queryKey: ["ledger"],
-    queryFn: fetchLedger,
-    refetchInterval: (q) => (q.state.data?.entries.some((e) => e.amount === null) ? 3_000 : 30_000),
+    queryFn: async () => {
+      const l = await fetchLedger();
+      pendingPolls.current = hasPending(l) ? pendingPolls.current + 1 : 0;
+      return l;
+    },
+    refetchInterval: (q) => ledgerPollDelay(Math.max(0, pendingPolls.current - 1), hasPending(q.state.data)),
   });
   const l = ledger.data;
   const paid = l?.entries.filter((e) => e.status === "paid").length ?? 0;
@@ -37,10 +48,10 @@ export function MerchantView() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label={`Revenue (${l ? `${l.entries.filter((e) => e.amount !== null).length} decrypted of ${l.shown} latest` : "latest receipts"})`} value={l ? `${formatToken(BigInt(l.revenue))} ${TOKEN_SYMBOL}` : "…"} testId="revenue" />
+        <Stat label={`Revenue (${l && l.shown > 0 ? `${l.entries.filter((e) => e.amount !== null).length} decrypted of ${l.shown} latest` : "latest receipts"})`} value={l ? `${formatToken(BigInt(l.revenue))} ${TOKEN_SYMBOL}` : "…"} testId="revenue" />
         <Stat label="Paid (receipt above 0)" value={l ? String(paid) : "…"} />
         <Stat label="Refused (receipt = 0)" value={l ? String(l.refused) : "…"} />
-        <Stat label="Payments in window" value={l ? String(l.totalPayments) : "…"} hint={l ? `blocks ${l.fromBlock}–${l.toBlock} (~25 h)` : undefined} />
+        <Stat label="Payments in window" value={l ? String(l.totalPayments) : "…"} hint={l ? (l.fromTimestamp ? `since ${formatDate(l.fromTimestamp)}` : `blocks ${l.fromBlock}–${l.toBlock}`) : undefined} />
       </div>
 
       <Card className="overflow-hidden">
@@ -56,50 +67,30 @@ export function MerchantView() {
             Refresh
           </Button>
         </div>
-        {ledger.isPending && <p className="p-5 text-sm text-muted">Scanning the chain on the server… Amounts then appear a few at a time as the server decrypts them (a few seconds each batch).</p>}
+        {ledger.isPending && <p className="p-5 text-sm text-muted">Reading the merchant&apos;s payments from the chain on the server (a few seconds)… The amounts appear once the server has decrypted them with the merchant&apos;s key (10 to 20 s the first time).</p>}
         {ledger.isError && <p className="p-5 text-sm text-seal-ink">{(ledger.error as Error).message}</p>}
         {l?.decryptError && <p className="px-5 pt-4 text-[13px] text-brass">Some receipts could not be decrypted yet ({l.decryptError}); refresh in a moment.</p>}
-        {l && l.entries.length === 0 && <p className="p-5 text-sm text-muted">No payments to this merchant in the window yet. Make one from the demo agent.</p>}
-        {l && l.entries.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[13px]">
-              <thead className="text-[12px] text-muted">
-                <tr className="border-b border-line">
-                  <th className="px-5 py-2 font-medium">Time</th>
-                  <th className="px-3 py-2 font-medium">Allowance</th>
-                  <th className="px-3 py-2 font-medium">Invoice</th>
-                  <th className="px-3 py-2 font-medium">Transaction</th>
-                  <th className="px-3 py-2 font-medium">On chain</th>
-                  <th className="px-3 py-2 font-medium">Decrypted by merchant</th>
-                  <th className="px-5 py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {l.entries.map((e) => (
-                  <tr key={`${e.txHash}-${e.invoiceId}`} className="border-b border-line/60 last:border-0" data-testid="ledger-row">
-                    <td className="px-5 py-2.5 text-muted">{e.timestamp ? formatDate(e.timestamp) : `block ${e.blockNumber}`}</td>
-                    <td className="px-3 py-2.5 tabular">#{e.allowanceId}</td>
-                    <td className="px-3 py-2.5 font-mono text-[12px]">{shortHex(e.invoiceId, 8, 4)}</td>
-                    <td className="px-3 py-2.5">
-                      <TxLink hash={e.txHash} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <SealedValue size="sm" handle={e.handle} state="sealed" />
-                    </td>
-                    <td className="px-3 py-2.5 tabular font-mono font-semibold">{e.amount === null ? "…" : formatToken(BigInt(e.amount))}</td>
-                    <td className="px-5 py-2.5">
-                      {e.status === "paid" ? (
-                        <Badge tone="moss">{e.product ? `Paid · ${e.product}` : "Paid"}</Badge>
-                      ) : e.status === "refused" ? (
-                        <Badge tone="seal">Refused · 0</Badge>
-                      ) : (
-                        <Badge tone="brass">Decrypting…</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {l && l.entries.length === 0 && (
+          <p className="p-5 text-sm text-muted">
+            No payments to this merchant since {l.fromTimestamp ? formatDate(l.fromTimestamp) : `block ${l.fromBlock}`}.
+            {l.earlier.length > 0 ? " Earlier receipts are below." : ""} Make one from the{" "}
+            <Link href="/app/agent" className="underline">
+              demo agent
+            </Link>
+            .
+          </p>
+        )}
+        {l && l.entries.length > 0 && <ReceiptTable entries={l.entries} />}
+        {l && l.earlier.length > 0 && (
+          <div className="border-t border-line" data-testid="earlier-receipts">
+            <div className="px-5 pb-1 pt-4">
+              <h3 className="text-[14px] font-semibold">Earlier receipts</h3>
+              <p className="text-[13px] text-muted">
+                Recorded payments to this merchant from before the window above (the Leak Lab&apos;s recorded run and an end-to-end run), read
+                from their transactions and decrypted the same way. Not counted in the figures above.
+              </p>
+            </div>
+            <ReceiptTable entries={l.earlier} testId="earlier-row" />
           </div>
         )}
       </Card>
@@ -129,6 +120,51 @@ export function MerchantView() {
         </Card>
         <InvoiceSample />
       </div>
+    </div>
+  );
+}
+
+function ReceiptTable({ entries, testId = "ledger-row" }: { entries: readonly LedgerEntry[]; testId?: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] text-left text-[13px]">
+        <thead className="text-[12px] text-muted">
+          <tr className="border-b border-line">
+            <th className="px-5 py-2 font-medium">Time (UTC)</th>
+            <th className="px-3 py-2 font-medium">Allowance</th>
+            <th className="px-3 py-2 font-medium">Invoice</th>
+            <th className="px-3 py-2 font-medium">Transaction</th>
+            <th className="px-3 py-2 font-medium">On chain</th>
+            <th className="px-3 py-2 font-medium">Decrypted by merchant</th>
+            <th className="px-5 py-2 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => (
+            <tr key={`${e.txHash}-${e.invoiceId}`} className="border-b border-line/60 last:border-0" data-testid={testId}>
+              <td className="px-5 py-2.5 text-muted">{e.timestamp ? formatDate(e.timestamp, { zone: false }) : `block ${e.blockNumber}`}</td>
+              <td className="px-3 py-2.5 tabular">#{e.allowanceId}</td>
+              <td className="px-3 py-2.5 font-mono text-[12px]">{shortHex(e.invoiceId, 8, 4)}</td>
+              <td className="px-3 py-2.5">
+                <TxLink hash={e.txHash} />
+              </td>
+              <td className="px-3 py-2.5">
+                <SealedValue size="sm" handle={e.handle} state="sealed" />
+              </td>
+              <td className="px-3 py-2.5 tabular font-mono font-semibold">{e.amount === null ? "…" : formatToken(BigInt(e.amount))}</td>
+              <td className="px-5 py-2.5">
+                {e.status === "paid" ? (
+                  <Badge tone="moss">{e.product ? `Paid · ${e.product}` : "Paid"}</Badge>
+                ) : e.status === "refused" ? (
+                  <Badge tone="seal">Refused · 0</Badge>
+                ) : (
+                  <Badge tone="brass">Decrypting…</Badge>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

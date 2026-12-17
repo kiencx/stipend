@@ -8,7 +8,7 @@ import {IERC7984Legacy} from "../../src/interfaces/IERC7984Legacy.sol";
 import {OwnerCapToken} from "../mocks/OwnerCapToken.sol";
 import {StipendNoHeldCheck} from "../mocks/StipendNoHeldCheck.sol";
 
-/// @notice G1 review R1c: pins the clause `Impl.persistAllowed(h, address(this))` of `_checkTransferred`. A token that
+/// @notice Finding R1c (docs/security-review.md): pins the clause `Impl.persistAllowed(h, address(this))` of `_checkTransferred`. A token that
 ///         owns an allowance on Stipend holds its cap persistently, and so does Stipend; returning that cap as
 ///         `transferred` passes every other clause.
 contract StipendSecurityR1cTest is StipendTestBase {

@@ -27,9 +27,13 @@ export interface WalletOption<C extends WalletConnectorLike = WalletConnectorLik
 /** The id of the generic `injected()` connector. */
 export const GENERIC_INJECTED_ID = "injected";
 
-/** EIP-6963 icons must be data URIs (the spec says so, and the CSP only allows `data:` images from elsewhere). */
+/** EIP-6963 icons must be data URIs (the spec says so, and the CSP only allows `data:` images from elsewhere). Any
+ *  `data:image/<type>` URI is accepted, whatever its parameters (`;base64`, `;charset=utf-8`, `;utf8`) or the case of
+ *  its type, with surrounding whitespace trimmed: an icon is shown in an <img>, where an SVG cannot run scripts. Remote
+ *  URLs and other data types are dropped; the picker then shows a neutral wallet glyph. */
 export function safeIcon(icon: string | undefined): string | undefined {
-  return icon && /^data:image\/(svg\+xml|png|jpeg|jpg|webp|gif)[;,]/i.test(icon) ? icon : undefined;
+  const t = icon?.trim();
+  return t && t.length <= 200_000 && /^data:image\/[a-z0-9.+-]+(;[^,]*)?,./i.test(t) ? t : undefined;
 }
 
 /**

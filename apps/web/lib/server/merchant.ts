@@ -10,13 +10,14 @@
 //   decrypted amount is cached in this process (handle -> amount, see `cachedFhe`), so a replay does not decrypt again.
 import "server-only";
 import { createHmac } from "node:crypto";
-import { createPublicClient, createWalletClient, http, isHex } from "viem";
+import { createPublicClient, createWalletClient, isHex } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, createStipendMerchant, toBaseUnits } from "@stipend/sdk";
 import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
 import { createNodeFhe } from "@stipend/sdk/node";
 import { RPC_URL } from "../endpoints";
+import { chainTransport, logsTransport } from "../transport";
 import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";
 import type { ProductSlug } from "../products";
@@ -27,6 +28,8 @@ interface MerchantRuntime {
   merchant: StipendMerchant;
   fhe: FheClient;
   publicClient: PublicClient;
+  /** eth_getLogs scans (primary RPC only). */
+  logsClient: PublicClient;
   gates: Map<ProductSlug, PaymentGate>;
   /** Leak Lab's item. Its minimum price is the list price; the seller bot issues invoices at its own quote. */
   labGate: PaymentGate;
@@ -74,10 +77,13 @@ export function getMerchant(): MerchantRuntime {
   if (g.__stipendMerchant) return g.__stipendMerchant;
   const key = merchantKey();
   const account = privateKeyToAccount(key);
-  const transport = http(RPC_URL, { timeout: 30_000, retryCount: 2 });
+  // BSC_RPC_URL: optional server-only RPC (may carry an API key; never NEXT_PUBLIC_, never sent to the browser).
+  const primary = process.env.BSC_RPC_URL || RPC_URL;
+  const transport = chainTransport(primary);
   const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
+  const logsClient = createPublicClient({ chain: bscTestnet, transport: logsTransport(primary) }) as PublicClient;
   const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
-  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: RPC_URL }));
+  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: primary }));
   const merchant = createStipendMerchant({
     publicClient,
     fhe,
@@ -96,7 +102,7 @@ export function getMerchant(): MerchantRuntime {
     gates.set(p.slug, merchant.requirePayment({ price: toBaseUnits(p.price), resource: p.path, description: p.title }));
   }
   const labGate = merchant.requirePayment({ price: ITEM.listPrice, resource: ITEM.path, description: ITEM.title });
-  g.__stipendMerchant = { merchant, fhe, publicClient, gates, labGate };
+  g.__stipendMerchant = { merchant, fhe, publicClient, logsClient, gates, labGate };
   return g.__stipendMerchant;
 }
 

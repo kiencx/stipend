@@ -1,8 +1,8 @@
-# G4: Leak Lab, MCP server, wallet picker, CI
+# Leak Lab, MCP server, wallet picker and CI
 
 Date: 17 Dec 2026. Contract: Stipend v2 `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` on chain 97 (unchanged). New pinned
 packages: `@modelcontextprotocol/server` 2.5.0 and `@modelcontextprotocol/client` 2.5.0 (the MCP TypeScript SDK v2, the
-stable line that replaces `@modelcontextprotocol/sdk` 1.x), `zod` 4.6.7. Everything else as in G3.
+stable line that replaces `@modelcontextprotocol/sdk` 1.x), `zod` 4.6.7. Everything else as in [`web-app.md`](web-app.md).
 
 ## Leak Lab (`/leak-lab`, S-05)
 
@@ -22,7 +22,7 @@ LLM. It is the demo merchant (same key, same `payTo`) and never sends a transact
 **The refusal.** `ACL.persistAllowed(perTxCap, seller)` is `false` on chain (owner and Stipend: `true`). The decryption
 attempt fails with `AclUserDecryptionError: User 0x2178…64f3 is not authorized to decrypt handle 0x…!`: the Zama SDK checks
 the same ACL contract on chain before it sends anything to the relayer. A request forced past that check to the relayer was
-not exercised (as in G1); the page says where the refusal comes from.
+not exercised (as in the contract smoke run, [`deployment.md`](deployment.md)); the page says where the refusal comes from.
 
 **Live vs recorded.**
 
@@ -73,7 +73,7 @@ configuration: [`packages/mcp/README.md`](../packages/mcp/README.md).
   Optional `STIPEND_ALLOWED_ORIGINS`, `STIPEND_RPC_URL`. The server exits with a message (never the key) if one is missing.
 - No key or invoice secret in any tool result: secret fields and payment headers are stripped, and every secret the process
   has seen is replaced by value in the final text (tested with a merchant that echoes the secret back).
-- Where a proof may go (review fix): redirects are never followed (tool requests use `redirect: "manual"` and return the
+- Where a proof may go (findings M1 and M2 in [`security-review.md`](security-review.md)): redirects are never followed (tool requests use `redirect: "manual"` and return the
   `3xx` with its location; the SDK's `fetchWithPay` sends every proof-carrying request with `redirect: "error"`, whatever
   the caller asked). `resume_tx` presents a payment only to the origin and path it was paid for; a `stipend_pay` without
   `resource_url` is bound on its first presentation, which requires `STIPEND_ALLOWED_ORIGINS`. With no origin list,
@@ -89,10 +89,10 @@ two local HTTP servers (an allowed origin that redirects everything to a collect
 and a proof never reaches the collector. The SDK has a matching test (`fetch-with-pay.test.ts`: the proof request has
 `redirect: "error"` even when the caller passed `follow`).
 
-### Live run (17 Dec 2026, 10:09 UTC, after the review fixes)
+### Live run (17 Dec 2026, 10:09 UTC, after the proof-binding fixes)
 
 `node packages/mcp/scripts/live-run.mjs`: a scripted MCP client (`@modelcontextprotocol/client`, `StdioClientTransport`)
-spawns `dist/index.js` with the G1/G2 test agent (`0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79`, allowance **#1**, caps 50/120),
+spawns `dist/index.js` with the smoke runs' test agent (`0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79`, allowance **#1**, caps 50/120),
 `STIPEND_MAX_PRICE=2.00`, `STIPEND_EXPECTED_PAY_TO` = the deployed merchant's `payTo`, origin
 `https://stipend-theta.vercel.app`. Record: `packages/mcp/results/live-run.json`.
 
@@ -121,7 +121,7 @@ Fix:
   from the old `recentConnectorId: "injected"` stored by the previous deployment).
 - `components/connect-button.tsx` + `lib/wallets.ts`: a picker listing every announced wallet by name and icon (data: URIs
   only; the CSP already allows `img-src data:`), the last choice first ("last used", stored as the connector id in
-  localStorage), "Switch wallet" and "Disconnect" in the account menu. The generic "Browser wallet" entry appears only when
+  localStorage), "Switch wallet" (since renamed "Disconnect and choose another") and "Disconnect" in the account menu. The generic "Browser wallet" entry appears only when
   no wallet announced itself and `window.ethereum` exists; it is created on demand and reconnected on load only if it was
   the last choice.
 - Every transaction and permit already went through wagmi's `useWalletClient` (the current connection's connector); there
@@ -138,13 +138,13 @@ Fix:
   claims the faucet and decrypts the balance. Asserted: `eth_sendTransaction` and `eth_signTypedData_v4` reached MetaMask;
   Binance Wallet received no send or signature request; no wallet error. Funding 0.0015 tBNB from the deployer, swept back.
 
-Reconnect (review fix). wagmi's reconnect-on-mount connects EVERY wallet that has authorized the site and makes the first
+Reconnect (finding W2 in [`security-review.md`](security-review.md)). wagmi's reconnect-on-mount connects EVERY wallet that has authorized the site and makes the first
 announcer current; with the previous deployment's storage and two authorized wallets the page came up on Binance Wallet with
 MetaMask as a second live connection, and "Switch wallet"/"Disconnect" acted on the current connection only. Now:
 - `reconnectOnMount={false}`; `ReconnectLastWallet` (`app/providers.tsx`) waits for wagmi's hydration, then reconnects only
   the wallet chosen last in this browser (`reconnectTarget`, unit tested), or nothing if there is no remembered choice. The
   UI shows "Wallet…" until that has run.
-- "Switch wallet" disconnects every connection (`useConnections`) and opens the picker; "Disconnect" disconnects every
+- "Switch wallet" (now labelled "Disconnect and choose another") disconnects every connection (`useConnections`) and opens the picker; "Disconnect" disconnects every
   connection and forgets the choice, so nothing reconnects on the next load.
 - The address button shows the connected wallet's icon (name in its title and for screen readers).
 - `e2e/wallet-reconnect.spec.ts` (no tx): old storage + two authorized wallets → nothing auto-connects; pick MetaMask →
@@ -164,7 +164,7 @@ MetaMask as a second live connection, and "Switch wallet"/"Disconnect" acted on 
 - Owner console: after values were decrypted and then cleared by leaving the page (or Hide), the card says so and the button
   stays "Decrypt again"; no new signature while the permit is valid (asserted in the E2E: no extra `eth_signTypedData_v4`).
   The flag lives with the account's FHE client: a wallet change that drops the permit drops the note too.
-- Leak Lab (review): the recorded view says the project's test wallet funded and received the leftover gas (the live view
+- Leak Lab: the recorded view says the project's test wallet funded and received the leftover gas (the live view
   says "your wallet"); the landing proof names the project's scripted 90% bot; the live run's balance gate is 0.001 tBNB as
   the copy says; "Run it live" is disabled while an earlier run's leftover gas is waiting to be sent back; the copy warns that
   closing the tab mid-run can strand up to 0.0008 tBNB. The bot's read steps show the bot's own time. The seller route
@@ -179,17 +179,16 @@ installing Foundry v1.10.1).
 - `js`: Foundry, `forge soldeer install && forge build` in `contracts/` (the SDK's tests compare its generated ABIs with
   `contracts/out`, which is not committed), pnpm install (frozen lockfile), build SDK and MCP, `pnpm typecheck`,
   `pnpm lint`, `pnpm test` (SDK unit incl. the ABI check, web, MCP), web production build.
-- `contracts`: `forge soldeer install`, `forge build`, `FOUNDRY_PROFILE=unit forge test` (named as unit only; not the full
-  suite).
-- `rpc-secret`: outputs whether the repository secret `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; if not, a "Full contract
-  suite NOT run" warning and job-summary entry.
-- `fork`: plain `forge test` (unit + fork), only when the secret is set; otherwise the job shows as skipped. No secret is in
-  the workflow.
+- `contracts`: `forge soldeer install`, `forge build`, `FOUNDRY_PROFILE=unit forge test` (unit suites, no RPC).
+- `fork`: the full suite, plain `forge test` (unit + fork), on every push to `main` and every pull request. Its RPC is the
+  repository secret `BNB_SMART_CHAIN_TESTNET_RPC_URL` if set, else the repository variable of the same name, else the
+  public `https://bsc-testnet-rpc.publicnode.com`; the fork tests only read chain 97. A failed run is retried up to 3 times
+  (public RPC rate limits are the usual cause). No secret is in the workflow.
 
-Simulated on a clean copy of the would-be-committed tree (`git ls-files -co --exclude-standard` copied to a fresh
-repository; no `.env`, no `contracts/out`, no `node_modules`), the `js` steps in order with Foundry 1.10.1, Node 22.13 and
-pnpm 10.3.0: forge build, install, build, typecheck, lint, test (SDK 122, MCP 19, web 36), web build all passed; the
-`contracts` job's unit suite passed (87). Not yet run on GitHub (the workflow is not pushed).
+The `js` steps were first simulated on a clean copy of the would-be-committed tree (`git ls-files -co --exclude-standard`
+copied to a fresh repository; no `.env`, no `contracts/out`, no `node_modules`) with Foundry 1.10.1, Node 22.13 and pnpm
+10.3.0: forge build, install, build, typecheck, lint, test (SDK 122, MCP 19, web 36), web build all passed; the unit suite
+passed (87). The workflow has since run green on GitHub for the pushed commits.
 
 ## Test runs (local production build, `next build && next start` on :3100)
 
@@ -203,7 +202,7 @@ pnpm 10.3.0: forge build, install, build, typecheck, lint, test (SDK 122, MCP 19
 | `E2E_BASE_URL=http://localhost:3100 pnpm exec playwright test` (all 6 specs, one run, 4.0 min) | 6 passed |
 | `pnpm --filter @stipend/web scan:keys` and the same scan over `packages/mcp/{dist,results}`, `packages/sdk/dist`, `apps/web/e2e/results`, `apps/web/lib/leak-lab` | no key value found |
 
-After the review fixes (10:00 to 10:20 UTC), rerun on a fresh build: `wallet-reconnect` (new, 2 tests), `wallet-picker`,
+After the wallet and proof-binding fixes (10:00 to 10:20 UTC), rerun on a fresh build: `wallet-reconnect` (new, 2 tests), `wallet-picker`,
 `layout`, `leak-lab-recorded` (no transactions) and `wallet-routing` (funding swept back): all pass. The transaction-heavy
 specs (`app.spec`, `leak-lab-live`) were not rerun after the fixes; their results below are from the first run.
 
@@ -214,7 +213,7 @@ The first full Playwright run (09:36 to 09:41 UTC):
   1.50 delivered [0xdb2dafca…](https://testnet.bscscan.com/tx/0xdb2dafcacd2a3183d225698e5751d21dfaacff4441a12ee4a9511ff024453068),
   over-cap 8.00 refused (0 moved) [0x48c255f0…](https://testnet.bscscan.com/tx/0x48c255f0c765cee7ae75a41925e7467cef56b5a44faab1409bd8cf9fdbbf685b),
   agent's cap decryption refused, owner decrypt 5.00/12.00/1.50/1.50, re-decrypt after navigation without a new permit,
-  merchant ledger, agent gas swept back. Record: `apps/web/e2e/results/g4-e2e-live.json` (G3's record is unchanged).
+  merchant ledger, agent gas swept back. Record: `apps/web/e2e/results/g4-e2e-live.json` (the earlier web-app record `g3-e2e-live.json` is unchanged).
 - `leak-lab-live.spec.ts`: a second live run (allowance **#13**, 70 s, funder spent 0.00027 tBNB), same outcome 45.00 vs
   4.00; e.g. pay [0x05897887…](https://testnet.bscscan.com/tx/0x05897887fc3f398ff62aa290ff66a812af2f177c25833e528a32cb1d1768529b).
   Record: `apps/web/e2e/results/leak-lab-live.json`. Screenshots `s05-leak-lab-live-*`.
@@ -226,17 +225,17 @@ The first full Playwright run (09:36 to 09:41 UTC):
 Screenshots retaken by the run: `apps/web/screenshots/s01`–`s06` (desktop 1440 and mobile 390), including the demo agent
 log with the new card surface (`s03-agent-*`).
 
-Not run here: the suite against the Vercel deployment (G4 is not pushed yet); a real MetaMask/Phantom/Binance Wallet
-extension after this fix (only the EIP-6963 harness; before it, the full flow was confirmed in a real browser with MetaMask
-as the only extension); CI on GitHub.
+Not run at the time of this record, done since: the Playwright suite against the Vercel deployment, a real MetaMask
+extension with Phantom and Binance Wallet also installed (the full flow on the deployed site, see
+[`deploy-vercel.md`](deploy-vercel.md), smoke steps 5–7), and CI on GitHub.
 
-## tBNB
+## Appendix: tBNB used
 
 | | |
 |---|---|
-| Deployer at the start of G4 | 0.09100736978 |
-| Sent by the deployer to a separate test wallet (not part of G4's runs) | 0.02 |
-| Deployer now | 0.06964101906 |
-| **Spent by G4 runs from the deployer** | **0.00137** (2 Leak Lab live runs, 2 full E2E runs, wallet-routing runs, swept leftovers back) |
+| Deployer at the start of this milestone | 0.09100736978 |
+| Sent by the deployer to a separate test wallet (not part of these runs) | 0.02 |
+| Deployer after these runs | 0.06964101906 |
+| **Spent by these runs from the deployer** | **0.00137** (2 Leak Lab live runs, 2 full E2E runs, wallet-routing runs, swept leftovers back) |
 | Test agent `0x2443…7b79` (two MCP live runs) | 0.000216 |
-| **G4 total** | **about 0.0016 tBNB** (budget 0.02) |
+| **Total** | **about 0.0016 tBNB** (budget 0.02) |

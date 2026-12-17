@@ -29,10 +29,11 @@ import {IERC7984Legacy} from "./interfaces/IERC7984Legacy.sol";
 ///      The agent is never granted a cap. That is the headline property and the reason caps can only come from the
 ///      owner.
 ///
-///      Handle derivation (finding of G0, refined in the G1 review): a binary operation's result handle is
-///      keccak256 over (operation, operands, scalar flag, ACL address, chain id, previous block hash,
-///      block.timestamp), not over the calling contract. All of it is public, so anyone can compute in advance the
-///      handle an operation will produce in a block, and two contracts that compute the same operation on the same
+///      Handle derivation (found in the feasibility spike, refined in an internal security review; see
+///      docs/fhevm-spike.md and docs/security-review.md): a binary operation's result handle is keccak256 over
+///      (operation, operands, scalar flag, ACL address, chain id, previous block hash, block.timestamp), not over
+///      the calling contract. All of it is public, so anyone can compute in advance the handle an operation will
+///      produce in a block, and two contracts that compute the same operation on the same
 ///      operands in the same block get the same handle and therefore share ACL entries. Knowing a handle grants no
 ///      access to it. Mitigations here:
 ///      - every accumulator chain starts from a per-allowance zero `sub(periodCap, periodCap)`. Anyone can predict

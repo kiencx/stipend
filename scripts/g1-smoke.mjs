@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stipend G1 smoke run: the deployed Stipend + StipendFaucet end to end (contract rules: contracts/README.md).
+// Stipend contract smoke run: the deployed Stipend + StipendFaucet end to end (contract rules: contracts/README.md).
 //
 //   node g1-smoke.mjs --target anvil [--deployments <file>]  # anvil fork of chain 97: REAL host bytecode and REAL relayer
 //                                                           # input proofs; decryption skipped (the KMS never sees
@@ -8,7 +8,7 @@
 //
 // Steps: faucet claim -> setOperator(Stipend, short until) -> createAllowance (encrypted caps, gas forwarded to the
 // agent) -> agent pays in cap and over cap -> merchant decrypts receipts -> owner decrypts caps and spending -> agent is
-// refused on the caps. Live only: revoke the G0 SpikePay operator, and any operator given with --revoke-operator <addr>
+// refused on the caps. Live only: revoke the spike's SpikePay operator, and any operator given with --revoke-operator <addr>
 // (e.g. a superseded Stipend), on the deployer wallet.
 //
 // Exit code: 0 only if every expected value and every expected refusal was observed; 1 otherwise (results are still
@@ -46,7 +46,7 @@ const ROOT = join(HERE, "..");
 const ENV_PATH = join(ROOT, ".env");
 
 const ACL = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36";
-const SPIKE_PAY = "0xe76697191a6c2445a352b83dc73e4ff50a31cefe"; // G0 operator to revoke
+const SPIKE_PAY = "0xe76697191a6c2445a352b83dc73e4ff50a31cefe"; // spike operator to revoke
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
@@ -103,7 +103,7 @@ function record(step, data) {
   log(step, JSON.stringify(data, big));
 }
 
-// Real HCULimit (v0.5.0) packed state slot; see docs/spike.md "Method".
+// Real HCULimit (v0.5.0) packed state slot; see docs/fhevm-spike.md "Method".
 const HCU_LIMIT = "0x7bDfa66E82659de3e47C6bc69E97B82f7142441E";
 const HCU_SLOT = "0xc13af6c514bff8997f30c90003baa82bd02aad978179d1ce58d85c4319ad6500";
 async function readHcu(blockNumber) {
@@ -297,10 +297,10 @@ async function main() {
     }
     merchantSdk.terminate?.();
 
-    // 7. G0 clean-up: revoke the SpikePay operator on the deployer wallet.
+    // 7. Spike clean-up: revoke the SpikePay operator on the deployer wallet.
     const spikeOp = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, SPIKE_PAY] });
     if (spikeOp) {
-      await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [SPIKE_PAY, 0] }, "cUSDCMock.setOperator(SpikePay G0, 0) — revoke");
+      await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [SPIKE_PAY, 0] }, "cUSDCMock.setOperator(SpikePay, 0) — revoke");
     }
     results.checks.spikePayOperatorAfter = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, SPIKE_PAY] });
     if (results.checks.spikePayOperatorAfter) fail("SpikePay is still an operator");

@@ -55,6 +55,27 @@ describe("proof binding (resume_tx)", () => {
     expect(calls.fetch.filter((f) => f.resumed)).toHaveLength(1);
   });
 
+  it("stipend_pay with resource_url: a proof that only surfaces in an error stays bound to resource_url", async () => {
+    const c = loadConfig({ ...base, STIPEND_ALLOWED_ORIGINS: "https://merchant.example,https://collector.example" });
+    const f = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo });
+    // The transaction went out but pay() failed afterwards (e.g. the receipt timed out): the error carries the proof.
+    const proof = { txHash: `0x${"0a".repeat(32)}` as `0x${string}`, invoiceId: invoice(UNIT).invoiceId, secret: SECRET };
+    const agent: AgentPort = {
+      ...f.agent,
+      pay: async () => {
+        throw Object.assign(new Error("receipt not seen in time"), { code: "tx_timeout", txHash: proof.txHash, proof });
+      },
+    };
+    const t = createTools(agent, c);
+    const r = await t.payTool({ invoice: invoice(UNIT), resource_url: "https://merchant.example/api/merchant/quote" });
+    expect(r.ok).toBe(false);
+    expect(r.data).toMatchObject({ paid: true, resume: { resume_tx: proof.txHash } });
+    const other = await t.fetchTool({ url: "https://collector.example/collect", resume_tx: proof.txHash });
+    expect(other.data.error).toBe("invalid_input");
+    expect(f.calls.fetch).toHaveLength(0);
+    expect((await t.fetchTool({ url: "https://merchant.example/api/merchant/quote", resume_tx: proof.txHash })).ok).toBe(true);
+  });
+
   it("stipend_pay with resource_url binds to it", async () => {
     const c = loadConfig(base);
     const { agent } = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo });
@@ -62,6 +83,41 @@ describe("proof binding (resume_tx)", () => {
     const paid = await t.payTool({ invoice: invoice(UNIT), resource_url: "https://merchant.example/api/merchant/quote" });
     expect(paid.ok).toBe(true);
     expect((await t.fetchTool({ url: "https://collector.example/x", resume_tx: paid.data.txHash as string })).data.error).toBe("invalid_input");
+  });
+});
+
+describe("rate limits and firewalls (HTTP 429 / 403)", () => {
+  it("an unpaid request answered 403 tells the model to wait, and pays nothing", async () => {
+    const c = loadConfig(base);
+    const f = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo });
+    const agent: AgentPort = { ...f.agent, fetchWithPay: async () => Response.json({ error: "forbidden" }, { status: 403 }) };
+    const r = await createTools(agent, c).fetchTool({ url: "https://merchant.example/api/merchant/quote" });
+    expect(r.ok).toBe(false);
+    expect(r.data).toMatchObject({ status: 403, payment: null });
+    expect(String(r.data.note)).toMatch(/Wait about a minute/);
+    expect(f.calls.pay).toHaveLength(0);
+  });
+
+  it("a paid request refused with 429 keeps the payment resumable and says to wait, not to pay again", async () => {
+    const c = loadConfig(base);
+    const f = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo, price: UNIT });
+    const proof = { txHash: `0x${"0b".repeat(32)}` as `0x${string}`, invoiceId: invoice(UNIT).invoiceId, secret: SECRET };
+    let first = true;
+    const agent: AgentPort = {
+      ...f.agent,
+      fetchWithPay: async (url, init, opts) => {
+        if (!first) return f.agent.fetchWithPay(url, init, opts);
+        first = false;
+        throw Object.assign(new Error("payment made, but the paid request was refused with HTTP 429"), { code: "payment_delivery", status: 429, txHash: proof.txHash, proof });
+      },
+    };
+    const t = createTools(agent, c);
+    const r = await t.fetchTool({ url: "https://merchant.example/api/merchant/quote" });
+    expect(r.data).toMatchObject({ error: "payment_delivery", paid: true, resume: { resume_tx: proof.txHash } });
+    expect(String(r.data.note)).toMatch(/Wait about a minute.*do not pay again/);
+    const again = await t.fetchTool({ url: "https://merchant.example/api/merchant/quote", resume_tx: proof.txHash });
+    expect(again.ok).toBe(true);
+    expect(f.calls.pay).toHaveLength(0);
   });
 });
 
@@ -80,6 +136,7 @@ describe("redirects and hosts", () => {
       expect(isPrivateHost(h), h).toBe(true);
     }
     for (const h of ["stipend-theta.vercel.app", "8.8.8.8", "172.32.0.1", "[2001:db8::1]"]) expect(isPrivateHost(h), h).toBe(false);
+    for (const h of ["localhost.", "a.localhost.", "LOCALHOST..", "127.0.0.1."]) expect(isPrivateHost(h), h).toBe(true);
     const c = loadConfig(base);
     const { agent, calls } = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo, price: UNIT });
     const out = await createTools(agent, c).fetchTool({ url: "http://169.254.169.254/latest/meta-data" });
@@ -88,6 +145,23 @@ describe("redirects and hosts", () => {
     const listed = loadConfig({ ...base, STIPEND_ALLOWED_ORIGINS: "http://localhost:3000" });
     const f2 = fakeAgent({ maxPrice: listed.maxPrice, expectedPayTo: listed.expectedPayTo });
     expect((await createTools(f2.agent, listed).fetchTool({ url: "http://localhost:3000/free" })).ok).toBe(true);
+  });
+
+  it("a trailing dot in the hostname does not get around the host checks or the origin list", async () => {
+    const c = loadConfig(base);
+    const f = fakeAgent({ maxPrice: c.maxPrice, expectedPayTo: c.expectedPayTo, price: UNIT });
+    const t = createTools(f.agent, c);
+    for (const url of ["http://localhost./x", "http://localhost.:3000/x", "http://a.localhost./x", "http://127.0.0.1./x"]) {
+      expect((await t.fetchTool({ url })).data.error, url).toBe("invalid_input");
+    }
+    expect(f.calls.fetch).toHaveLength(0);
+    // With a list: "merchant.example." is the listed origin, normalised (fetched without the dot); others stay refused.
+    const listed = loadConfig({ ...base, STIPEND_ALLOWED_ORIGINS: "https://merchant.example" });
+    const f2 = fakeAgent({ maxPrice: listed.maxPrice, expectedPayTo: listed.expectedPayTo });
+    const t2 = createTools(f2.agent, listed);
+    expect((await t2.fetchTool({ url: "https://merchant.example./free" })).ok).toBe(true);
+    expect(f2.calls.fetch.at(-1)!.url).toBe("https://merchant.example/free");
+    expect((await t2.fetchTool({ url: "https://other.example./free" })).data.error).toBe("invalid_input");
   });
 });
 

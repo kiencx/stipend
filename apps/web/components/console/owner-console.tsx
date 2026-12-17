@@ -1,6 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
@@ -39,7 +40,14 @@ export function OwnerConsole() {
     forgetAccounts(keep);
   }, [address]);
 
-  if (!mounted || status === "reconnecting" || status === "connecting" || (reconnectPending && status !== "connected")) {
+  if (status === "connecting") {
+    return (
+      <Card className="p-8 text-sm text-ink-2" role="status">
+        <strong>Approve the connection in your wallet.</strong> If no window appeared, click the wallet&apos;s icon in the browser toolbar.
+      </Card>
+    );
+  }
+  if (!mounted || status === "reconnecting" || (reconnectPending && status !== "connected")) {
     return <Card className="p-8 text-sm text-muted">Looking for your wallet…</Card>;
   }
   if (status !== "connected" || !address) return <ConnectPrompt />;
@@ -88,10 +96,19 @@ function ConnectPrompt() {
 }
 
 function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient: WalletClient }) {
+  const search = useSearchParams();
   const allowances = useQuery({ queryKey: ["allowances", owner], queryFn: () => listAllowances({ owner }), refetchInterval: 30_000 });
   const operator = useQuery({ queryKey: ["operator", owner], queryFn: () => operatorStatus(owner) });
   // Gas and token balances change with every owner transaction (gas, tBNB forwarded to an agent, faucet).
   useRefreshAfterTx([["bnb"], ["cbalance", owner], ["faucet", owner]]);
+  // Step 3 folds away once an allowance exists ("Create another allowance" opens it). The demo agent page links here
+  // with ?create=demo-agent: the form opens with this tab's demo agent filled in.
+  const [prefillDemo] = useState(() => search.get("create") === "demo-agent");
+  const [createOpen, setCreateOpen] = useState(prefillDemo);
+  useEffect(() => {
+    if (prefillDemo) requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ block: "start" }));
+  }, [prefillDemo]);
+  const count = allowances.data?.length ?? 0;
   return (
     <div className="space-y-10">
       <FheBanner />
@@ -103,8 +120,30 @@ function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient:
         <ol className="mt-5 grid gap-5 lg:grid-cols-3 lg:items-start">
           <FundsStep owner={owner} walletClient={walletClient} />
           <AuthorizeStep owner={owner} walletClient={walletClient} />
-          <StepCard n={3} title="Create an allowance" done={(allowances.data?.length ?? 0) > 0} doneLabel={`${allowances.data?.length ?? 0} created`}>
-            <CreateAllowanceForm owner={owner} walletClient={walletClient} operatorUntil={operator.data?.until} operatorActive={operator.data?.active ?? false} />
+          <StepCard id="create" n={3} title="Create an allowance" done={count > 0} doneLabel={`${count} created`}>
+            {count > 0 && !createOpen ? (
+              <div className="flex flex-1 flex-col" data-testid="create-folded">
+                <p className="text-[14px] text-ink-2">
+                  You have {count === 1 ? "an allowance" : `${count} allowances`}; {count === 1 ? "it is" : "they are"} listed below with
+                  {count === 1 ? " its" : " their"} encrypted caps.
+                </p>
+                <p className="mt-2 text-[13px] text-muted">A demo agent that should pay from this tab needs an allowance created in this tab.</p>
+                <div className="mt-auto pt-4">
+                  <Button variant="outline" className="w-full" onClick={() => setCreateOpen(true)} data-testid="create-another">
+                    Create another allowance
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <CreateAllowanceForm
+                owner={owner}
+                walletClient={walletClient}
+                operatorUntil={operator.data?.until}
+                operatorActive={operator.data?.active ?? false}
+                prefillDemo={prefillDemo}
+                onCreated={() => setCreateOpen(true)}
+              />
+            )}
           </StepCard>
         </ol>
       </section>
@@ -128,9 +167,9 @@ function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient:
   );
 }
 
-export function StepCard({ n, title, done, doneLabel, children }: { n: number; title: string; done: boolean; doneLabel?: string; children: ReactNode }) {
+export function StepCard({ id, n, title, done, doneLabel, children }: { id?: string; n: number; title: string; done: boolean; doneLabel?: string; children: ReactNode }) {
   return (
-    <li className={cx("flex flex-col rounded-[var(--radius-card)] border bg-card p-5 shadow-[var(--shadow-card)]", done ? "border-moss/40" : "border-line")}>
+    <li id={id} className={cx("flex scroll-mt-24 flex-col rounded-[var(--radius-card)] border bg-card p-5 shadow-[var(--shadow-card)]", done ? "border-moss/40" : "border-line")}>
       <div className="flex items-center gap-3">
         <span aria-hidden className={cx("grid size-8 place-items-center rounded-full font-display text-lg", done ? "bg-moss text-white" : "bg-ink text-paper")}>
           {done ? "✓" : n}

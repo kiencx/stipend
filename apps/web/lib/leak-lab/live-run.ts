@@ -8,13 +8,14 @@
 //           verifies and decrypts what it received
 //   sweep   what is left of the gas goes back to the visitor's wallet
 // The recorded run on the page was made by this same code (e2e/leak-lab-live.spec.ts with LEAK_LAB_RECORD=1).
-import { createWalletClient, http, parseAbi, parseEther, parseEventLogs } from "viem";
+import { createWalletClient, parseAbi, parseEther, parseEventLogs } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, deployment, withoutSecret } from "@stipend/sdk";
 import type { IssuedInvoice, StipendAgent } from "@stipend/sdk";
 import { publicClient } from "../chain";
-import { RPC_URL } from "../endpoints";
+import { apiErrorMessage } from "../http";
+import { chainTransport } from "../transport";
 import { fheFor } from "../fhe-runtime";
 import { AGENT_LIMIT, BUDGET, ITEM, USDC_MOCK, agentAccepts } from "./rules";
 import type { BotResponse, LabRun, LabStep, PublicRead, Side, StipendRead } from "./rules";
@@ -87,7 +88,7 @@ export function loadPending(): Pending | undefined {
 }
 
 function localWallet(key: Hex): WalletClient {
-  return createWalletClient({ account: privateKeyToAccount(key), chain: bscTestnet, transport: http(RPC_URL, { retryCount: 2, timeout: 30_000 }) });
+  return createWalletClient({ account: privateKeyToAccount(key), chain: bscTestnet, transport: chainTransport() });
 }
 
 /** Sends what is left on the throwaway keys back to the funder. Returns the sweep transactions. */
@@ -115,7 +116,7 @@ export async function sweepPending(p: Pending): Promise<Hex[]> {
 async function postBot<T>(body: unknown): Promise<T> {
   const res = await fetch("/api/leak-lab/seller", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = (await res.json().catch(() => ({}))) as { message?: string };
-  if (!res.ok) throw new Error(j.message ?? `seller bot answered HTTP ${res.status}`);
+  if (!res.ok) throw new Error(apiErrorMessage("The seller bot", res.status, j));
   return j as T;
 }
 
@@ -251,7 +252,7 @@ export async function runLive(funder: WalletClient, cb: LiveCallbacks): Promise<
 
     begin("stipend-settle");
     const res = await agentSdk.fetchWithPay(ITEM.path, undefined, { resume: payment.proof, maxPrice: AGENT_LIMIT });
-    if (!res.ok) throw new Error(`the seller answered HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage("The seller", res.status, await res.json().catch(() => undefined)));
     const delivered = (await res.json()) as { received: string; finality: string };
     end("stipend-settle");
 

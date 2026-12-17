@@ -4,7 +4,7 @@ pragma solidity ^0.8.27;
 import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
-/// @title HandleProbe (G0 spike only)
+/// @title HandleProbe (feasibility spike only, not deployed with Stipend)
 /// @notice Shows how the host executor derives result handles, to explain the handle collision between SpikePay's
 ///         `spent` and the merchant's cUSDCMock balance, and to test the operand-order mitigation.
 ///         Call `probe` with eth_call: it returns handles and needs no proof.

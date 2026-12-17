@@ -1,4 +1,4 @@
-# G0 spike: can Stipend be a non-custodial ERC-7984 operator on chain 97?
+# Feasibility spike: can Stipend be a non-custodial ERC-7984 operator on chain 97?
 
 Date: 17 Dec 2026. Network: BNB Smart Chain testnet (chain 97). Scope: the seven assumptions (A1–A7) the design depended on, listed under "Results by assumption".
 
@@ -32,7 +32,7 @@ The spike also found one thing the design did not foresee: **handle collision**.
 | A6 | User decryption works in Node (merchant key) and in the browser, under 15 s | **Confirmed for Node; browser not tested** | Live `scripts/latency.mjs`, 3 fresh payments, receipt → merchant holds the cleartext: **5.5 s** (cold: new transport key pair and permit), **4.6 s** and **5.7 s** (warm). Each succeeded on the first attempt. Owner decryption of `spent` via SpikePay: 3.3 s. The browser path (`web()` relayer, wallet-signed permit) was **not** exercised. |
 | A7 | Which config contract to inherit for chain 97 | **Resolved; the initially assumed `ZamaEthereumConfig` is wrong** | `@fhevm/solidity` 0.14.9 `ZamaConfig.sol` routes chain 97 in `getBscCoprocessorConfig()` and `getCoprocessorConfig()`, not in `getEthereumCoprocessorConfig()`. forge `test_A7_bscConfigResolvesChain97Stack` (the stored config equals Zama's published chain-97 addresses) and `test_A7_ethereumConfigRevertsOnChain97` (`ZamaProtocolUnsupported`). Live: `SpikePay is ZamaBscConfig` deployed and computed. |
 
-Extra finding: **handle collision.** forge `test_finding_spentCollidesWithFreshMerchantBalance`. Live: `spent` handle == merchant balance handle == `0x961055cf255f3581874a6ca685633a31a2847b97abff00000000000000610500` (`scripts/results/spike-live.json`, `spentCollidesWithMerchantBalance: true`), and the ACL shows `persistAllowed(spent, merchant) == true`. A probe on the real executor (`src/HandleProbe.sol`, run on anvil) showed that `add(0,x)` is deterministic across calls and that `add(0,x) != add(x,0)`, so operand order is a working mitigation. With a merchant that already holds a balance, the negative ACL checks behave as expected: outsider, agent and merchant are all refused on `spent` (`test_negativeACL_outsiderAgentMerchantCannotDecrypt`).
+Extra finding: **handle collision.** forge `test_finding_spentCollidesWithFreshMerchantBalance`. Live: `spent` handle == merchant balance handle == `0x961055cf255f3581874a6ca685633a31a2847b97abff00000000000000610500` (`scripts/results/spike-live.json`, `spentCollidesWithMerchantBalance: true`), and the ACL shows `persistAllowed(spent, merchant) == true`. A probe on the real executor (`contracts/test/spike/HandleProbe.sol`, run on anvil) showed that `add(0,x)` is deterministic across calls and that `add(0,x) != add(x,0)`, so operand order is a working mitigation. With a merchant that already holds a balance, the negative ACL checks behave as expected: outsider, agent and merchant are all refused on `spent` (`test_negativeACL_outsiderAgentMerchantCannotDecrypt`).
 
 ## Live run on chain 97
 
@@ -75,11 +75,11 @@ Spend: about 0.00079 tBNB of gas in total. The deployer has 0.0958 tBNB left; 0.
 
 ## Method: the three routes and what each proves
 
-1. **forge fork** (`contracts/test/SpikePayFork.t.sol`, `@fhevm/forge` 0.14.1). `fhevm.createSelectFork` forks chain 97. The token, its implementation and USDCMock run their **real bytecode**. The FHEVM host contracts keep their **real storage and addresses**, but the library **replaces their code** with its cleartext implementation, registers its own input and KMS signers, and switches the HCU allowlist off. Inputs come from `encryptValues` (proofs signed by the library's signers). *Proves:* contract logic, the token's real checks and ACL grants, revert selectors, and decryption permissions under the library's ACL. *Does not prove:* the real InputVerifier, executor or ACL code, coprocessors, KMS or relayer. Its gas is not real (cleartext overhead: 921k for `pay` vs 814k real).
+1. **forge fork** (`contracts/test/fork/SpikePayFork.t.sol`, `@fhevm/forge` 0.14.1). `fhevm.createSelectFork` forks chain 97. The token, its implementation and USDCMock run their **real bytecode**. The FHEVM host contracts keep their **real storage and addresses**, but the library **replaces their code** with its cleartext implementation, registers its own input and KMS signers, and switches the HCU allowlist off. Inputs come from `encryptValues` (proofs signed by the library's signers). *Proves:* contract logic, the token's real checks and ACL grants, revert selectors, and decryption permissions under the library's ACL. *Does not prove:* the real InputVerifier, executor or ACL code, coprocessors, KMS or relayer. Its gas is not real (cleartext overhead: 921k for `pay` vs 814k real).
 2. **anvil fork, real bytecode** (`scripts/spike.mjs --target anvil`). A plain anvil fork of chain 97 with no library: **real** ACL, executor, InputVerifier and HCULimit code, fed with **genuine input proofs from the Zama testnet relayer** (encryption needs no gas). *Proves:* the real InputVerifier accepts our proofs (2 values in 1 proof), the real ACL and executor behaviour (A1, A3), the real HCU caps and per-tx HCU, real gas. *Does not prove:* decryption, because the handles never reach the real coprocessors.
 3. **live** (`scripts/spike.mjs --target live`, `scripts/latency.mjs`). Everything on chain 97, plus user decryption through relayer and KMS. This is what settles A2 and A6.
 
-**HCU measured by the real contract.** `HCULimit` v0.5.0 (source not verified anywhere) keeps its state in one packed ERC-7201 slot, `0xc13af6c5…ad6500`, which I located with a `prestateTracer` trace of `getMaxHCUPerTx()`. From the low bytes up, in 6-byte fields: block cap, HCU used in the last metered block, that block's number, max depth per tx, max per tx. Reading the slot at a receipt's block gives the HCU the real contract metered in that block. It equals one transaction's HCU only when no other FHE transaction shares the block (true on anvil; on live, the over-cap block was shared). This field layout is my inference, but it matched `@fhevm/forge`'s `lastHCU()` exactly for every transaction measured.
+**HCU measured by the real contract.** `HCULimit` v0.5.0 (source not verified anywhere) keeps its state in one packed ERC-7201 slot, `0xc13af6c5…ad6500`, located with a `prestateTracer` trace of `getMaxHCUPerTx()`. From the low bytes up, in 6-byte fields: block cap, HCU used in the last metered block, that block's number, max depth per tx, max per tx. Reading the slot at a receipt's block gives the HCU the real contract metered in that block. It equals one transaction's HCU only when no other FHE transaction shares the block (true on anvil; on live, the over-cap block was shared). This field layout is inferred, but it matched `@fhevm/forge`'s `lastHCU()` exactly for every transaction measured.
 
 ## Versions and configuration
 
@@ -109,8 +109,8 @@ cp .env.example .env   # fill DEPLOYER_PRIVATE_KEY/ADDRESS; agent/merchant keys 
 cd contracts
 forge soldeer install
 forge build
-BNB_SMART_CHAIN_TESTNET_RPC_URL=https://bsc-testnet-rpc.publicnode.com forge test -vv   # 14 fork tests, ~2 min
-forge test                                                                             # without the RPC: all skip
+BNB_SMART_CHAIN_TESTNET_RPC_URL=https://bsc-testnet-rpc.publicnode.com forge test -vv   # unit + fork suites, incl. the 14 spike tests
+FOUNDRY_PROFILE=unit forge test                                                        # unit suites only, no RPC (the fork suites fail without one)
 
 # 2. Scripts
 cd ../scripts
@@ -146,12 +146,12 @@ node latency.mjs 3                       # -> results/latency-live.json
 | Not anticipated | The SDK `bscTestnet` preset verifies keys on **Sepolia** (`KMSGeneration` there), so clients also reach a Sepolia RPC (preset default: publicnode). First encryption about 30 s. |
 | Not anticipated | HCU allowlist exists (`CallerNotAllowlisted`), currently off. |
 
-Everything else checked beforehand matched what I observed: token proxy, implementation, decimals, rate and underlying; the legacy selectors (`confidentialTransferFrom(address,address,bytes32)` = `0xeb3155b5`, `…,bytes)` = `0xe064b9bb`, `setOperator(address,uint48)` = `0xd4febb96`, `wrap` = `0xbf376c7a`); open `mint` on USDCMock (executed live); protocol addresses; registry; and the relayer URL with no key.
+Everything else checked beforehand matched what was observed: token proxy, implementation, decimals, rate and underlying; the legacy selectors (`confidentialTransferFrom(address,address,bytes32)` = `0xeb3155b5`, `…,bytes)` = `0xe064b9bb`, `setOperator(address,uint48)` = `0xd4febb96`, `wrap` = `0xbf376c7a`); open `mint` on USDCMock (executed live); protocol addresses; registry; and the relayer URL with no key.
 
 ## Files
 
-- `contracts/src/SpikePay.sol`: spike operator contract (minimal `pay`, `payWithoutTokenAllow`, the full `pay()` arithmetic: `setCaps` + `payFull`).
+- `contracts/test/spike/SpikePay.sol`: spike operator contract (minimal `pay`, `payWithoutTokenAllow`, the full `pay()` arithmetic: `setCaps` + `payFull`).
 - `contracts/src/interfaces/IERC7984Legacy.sol`: minimal interface matching the deployed selectors.
-- `contracts/src/HandleProbe.sol`: handle-derivation probe (spike only).
-- `contracts/test/SpikePayFork.t.sol`: 14 fork tests.
+- `contracts/test/spike/HandleProbe.sol`: handle-derivation probe (spike only).
+- `contracts/test/fork/SpikePayFork.t.sol`: 14 fork tests.
 - `scripts/spike.mjs`, `scripts/latency.mjs`: anvil and live end-to-end scripts. Results are in `scripts/results/*.json` (addresses, tx hashes, gas, HCU, ACL flags, decrypted values; no keys).

@@ -28,10 +28,17 @@ packages are `serverExternalPackages`. These routes run on the Node.js runtime w
 | `MERCHANT_INVOICE_KEY` | **yes** | recommended | 32 bytes of hex for the signed invoices' HMAC. Generate with `node -e "console.log('0x'+require('crypto').randomBytes(32).toString('hex'))"`. If unset it is derived from `MERCHANT_PRIVATE_KEY`. Rotating it invalidates outstanding invoices (at most 5 min old) and stops already-paid proofs from being presented again (normally allowed until 10 min after the invoice expires, up to about 15 min after payment). |
 | `LEDGER_WINDOW_BLOCKS` | no | no | Blocks the merchant page scans (default 200000, about 25 h). |
 | `STIPEND_CROSS_ORIGIN_ISOLATION` | no | no | `off` disables COOP/COEP (encryption then runs single-threaded, about 40% slower). |
-| `NEXT_PUBLIC_REPO_URL` | no (public) | recommended | Repository link shown in the footer. |
-| `NEXT_PUBLIC_BSC_RPC_URL` | no (public) | no | Chain-97 RPC for browser and server. Default `https://bsc-testnet-rpc.publicnode.com`. It is added to the CSP automatically. It must allow `eth_getLogs` over 9,000 blocks. |
+| `NEXT_PUBLIC_REPO_URL` | no (public) | no | Repository link shown in the footer. Default `https://github.com/kiencx/stipend`. |
+| `NEXT_PUBLIC_SITE_URL` | no (public) | no | Absolute base for link previews (Open Graph, Twitter card). Default `https://stipend-theta.vercel.app`. |
+| `NEXT_PUBLIC_BSC_RPC_URL` | no (public) | no | Primary chain-97 RPC for browser and server. Default `https://bsc-testnet-rpc.publicnode.com`. It is added to the CSP automatically. It must allow `eth_getLogs` over 9,000 blocks: payment-history and ledger scans use it alone. |
+| `BSC_RPC_URL` | **yes** if it carries an API key | no | Server-only primary RPC for the merchant API, the ledger and the seller bot (overrides the one above on the server; never sent to the browser). Same `eth_getLogs` requirement. |
 
-**G4 adds no environment variable.** The Leak Lab's seller bot is the demo merchant: it uses `MERCHANT_PRIVATE_KEY` only to
+Reads and transactions fall back to two other public chain-97 RPCs when the primary fails
+(`https://data-seed-prebsc-1-s1.bnbchain.org:8545`, then `https://bsc-testnet.drpc.org`; `apps/web/lib/transport.ts`,
+viem `fallback`). Both answer CORS requests and are in the CSP; neither accepts 9,000-block `eth_getLogs`, so log scans stay
+on the primary, with retries and a plain "try again in a moment" message if it is down.
+
+**The Leak Lab adds no environment variable.** Its seller bot is the demo merchant: it uses `MERCHANT_PRIVATE_KEY` only to
 sign its own (refused) decryption request and to issue the signed invoice, and never sends a transaction. There is no
 server-side signer and no funded server key: the live run's transactions are signed in the visitor's browser by throwaway
 keys funded from the visitor's wallet.
@@ -39,20 +46,38 @@ keys funded from the visitor's wallet.
 Never give a secret a `NEXT_PUBLIC_` prefix: Next.js inlines those into the browser bundle. After a build you can check the
 output for every key in a local `.env` with `pnpm --filter @stipend/web scan:keys` (prints names only).
 
-## Rate limiting (suggested)
+## Rate limiting
 
-`/api/merchant/*` does chain reads and, for new receipts, a relayer decryption. Decrypted amounts are cached per server
-instance, and requests without a valid invoice secret are answered without touching the chain, but a public deployment should
-still cap the request rate. `/api/leak-lab/seller` does a few chain reads and one (refused) decryption attempt per call, and
-`/api/leak-lab/item` verifies a payment like the merchant routes. Both have an in-process limit (12 and 40 requests per
-minute per IP and instance, `lib/server/rate-limit.ts`), which on serverless is per instance only. In the Vercel dashboard,
-Firewall → Rules → add **Rate limit** rules:
+**Platform firewall (configured on the production project, 17 Dec 2026).** A Vercel Firewall rate-limit rule: request
+path starts with `/api/`, fixed window 60 s, 30 requests per IP, action **deny**. From the 31st request in a window Vercel
+answers HTTP **403** without calling the function. It is a project setting, not part of this repository: a fork deployed
+elsewhere has no such rule until one is added.
 
-- If: Request path starts with `/api/merchant/`. Then: rate limit, fixed window 60 s, 30 requests, keyed by IP; action Deny (429).
-- If: Request path starts with `/api/leak-lab/`. Then: rate limit, fixed window 60 s, 20 requests, keyed by IP; action Deny (429).
+**In-process limits.** Every public API route also has a fixed-window limit per client IP (`apps/web/lib/server/rate-limit.ts`,
+`LIMITS`), answering **429** with `Retry-After: 60` and a plain message: `/api/merchant/[product]` (the paid quote and
+report) 30 per minute, `/api/merchant/ledger` 30, `/api/merchant/catalog` 30, `/api/leak-lab/seller` 12 and
+`/api/leak-lab/item` 40. On serverless this memory belongs to one function instance, so these limits are per instance, not
+global: the firewall rule is the real limit.
 
-One purchase uses 2–6 requests (402, payment, a few `payment_pending` retries), and the merchant page polls the ledger every
-3 s while receipts are still being decrypted, so 30 per minute per IP leaves room for a demo.
+**Caching.** `/api/merchant/ledger` answers `Cache-Control: public, s-maxage=5, stale-while-revalidate=5` once every
+receipt it shows is decrypted (and `no-store` while some are still decrypting); `/api/merchant/catalog` answers
+`public, max-age=300, s-maxage=300`. A cold ledger request answers after the chain scan and at most 2.5 s of decryption;
+the rest of the decryption finishes in the background (Next.js `after`) and the page picks the amounts up on its next poll.
+That background call has a hard deadline of 45 s (`DECRYPT_DEADLINE_MS`: the relayer request is aborted and the shared
+slot freed), so a stuck relayer can neither hold the function to its 60 s limit nor make later requests wait on it. Every
+other decryption (payment gates 30 s, seller bot 15 s, browser) is bounded the same way: the SDK's `timeoutMs` is a hard
+deadline.
+
+**What one visitor sends.** The merchant page polls the ledger at 3, 4, 6, 10 and 20 s while amounts are missing, then
+every 30 s: at most 6 ledger requests in its first minute, 2 per minute after that. A new purchase appears within about
+40 s (30 s poll plus at most 10 s of edge cache). One purchase from the demo agent is 2 to 4 requests (the 402, the
+paid request and a retry or two while the payment reaches finality); "Ask the bot now" is 2; a live Leak Lab run is 3. A
+judge browsing the merchant page, buying twice and running the Leak Lab in the same minute stays well under 30.
+
+**When the limit is hit anyway**, every page says "Too many requests from your network to this demo in the last minute.
+Wait a minute and try again." (`apps/web/lib/http.ts`) instead of a raw status. A paid request refused with 403 or 429 does
+not lose the payment: the SDK throws `PaymentDeliveryError` with the proof and the status (`packages/sdk/src/agent.ts`), the
+demo agent offers "Resume delivery (no new payment)", and `@stipend/mcp` returns a `resume_tx` with a note to wait.
 
 ## Post-deploy smoke checklist
 
@@ -68,8 +93,10 @@ Replace `$URL` with the deployment URL.
    load (faucet status, operator status).
 6. One purchase: create an allowance for a demo agent (forward 0.002 tBNB), open the demo agent, buy the 1.50 quote:
    the log ends with "delivered"; the 8.00 report ends with "refused"; the merchant page lists both.
-7. Function logs show only `GET /api/merchant/<product> -> <status>`, `POST /api/leak-lab/seller <side> -> <status>` and
-   `GET /api/leak-lab/item -> <status>` lines: no amounts, keys or invoice secrets.
+7. Function logs contain only method, path and status lines (`GET /api/merchant/<product> -> <status>`,
+   `POST /api/leak-lab/seller <side> -> <status>`, `GET /api/leak-lab/item -> <status>`, and on errors an error class name):
+   no amounts, addresses, keys or invoice secrets. Checked on a local production build (17 Dec 2026: only such lines, no
+   64-hex value); **to be confirmed in the Vercel function logs.**
 8. Open `$URL/leak-lab` without a wallet: the recorded result (45.00 vs 4.00) and both columns show; "Ask the bot now" answers
    with `refused` and the ACL message within a few seconds (server decryption path works on the platform).
 9. `curl -s -X POST $URL/api/leak-lab/seller -H 'content-type: application/json' -d '{"side":"stipend","allowanceId":10}'`
@@ -81,3 +108,20 @@ Deployed at https://stipend-theta.vercel.app. Smoke checks 1–4 passed (catalog
 CSP nonce plus COOP/COEP headers, ledger amounts decrypted server-side, so the WASM files are traced). The purchase-flow
 and 390 px layout Playwright specs passed against the live URL (`E2E_BASE_URL=https://stipend-theta.vercel.app`,
 allowance #8); the run's transactions are in `apps/web/e2e/results/vercel-live.json`.
+
+## Smoke run with real wallets (17 Dec 2026)
+
+Steps 5–9 on https://stipend-theta.vercel.app, in a real Chrome with real extension wallets.
+
+- **Steps 5–7** (MetaMask, with Phantom and Binance Wallet also installed): the picker listed each announced wallet and
+  MetaMask connected; the setup steps loaded. Allowance **#9** for a demo agent: the 1.50 quote was **delivered** in 18 s,
+  the 8.00 report was **refused** (0 moved), the agent's attempt to decrypt its caps was **refused**, and the owner decrypted
+  5.00 / 12.00 / 1.50 / 1.50 (per-payment cap, budget per period, spent this period, spent in total). The merchant page
+  listed both payments.
+- **Leak Lab live run** in the same browser: allowance **#14**, funding tx `0xa74762…537520` (0.0008 tBNB), about 10
+  throwaway-key transactions, leftover gas swept back in `0x9e3c2d…159773`; the result reproduced 45.00 vs 4.00.
+- **Step 8**: without a wallet, "Ask the bot now" read the recorded accounts at blocks 148,998,361 and 148,998,362: the
+  public allowance still showed 5.00 left and a balance of 55.00; for the Stipend allowance the ACL answered `false` for
+  the seller and the decryption attempt was refused.
+- **Step 9**: `POST /api/leak-lab/seller` with `{"side":"stipend","allowanceId":10}` returned `"acl":{"seller":false,…}`
+  and `"refused":true` in 347 ms.

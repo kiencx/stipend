@@ -92,6 +92,22 @@ describe("decryptWithRetry", () => {
     expect((e as DecryptionError).retryable).toBe(false);
   });
 
+  it("gives up at the deadline even if one attempt never settles, and aborts it", async () => {
+    let seen: AbortSignal | undefined;
+    const hang = (signal?: AbortSignal) => {
+      seen = signal;
+      return new Promise<Record<string, unknown>>(() => {});
+    };
+    const t0 = Date.now();
+    const e = await decryptWithRetry(AGENT.address, items, hang, { retryDelayMs: 5, timeoutMs: 80 }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DecryptionError);
+    expect((e as DecryptionError).retryable).toBe(true);
+    expect((e as Error).message).toMatch(/timed out/);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(seen?.aborted).toBe(true);
+  });
+
   it("stops waiting when aborted", async () => {
     const s = scripted([
       () => {

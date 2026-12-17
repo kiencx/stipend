@@ -183,7 +183,7 @@ contract StipendSecurityTest is StipendTestBase {
         assertEq(this.decryptExternally(r, address(t), agentKey), 0, "agent learns only that it was refused");
     }
 
-    /// @dev The regression tests above fail for the right reason: with the first G1 check, `room` was accepted and the
+    /// @dev The regression tests above fail for the right reason: with the first version of the check, `room` was accepted and the
     ///      agent decrypted periodCap - spent (the whole 120 cap) through a context it controls.
     function test_R1_withOldCheckTheAgentReadsTheRoom() public {
         IntermediateEchoToken t = new IntermediateEchoToken();

@@ -1,4 +1,4 @@
-// Typical durations per step, measured on chain 97 in G2/G3 (docs/g2-e2e.md, docs/g3-web.md). Shown next to the live
+// Typical durations per step, measured on chain 97 (docs/sdk-e2e.md, docs/web-app.md). Shown next to the live
 // timer while a step waits or runs, so users know what to expect. Encryption is ~40% slower in browsers that are not
 // cross-origin isolated (Safari).
 

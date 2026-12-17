@@ -1,6 +1,12 @@
 # Stipend
 
+[![CI](https://github.com/kiencx/stipend/actions/workflows/ci.yml/badge.svg)](https://github.com/kiencx/stipend/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Encrypted spending allowances for AI agents**, on BNB Smart Chain testnet (chain 97) with the Zama Protocol (FHEVM).
+
+**Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
+Demo video: (link added at submission) · X post: (link added at submission)
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
@@ -13,6 +19,36 @@ stay in the owner's wallet until an approved payment moves them to a merchant.
 seller bot reads an agent's public ERC-20 allowance (50.00) and quotes 45.00 for a 4.00 item; it cannot read the same budget
 held as a Stipend allowance, its decryption attempt is refused by the ACL, and it quotes 4.00. No wallet needed to watch the
 recorded run (every transaction linked); with one you can run it live.
+
+![Leak Lab: the same purchase with a public allowance (45.00 paid) and a Stipend allowance (4.00 paid)](docs/img/leak-lab.png)
+
+## Judge's path (2 minutes)
+
+**Without a wallet**
+
+1. Open the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). The recorded result is at the top: the public allowance
+   paid 45.00 for a 4.00 item, the Stipend allowance paid 4.00. Every transaction links to BscScan.
+2. Click **Replay step by step** to watch both columns fill in: the seller bot reads `allowance()` and `balanceOf()` in
+   clear on the left, and only ciphertext handles plus an ACL refusal on the right.
+3. Click **Ask the bot now** at the bottom: the bot repeats its reads on chain 97 right now. The public allowance is still
+   readable by anyone; the Stipend caps are still refused.
+
+**With a wallet on BNB Smart Chain testnet** (MetaMask or any EIP-6963 wallet, about 0.003 tBNB from the
+[BNB Chain testnet faucet](https://www.bnbchain.org/en/testnet-faucet))
+
+1. [`/app`](https://stipend-theta.vercel.app/app), the owner console: connect, then (1) claim 100 test cUSDC from the
+   faucet, (2) authorize Stipend as operator for a few days, (3) create an allowance for a **demo agent** generated in the
+   tab (for example 5.00 per payment, 12.00 per day), forwarding it a little tBNB for gas.
+2. [`/app/agent`](https://stipend-theta.vercel.app/app/agent), in the same tab (the demo agent's key lives in this tab's
+   session storage): buy the 1.50 quote (delivered) and the 8.00 report (over the cap: 0 moves, refused). **Try to decrypt my caps**:
+   refused by the ACL. Opened in another tab, the page explains that the key stayed behind and offers a fresh demo agent
+   with a prefilled allowance form.
+3. [`/merchant`](https://stipend-theta.vercel.app/merchant): the demo merchant's receipts, decrypted with its own key.
+4. Back in `/app`: **Decrypt** caps and spending (5.00 / 12.00 / 1.50 / 1.50). Only the owner (and viewers) can.
+
+| Demo agent log: the 8.00 report refused on the encrypted cap, the 1.50 quote delivered | Owner console after decrypting |
+|---|---|
+| ![Demo agent log](docs/img/demo-agent.png) | ![Owner console with decrypted caps and spending](docs/img/owner-console.png) |
 
 ## The problem
 
@@ -34,17 +70,35 @@ recorded run (every transaction linked); with one you can run it live.
 4. **Each side decrypts its part.** The merchant decrypts what it received and delivers (or not). The owner decrypts caps
    and spending at any time. The agent cannot decrypt its caps.
 
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant M as Merchant API
+  participant S as Stipend (chain 97)
+  participant T as cUSDCMock (ERC-7984)
+  A->>M: GET /resource
+  M-->>A: 402 invoice (payTo, price, expiry, secret)
+  A->>A: check invoice and max price, encrypt the price
+  A->>S: pay(allowance, payTo, encAmount, proof, keccak256(secret))
+  S->>S: approved = fits both caps ? amount : 0 (on ciphertexts, no revert)
+  S->>T: confidentialTransferFrom(owner, payTo, approved)
+  A->>M: retry with X-PAYMENT {txHash, invoiceId, secret}
+  M->>M: wait for finality, decrypt its own receipt
+  M-->>A: 200 + goods if receipt >= price, else a new 402
+```
+
 Also enforced in public: a maximum number of payment attempts per period (refused ones count), an optional merchant
 allowlist, expiry, pause, irreversible revoke, single use of each invoice per allowance and merchant, and up to three
-viewers (auditors) who can decrypt caps and spending.
+viewers (auditors) who can decrypt caps and spending. Components, trust boundaries and the finality rule:
+[`docs/architecture.md`](docs/architecture.md).
 
 ## Use it from an AI agent
 
 [`packages/mcp`](packages/mcp/README.md) (`@stipend/mcp`) is a stdio MCP server with `stipend_fetch(url)`,
 `stipend_pay(invoice)` and `stipend_status()`. It pays HTTP 402 invoices from the allowance with a hard client-side price limit
-and a required list of merchants, and never returns the key or an invoice secret. Claude Code and Claude Desktop
-configuration: [`packages/mcp/README.md`](packages/mcp/README.md). A scripted MCP client bought from the deployed demo
-merchant with it: [`docs/g4.md`](docs/g4.md).
+and a required list of merchants, and never returns the key or an invoice secret. It works with any stdio MCP client;
+configuration for Claude Code and Claude Desktop is in [`packages/mcp/README.md`](packages/mcp/README.md). A scripted MCP
+client bought from the deployed demo merchant with it: [`docs/leak-lab-mcp.md`](docs/leak-lab-mcp.md).
 
 ## Who can decrypt what
 
@@ -63,20 +117,62 @@ receipts on purpose.
 the amount or 0, so a binary search needs about log2(range) attempts. `maxPaymentsPerPeriod` bounds the rate, not the total,
 and every successful probe moves real funds. Keep the allowlist on and the count low. Because the legacy token's operator is
 all-or-nothing, a bug in Stipend would be a bug with the owner's whole balance: keep the authorization short and use a
-dedicated spending wallet. Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption. The
-full table, threat model and design decisions are in [`contracts/README.md`](contracts/README.md).
+dedicated spending wallet. Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
+Threat model: [`docs/threat-model.md`](docs/threat-model.md). Findings of the internal security reviews, each with its fix
+and test: [`docs/security-review.md`](docs/security-review.md).
+
+## What we learned about FHEVM
+
+- **Handles are deterministic and public.** A result handle is a hash of the operation, its operands, the ACL address, the
+  chain id, the previous block hash and the timestamp, not of the contract that computed it. Equal values computed the same
+  way share one handle. That is why the owner console can show the same handle for "Spent this period" and "Spent in
+  total": until the first period rollover both are the same sum of the same receipts.
+- **Handle collisions share ACL entries.** In the [feasibility spike](docs/fhevm-spike.md) our `add(spent, transferred)`
+  produced exactly the token's `add(balance, transferred)` handle for a fresh merchant, so the merchant could decrypt our
+  running total. Mitigation in `Stipend.sol`: each allowance's accumulators start from a per-allowance zero
+  (`sub(periodCap, periodCap)`, which only holders of the cap can compute into existence), are written amount first, and
+  any imported or returned handle Stipend already holds is refused (tests `test_collision_*`).
+- **Check handles that other contracts return.** A hostile token could hand back one of `pay`'s transient intermediates as
+  its "receipt" and have Stipend grant it to the agent (finding R1). Stipend now accepts a receipt only if the token holds
+  it persistently, which an honest receipt always does.
+- **Never branch on a ciphertext.** An over-cap payment moves an encrypted 0 instead of reverting; the merchant learns the
+  outcome by decrypting its receipt. Accepted and refused payments use the same gas and HCU.
+- **The decryption context matters.** Caps and spending are decrypted with Stipend as the contract; a payment's receipt
+  with the token, because the token holds it and Stipend has only transient access during `pay`.
+- **Key loading is the slow part.** Before the first encryption the SDK downloads the FHE public key and verifies it
+  against Zama's `KMSGeneration` contract on Ethereum Sepolia; the app starts this on page load. Cross-origin isolation
+  (COOP + COEP `credentialless`) lets the TFHE WebAssembly use threads: about 6 s per encryption instead of 10 s.
+- **The ACL is checked before the relayer.** A user decryption the ACL does not allow is refused by the Zama SDK after it
+  reads the on-chain ACL, before any request reaches the relayer. A refusal by the KMS itself was not exercised.
+- **Chain 97 specifics.** `ZamaEthereumConfig` reverts there; inherit `ZamaBscConfig`. One `pay` costs about 1.67M HCU of
+  the 20M per-transaction limit. Forge prices transactions at 1 wei on chain 97 unless gas prices are passed explicitly.
 
 ## Live on BNB Smart Chain testnet (chain 97)
 
-| Contract | Address |
-|---|---|
-| Stipend (v2, non-upgradeable, no admin) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
-| StipendFaucet (test cUSDC, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) |
-| cUSDCMock (ERC-7984, Zama test token) | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+| Contract | Address | Source |
+|---|---|---|
+| Stipend (v2, non-upgradeable, no admin) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
+| StipendFaucet (test cUSDC, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [Sourcify](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) |
+| cUSDCMock (ERC-7984, Zama test token) | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) | not ours |
 
-Deployment record: [`contracts/deployments/97.json`](contracts/deployments/97.json). Sample transactions and timings:
-[`docs/g1-deploy.md`](docs/g1-deploy.md), [`docs/g2-e2e.md`](docs/g2-e2e.md), [`docs/g3-web.md`](docs/g3-web.md),
-[`docs/g4.md`](docs/g4.md).
+Deployment record: [`contracts/deployments/97.json`](contracts/deployments/97.json). Deploy transactions, the live smoke
+run and the BscScan verification commands: [`docs/deployment.md`](docs/deployment.md). All documents:
+[`docs/README.md`](docs/README.md).
+
+## Path to mainnet
+
+Stipend is a testnet deployment. Running it on BNB Chain mainnet needs:
+
+- **Zama's protocol on BNB Chain mainnet.** The contract relies on Zama's coprocessors, KMS, ACL and relayer on the same
+  chain; it can be deployed when Zama's protocol is available on BNB Chain mainnet. Stipend's own addresses come from one
+  generated file and Zama's are published constants, so a deployment is a new deployment file plus Zama's mainnet
+  constants.
+- **A real confidential token.** Today the token is Zama's upgradeable test token. Mainnet needs an ERC-7984 confidential
+  wrapper of a real stablecoin; Stipend is pinned to one token per deployment. An operator with a scoped amount, if the
+  token offers one, would remove the "operator can move any amount" risk.
+- **An external audit** of `Stipend.sol`, and a check that Zama's HCU allowlist admits the contract if it is switched on.
+- **Production merchant infrastructure.** Goods that must be delivered once need a shared invoice store with an atomic
+  compare-and-set (the SDK has the interface); a dedicated RPC instead of public endpoints.
 
 ## Repository layout
 
@@ -86,11 +182,11 @@ Deployment record: [`contracts/deployments/97.json`](contracts/deployments/97.js
 | `packages/sdk/` | `@stipend/sdk`: owner, agent and merchant clients (viem + `@zama-fhe/sdk`), the x402-style gate, signed (stateless) or stored invoices. |
 | `apps/web/` | Next.js web app: landing, Leak Lab, owner console, demo agent, merchant view, docs, and the demo merchant API and Leak Lab seller bot (route handlers). |
 | `packages/mcp/` | `@stipend/mcp`: MCP server for AI agents (stdio), built on the SDK's agent API. |
-| `.github/workflows/ci.yml` | CI: typecheck, lint, unit tests, web build, contract unit suites; the full contract suite (with fork tests) when the RPC secret is set. |
+| `.github/workflows/ci.yml` | CI: typecheck, lint, unit tests, web build, contract unit suites, and the full contract suite with fork tests on every push to `main` and every pull request (public chain-97 RPC unless a repository secret or variable overrides it; retried up to 3 times). |
 | `apps/merchant-demo/` | A minimal Node merchant and the one-command testnet E2E script. |
 | `apps/browser-check/` | Headless-browser check of encryption, payment and decryption with an injected wallet. |
-| `scripts/` | Spike and smoke scripts used while bringing the contracts up. |
-| `docs/` | Spike results, deployment log, SDK E2E results, web app notes, Vercel deployment guide. |
+| `scripts/` | The feasibility spike and the contract smoke run on chain 97. |
+| `docs/` | Architecture, threat model, security review, deployment and test records ([index](docs/README.md)). |
 
 ## Run it locally
 
@@ -118,7 +214,6 @@ BNB_SMART_CHAIN_TESTNET_RPC_URL=https://bsc-testnet-rpc.publicnode.com forge tes
 
 Deploying the web app: [`docs/deploy-vercel.md`](docs/deploy-vercel.md).
 
-## Status
+## Status and license
 
-Testnet only. Not audited. The confidential token on chain 97 is Zama's test token; a mainnet deployment needs Zama's
-protocol on BNB Chain mainnet.
+Testnet only. Not audited. The confidential token on chain 97 is Zama's test token. MIT licensed, see [`LICENSE`](LICENSE).

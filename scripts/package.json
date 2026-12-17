@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "G0 spike and G1 smoke runs against BSC testnet (chain 97) with @zama-fhe/sdk",
+  "description": "Feasibility spike and contract smoke runs against BSC testnet (chain 97) with @zama-fhe/sdk",
   "engines": {
     "node": ">=22"
   },

@@ -50,8 +50,8 @@ test("picker lists every announced wallet and connects the chosen one", async ({
   await page.getByTestId("wallet-address").first().click();
   await expect(page.getByTestId("wallet-name")).toHaveText("via MetaMask");
 
-  // Switch wallet: the picker reopens, MetaMask first as the last used one; choose Binance Wallet.
-  await page.getByRole("menuitem", { name: "Switch wallet" }).click();
+  // "Disconnect and choose another": the picker reopens, MetaMask first as the last used one; choose Binance Wallet.
+  await page.getByRole("menuitem", { name: "Disconnect and choose another" }).click();
   const again = page.getByTestId("wallet-picker");
   await expect(again).toBeVisible();
   await expect(again.getByRole("menuitem").first()).toContainText("MetaMask");

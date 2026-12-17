@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-/// @notice Result-handle derivation of the FHEVM host executor for binary operations, as reproduced by the G1 reviewer
+/// @notice Result-handle derivation of the FHEVM host executor for binary operations, as reproduced during the internal security review
 ///         against a live chain-97 `pay` and matched by the in-memory stack:
 ///         keccak256("FHE_comp" | op | lhs | rhs | scalarByte | ACL | chainid | blockhash(n-1) | block.timestamp),
 ///         first 21 bytes, then 0xff | chainid (8 bytes) | FHE type | version 0.

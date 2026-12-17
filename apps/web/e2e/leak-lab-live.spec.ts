@@ -43,9 +43,19 @@ test("live Leak Lab run: public allowance overpays, Stipend pays list price", as
   const panel = page.getByTestId("live-panel");
   await connectWallet(panel, page);
   const run = panel.getByTestId("run-live");
+  // Live mode before any run: both columns wait; nothing from the recording shows as done.
+  const doneInColumns = page.locator('[data-testid^="column-"] [data-status="done"], [data-testid^="line-"][data-status="done"]');
+  await expect(page.getByTestId("column-public")).toContainText("waiting");
+  await expect(doneInColumns).toHaveCount(0);
+  await expect(page.getByTestId("lab-result")).toHaveCount(0);
   await expect(run).toBeEnabled({ timeout: 240_000 }); // FHE warm-up
   const t0 = Date.now();
   await run.click();
+  // Right after the click, before the funding transaction confirms: every step is waiting or running, none done.
+  await expect(page.getByTestId("line-fund")).toHaveAttribute("data-status", /pending|running/);
+  await expect(doneInColumns).toHaveCount(0);
+  await expect(page.getByTestId("step-mint")).toHaveAttribute("data-status", "pending");
+  await expect(page.getByTestId("line-fund")).toHaveAttribute("data-status", "done", { timeout: 120_000 });
 
   await expect(page.getByTestId("bot-public")).toBeVisible({ timeout: 240_000 });
   await expect(page.getByTestId("quote-public")).toHaveText("45.00");
@@ -59,6 +69,7 @@ test("live Leak Lab run: public allowance overpays, Stipend pays list price", as
   await expect(page.getByTestId("public-paid")).toHaveText("45.00");
   await expect(page.getByTestId("stipend-paid")).toHaveText("4.00");
   await expect(page.getByTestId("step-sweep")).toHaveCount(0); // the sweep is shown as a line, not a column step
+  await expect(page.getByTestId("line-sweep")).toHaveAttribute("data-status", "done", { timeout: 120_000 });
   const ms = Date.now() - t0;
 
   await panel.locator("summary").click();

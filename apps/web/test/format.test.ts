@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorMessage, formatBnb, formatDuration, formatMs, formatToken, parseTokenInput, periodLabel, relativeTime, shortHex } from "@/lib/format";
+import { currentPeriodPhrase, errorMessage, formatBnb, formatDate, formatDuration, formatMs, formatToken, parseTokenInput, perPeriodPhrase, periodLabel, relativeTime, shortHex } from "@/lib/format";
 
 describe("format", () => {
   it("formats token amounts with 2 to 6 decimals and grouping", () => {
@@ -36,6 +36,18 @@ describe("format", () => {
     expect(relativeTime(1002, 1000)).toBe("now");
     expect(periodLabel(86400)).toBe("1 day");
     expect(periodLabel(5400)).toBe("1h 30m");
+    expect(currentPeriodPhrase(86400)).toBe("today");
+    expect(currentPeriodPhrase(3600)).toBe("this hour");
+    expect(currentPeriodPhrase(7 * 86400)).toBe("this 7-day period");
+    expect(currentPeriodPhrase(5400)).toBe("this 1h 30m period");
+    expect(perPeriodPhrase(86400)).toBe("per day");
+    expect(perPeriodPhrase(3600)).toBe("per hour");
+    expect(perPeriodPhrase(30 * 86400)).toBe("per 30 days");
+  });
+
+  it("shows dates in UTC, labelled", () => {
+    expect(formatDate(1_797_516_300)).toBe("17 Dec 2026, 14:05 UTC");
+    expect(formatDate(1_797_516_300, { zone: false })).toBe("17 Dec 2026, 14:05");
   });
 
   it("formats tBNB and hex", () => {

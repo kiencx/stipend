@@ -34,11 +34,20 @@ test("recorded Leak Lab without a wallet", async ({ page }) => {
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, "s05-leak-lab-recorded-desktop.png"), fullPage: true });
 
-  // Replay: steps disappear, then come back one by one, then the whole run is shown again.
+  // Replay: the page scrolls to the columns, the steps disappear and come back one by one, the two prices at the top
+  // reappear when their payments do, then the whole run is shown again.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByTestId("replay").click();
   await expect(page.getByTestId("step-stipend-settle")).toHaveCount(0);
+  await expect(page.getByTestId("lab-result-label")).toContainText("Replaying the recorded run");
+  await expect(page.getByTestId("public-paid")).toHaveText("…");
+  await expect(page.getByTestId("column-public")).toBeInViewport({ timeout: 5_000 });
   await expect(page.getByTestId("step-mint")).toBeVisible();
+  await expect(page.getByTestId("public-paid")).toHaveText("45.00", { timeout: 40_000 });
   await expect(page.getByTestId("step-stipend-settle")).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("step-stipend-settle")).toBeInViewport();
+  await expect(page.getByTestId("stipend-paid")).toHaveText("4.00");
+  await expect(page.getByTestId("lab-result-label")).toContainText("Recorded run ·", { timeout: 10_000 });
 
   // Ask the bot again, live (server reads chain 97 and tries to decrypt the recorded caps).
   await page.getByTestId("ask-now-button").click();

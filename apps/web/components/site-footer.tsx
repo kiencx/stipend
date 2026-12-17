@@ -4,7 +4,7 @@ import { AddressLink, ExternalLink } from "./ui";
 
 export function SiteFooter() {
   return (
-    <footer className="mt-24 border-t border-line">
+    <footer className="mt-10 border-t border-line">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm text-muted sm:px-6 md:grid-cols-3">
         <div>
           <p className="font-display text-lg text-ink">Stipend</p>
@@ -29,7 +29,9 @@ export function SiteFooter() {
               Docs, threat model and limits
             </Link>
           </p>
-          <p>{REPO_URL ? <ExternalLink href={REPO_URL}>Source on GitHub</ExternalLink> : <span>Source on GitHub: link added at submission</span>}</p>
+          <p>
+            <ExternalLink href={REPO_URL}>Source on GitHub</ExternalLink>
+          </p>
           <p>Testnet only. Not audited. Not financial software.</p>
         </div>
       </div>

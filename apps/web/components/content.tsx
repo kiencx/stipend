@@ -38,12 +38,17 @@ const CELL_MARK: Record<Cell["kind"], string> = { yes: "●", no: "○", partial
 
 export function WhoDecryptsTable({ compact }: { compact?: boolean }) {
   return (
-    <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line bg-card">
+    <div className="rounded-[var(--radius-card)] border border-line bg-card">
+      <p className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-[12px] text-muted lg:hidden" data-testid="scroll-cue">
+        <span>The table is wider than the screen: scroll sideways for all five roles.</span>
+        <span aria-hidden className="font-mono">→</span>
+      </p>
+      <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] border-collapse text-left text-[13px]">
         <caption className="sr-only">Who can decrypt what in Stipend</caption>
         <thead>
           <tr className="border-b border-line bg-paper-2/60">
-            <th scope="col" className="px-4 py-3 font-medium text-ink-2">
+            <th scope="col" className="sticky left-0 z-[1] bg-paper-2 px-4 py-3 font-medium text-ink-2">
               Data
             </th>
             {ROLES.map((r) => (
@@ -56,7 +61,7 @@ export function WhoDecryptsTable({ compact }: { compact?: boolean }) {
         <tbody>
           {ROWS.map((row) => (
             <tr key={row.data} className="border-b border-line/70 last:border-0 align-top">
-              <th scope="row" className="px-4 py-3 font-medium text-ink">
+              <th scope="row" className="sticky left-0 z-[1] max-w-40 bg-card px-4 py-3 font-medium text-ink shadow-[1px_0_0_var(--color-line)] sm:max-w-none">
                 {row.data}
               </th>
               {row.cells.map((c, i) => (
@@ -71,6 +76,7 @@ export function WhoDecryptsTable({ compact }: { compact?: boolean }) {
           ))}
         </tbody>
       </table>
+      </div>
       <p className="border-t border-line px-4 py-2 text-[12px] text-muted">
         ● can decrypt &nbsp; ◐ partly, see note &nbsp; ○ cannot &nbsp; ◌ public to everyone. User decryption needs the account AND the decryption
         context (the contract) on the handle&apos;s ACL.
@@ -106,7 +112,7 @@ export function ContractList() {
   );
 }
 
-/** The hero visual: an allowance as everybody else sees it. */
+/** The hero visual: an allowance as everybody else sees it. Illustrative values, labelled as such. */
 export function AllowanceSlip() {
   const rows: [string, string, boolean][] = [
     ["Agent", "0x2443…7b79", false],
@@ -122,7 +128,7 @@ export function AllowanceSlip() {
       <div className="ledger-rule relative overflow-hidden rounded-[16px] border border-line-2 bg-card p-6 shadow-[var(--shadow-lift)]">
         <div className="flex items-start justify-between">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">Allowance #7 · chain 97</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">Example allowance · chain 97</p>
             <p className="mt-1 font-display text-2xl text-ink">What a seller sees</p>
           </div>
           <div className="grid size-16 rotate-[-12deg] place-items-center rounded-full border-2 border-seal/70 text-center font-mono text-[9px] font-semibold uppercase leading-tight tracking-wider text-seal">
@@ -149,7 +155,8 @@ export function AllowanceSlip() {
           ))}
         </dl>
         <p className="mt-5 border-t border-dashed border-line-2 pt-3 text-[12px] text-muted">
-          Ciphertext handles only. The contract compares the agent&apos;s encrypted amount with these caps without decrypting anything.
+          Illustration. Ciphertext handles only: the contract compares the agent&apos;s encrypted amount with these caps without decrypting
+          anything. Real ones are in the Leak Lab.
         </p>
       </div>
     </div>

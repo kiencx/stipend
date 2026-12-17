@@ -8,9 +8,9 @@ Encrypted spending allowances for AI agents, on BNB Smart Chain testnet (chain 9
 | `src/StipendFaucet.sol` | Testnet helper: one transaction mints USDCMock, approves and wraps it into the caller's cUSDCMock balance, once per address per 24 h. |
 | `src/interfaces/IERC7984Legacy.sol` | Minimal interface matching the selectors of the cUSDCMock deployed on chain 97. |
 | `script/DeployStipend.s.sol` | Deploys both contracts and writes `deployments/97.json`. |
-| `src/SpikePay.sol`, `src/HandleProbe.sol` | G0 spike contracts, kept for the record (`docs/spike.md`). Not deployed by G1. |
+| `test/spike/SpikePay.sol`, `test/spike/HandleProbe.sol` | Contracts of the initial feasibility spike, kept for the record (`docs/fhevm-spike.md`). Not part of the deployment. |
 
-Deployed addresses: `deployments/97.json`. Deployment and live smoke run: `docs/g1-deploy.md`.
+Deployed addresses: `deployments/97.json`. Deployment, live smoke run and BscScan verification commands: `docs/deployment.md`.
 
 ## How it works
 
@@ -42,9 +42,9 @@ Owner functions: `updateCaps` (keeps spending), `setMerchants`, `setAllowlistEna
 | Whether a payment succeeded | Yes | Yes | Yes | Yes | No |
 | Owner, agent, merchant addresses; timing; payment count; invoice ids; handles | Public | Public | Public | Public | Public |
 
-The headline property is the first row: **the agent cannot decrypt its caps.** It does not hold them, so a prompt-injected agent cannot simply read them out. It CAN learn them by spending attempts: every receipt it decrypts is either the amount or 0, so each payment answers one comparison against the caps. A binary search needs about log2(range) attempts (the G1 reviewer recovered an exact per-payment cap in 27 payments over 3 periods). `maxPaymentsPerPeriod` limits how fast this goes (at most that many attempts per period), not how much is eventually learned, and every successful attempt moves real funds to the chosen merchant. Owners who care should keep the allowlist on and `maxPaymentsPerPeriod` low.
+The headline property is the first row: **the agent cannot decrypt its caps.** It does not hold them, so a prompt-injected agent cannot simply read them out. It CAN learn them by spending attempts: every receipt it decrypts is either the amount or 0, so each payment answers one comparison against the caps. A binary search needs about log2(range) attempts (an internal review recovered an exact per-payment cap in 27 payments over 3 periods). `maxPaymentsPerPeriod` limits how fast this goes (at most that many attempts per period), not how much is eventually learned, and every successful attempt moves real funds to the chosen merchant. Owners who care should keep the allowlist on and `maxPaymentsPerPeriod` low.
 
-Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, `test_matrix_*`), `test/fork/StipendFork.t.sol` (`test_fork_fullFlowAndWhoDecryptsWhat`), and the live run. On chain the agent's decryption request was refused by `@fhevm/sdk`'s check against the real ACL (`AclUserDecryptionError`) before it reached the relayer; a refusal by the KMS itself was not exercised (`docs/g1-deploy.md`).
+Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, `test_matrix_*`), `test/fork/StipendFork.t.sol` (`test_fork_fullFlowAndWhoDecryptsWhat`), and the live run. On chain the agent's decryption request was refused by `@fhevm/sdk`'s check against the real ACL (`AclUserDecryptionError`) before it reached the relayer; a refusal by the KMS itself was not exercised (`docs/deployment.md`).
 
 ### Decryption contexts (for the SDK)
 
@@ -60,16 +60,16 @@ Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, 
 - `removeViewer` stops sharing NEW handles. ACL grants cannot be withdrawn: a removed viewer keeps every handle it was given.
 - The agent, the owner, Stipend and the token cannot be viewers.
 
-## Design decisions (G0 review)
+## Design decisions
 
 | # | Decision | Where |
 |---|---|---|
 | 1 | Inherits `ZamaBscConfig` (`ZamaEthereumConfig` reverts on chain 97). | `Stipend is ZamaBscConfig` |
-| 2 | Accumulators are `add(transferred, acc)`. Each accumulator chain starts from a per-allowance zero `sub(periodCap, periodCap)`, recomputed at each rollover. Anyone can predict the bytes of that handle (see Threat model), but only holders of `periodCap` (Stipend, owner, viewers) can make the executor compute it and so obtain ACL access to it; neither the token, an agent nor a merchant can obtain access to a handle equal to an accumulator. Either measure alone prevents the G0 collision with a fresh merchant balance (the seed makes the operand order irrelevant for that collision); both are kept, and the order is pinned by `test_collision_accumulatorsUseAmountFirstOperandOrder`. The seed also keeps allowances created in the same block apart. Cost: one `sub` (about 160k HCU) per create and per rollover. | `createAllowance`, `_startPayment`, `_recordPayment` |
+| 2 | Accumulators are `add(transferred, acc)`. Each accumulator chain starts from a per-allowance zero `sub(periodCap, periodCap)`, recomputed at each rollover. Anyone can predict the bytes of that handle (see Threat model), but only holders of `periodCap` (Stipend, owner, viewers) can make the executor compute it and so obtain ACL access to it; neither the token, an agent nor a merchant can obtain access to a handle equal to an accumulator. Either measure alone prevents the collision with a fresh merchant balance found in the feasibility spike (`docs/fhevm-spike.md`) (the seed makes the operand order irrelevant for that collision); both are kept, and the order is pinned by `test_collision_accumulatorsUseAmountFirstOperandOrder`. The seed also keeps allowances created in the same block apart. Cost: one `sub` (about 160k HCU) per create and per rollover. | `createAllowance`, `_startPayment`, `_recordPayment` |
 | 3 | `spentInPeriod` and `lifetimeSpent` share a handle until the first rollover. Tests never assert they differ before a reset. | |
 | 4 | Stipend grants `transferred` to the agent and every current viewer; the token already grants owner, merchant and itself. Stipend does NOT `allowThis(transferred)` (see Viewers). | `_recordPayment` |
 | 5 | `owner = msg.sender`; there is no owner parameter. | `createAllowance` |
-| 6 | The token is an immutable constructor argument (cUSDCMock in the deployment). Second layer: a returned `transferred` reverts with `UntrustedTransferred` if it is zero, if the TOKEN does not hold it persistently (an honest receipt always is: `_update` calls `allowThis(transferred)`), if Stipend already holds it persistently (a cap or accumulator of any allowance), or if Stipend cannot use it. The token-persistence condition was added after the G1 review (R1): without it a hostile token could recompute and return `pay`'s transient intermediate `room` (= periodCap − spent) and Stipend would grant it to the agent. The token cannot get ACL access to any of `pay`'s intermediates (`min`, `room`, the rollover zero, the `le`/`and` booleans, the amount): Stipend grants it only `approved`, whose value an honest receipt reveals anyway. Tests: `test_maliciousToken_*`, `test_R1_*`. | `token`, `_checkTransferred` |
+| 6 | The token is an immutable constructor argument (cUSDCMock in the deployment). Second layer: a returned `transferred` reverts with `UntrustedTransferred` if it is zero, if the TOKEN does not hold it persistently (an honest receipt always is: `_update` calls `allowThis(transferred)`), if Stipend already holds it persistently (a cap or accumulator of any allowance), or if Stipend cannot use it. The token-persistence condition was added after an internal security review (finding R1, `docs/security-review.md`): without it a hostile token could recompute and return `pay`'s transient intermediate `room` (= periodCap − spent) and Stipend would grant it to the agent. The token cannot get ACL access to any of `pay`'s intermediates (`min`, `room`, the rollover zero, the `le`/`and` booleans, the amount): Stipend grants it only `approved`, whose value an honest receipt reveals anyway. Tests: `test_maliciousToken_*`, `test_R1_*`. | `token`, `_checkTransferred` |
 | 7 | Caps come only from the owner (`createAllowance`, `updateCaps`). The agent's input is only the amount. | |
 | 8 | `updateCaps` never touches the accumulators; they change only in `createAllowance` and at period rollover. `room` uses `min`, so lowering the cap below what was spent leaves zero room instead of wrapping. | `updateCaps`, `_approvedAmount` |
 | 9 | No function takes a raw `euint64`. Every ciphertext enters through `FHE.fromExternal`. With an EMPTY proof, `fromExternal` accepts any handle the caller is allowed on, so every imported handle is also checked: refused if Stipend already holds it (`HandleAlreadyHeld`), and the executor/ACL refuse any handle Stipend cannot use. | `_importCaps`, `_requireNotHeld` |
@@ -112,9 +112,9 @@ Measured by the real `HCULimit` on chain 97 and in `test_fork_hcuAndGas` (limits
 | `pay` with period rollover | 1,831,064 | 1,141,000 |
 | `createAllowance` | 162,000 | |
 
-The R1 fix adds one ACL read (no HCU) to `pay`.
+The fix for finding R1 adds one ACL read (no HCU) to `pay`.
 
-Gas on chain: see `docs/g1-deploy.md`.
+Gas on chain: see `docs/deployment.md`.
 
 ## Build and test
 
@@ -128,19 +128,19 @@ forge test                               # without the RPC variable the fork sui
 FOUNDRY_PROFILE=unit forge test          # test/unit only, no RPC: a fast local loop, NOT the full suite
 ```
 
-CI (`.github/workflows/ci.yml`): the `contracts` job always runs `forge build` and the unit profile (no RPC; not the full suite). The `fork` job runs plain `forge test` (unit + fork) only when the repository secret `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; without it the `fork` job shows as skipped and the `rpc-secret` job reports "Full contract suite NOT run" as a warning and in the job summary, so a green run without the secret never claims the fork tests passed.
+CI (`.github/workflows/ci.yml`): the `contracts` job runs `forge build` and the unit profile (no RPC). The `fork` job runs plain `forge test` (unit + fork, the full suite) on every push to `main` and every pull request. Its RPC is `BNB_SMART_CHAIN_TESTNET_RPC_URL` from a repository secret or variable when one is set, otherwise the public `https://bsc-testnet-rpc.publicnode.com`; the run is retried up to 3 times because a public RPC can fail transiently.
 
 
 | Suite | Needs RPC | Contents |
 |---|---|---|
 | `test/unit/Stipend.t.sol` | no | every public rule of `createAllowance`, `pay`, periods, `updateCaps`, management, viewers |
 | `test/unit/StipendACL.t.sol` | no | who-decrypts-what matrix, agent never gets caps, viewer lifecycle, collision regression |
-| `test/unit/StipendSecurity.t.sol` | no | malicious token (including R1: every transient intermediate of `pay`), empty proofs, proof replay, reentrancy |
-| `test/unit/StipendSecurityR1c.t.sol` | no | a token that owns an allowance returns its own cap as `transferred`: refused only by the "Stipend already holds it" clause of `_checkTransferred` (and shown to leak without it) |
+| `test/unit/StipendSecurity.t.sol` | no | malicious token (including finding R1: every transient intermediate of `pay`), empty proofs, proof replay, reentrancy |
+| `test/unit/StipendSecurityR1c.t.sol` | no | finding R1c: a token that owns an allowance returns its own cap as `transferred`: refused only by the "Stipend already holds it" clause of `_checkTransferred` (and shown to leak without it) |
 | `test/unit/StipendFuzz.t.sol` | no | single-payment fuzz and random-sequence invariants |
 | `test/unit/StipendFaucet.t.sol` | no | faucet |
 | `test/fork/StipendFork.t.sol` | yes | the same flows against the real cUSDCMock bytecode, HCU |
-| `test/fork/SpikePayFork.t.sol` | yes | G0 spike assumptions A1–A7 |
+| `test/fork/SpikePayFork.t.sol` | yes | feasibility spike assumptions A1–A7 (`docs/fhevm-spike.md`) |
 
 Unit tests use `test/mocks/MockConfidentialToken.sol`, a double that reproduces the deployed token's checks, its order of FHE operations and its ACL grants (not its pause, denylist, observers or upgradeability).
 

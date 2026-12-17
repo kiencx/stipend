@@ -2,7 +2,7 @@
 // behind (wagmi's generic "injected" connection) with two wallets that have both authorized the site:
 //   - nothing auto-connects without a remembered choice (no silent pick of the first wallet to announce itself);
 //   - after choosing MetaMask, a reload reconnects MetaMask ONLY (one connection), and the address button shows it;
-//   - "Switch wallet" disconnects every connection and opens the picker; "Disconnect" disconnects all and nothing
+//   - "Disconnect and choose another" disconnects every connection and opens the picker; "Disconnect" disconnects all and nothing
 //     reconnects on the next load.
 // Plus a wallet without EIP-6963 (only window.ethereum): offered as "Browser wallet", reconnected after a reload.
 import { join } from "node:path";
@@ -76,9 +76,10 @@ test("several authorized wallets: only the chosen one connects, switch and disco
   await header.getByTestId("wallet-address").click();
   await expect(page.getByTestId("wallet-name")).toHaveText("via MetaMask");
 
-  // Switch wallet: everything disconnects and the picker opens right away.
-  await page.getByRole("menuitem", { name: "Switch wallet" }).click();
+  // "Disconnect and choose another": everything disconnects and the picker opens right away.
+  await page.getByRole("menuitem", { name: "Disconnect and choose another" }).click();
   await expect(page.getByTestId("wallet-picker")).toBeVisible();
+  await expect(page.getByTestId("wallet-picker")).toContainText("Disconnected. Choose the wallet to connect");
   await expect(header.getByTestId("wallet-address")).toHaveCount(0);
   await page.getByTestId("wallet-picker").getByRole("menuitem", { name: /Binance Wallet/ }).click();
   await expect(header.getByTestId("wallet-address")).toContainText(bin.slice(0, 6));
@@ -86,7 +87,7 @@ test("several authorized wallets: only the chosen one connects, switch and disco
 
   // Disconnect: nothing left, and nothing reconnects after a reload.
   await header.getByTestId("wallet-address").click();
-  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await page.getByRole("menuitem", { name: "Disconnect", exact: true }).click();
   await expect(header.getByTestId("wallet-address")).toHaveCount(0);
   expect(await connectionIds(page)).toEqual([]);
   await page.reload();
@@ -119,7 +120,7 @@ test("a wallet without EIP-6963 is offered as Browser wallet and reconnected aft
   await expect(header.getByTestId("wallet-address")).toBeVisible({ timeout: 30_000 });
   await header.getByTestId("wallet-address").click();
   await expect(page.getByTestId("wallet-name")).toHaveText("via browser wallet");
-  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await page.getByRole("menuitem", { name: "Disconnect", exact: true }).click();
   await page.reload();
   await expect(main.getByRole("button", { name: "Connect wallet" })).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1500);

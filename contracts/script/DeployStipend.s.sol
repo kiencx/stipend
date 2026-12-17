@@ -14,7 +14,7 @@ import {IERC7984Legacy} from "../src/interfaces/IERC7984Legacy.sol";
 ///     --with-gas-price 120000000 --priority-gas-price 120000000
 ///
 /// The explicit prices are required on chain 97: forge's EIP-1559 estimate there (base fee 0) comes out at 1 wei, and
-/// such a transaction never gets mined (docs/g1-deploy.md, "Incident").
+/// such a transaction never gets mined (docs/deployment.md, "Incident").
 ///
 /// Set STIPEND_FAUCET=<address> to keep an existing faucet (checked to be bound to cUSDCMock) and deploy only Stipend.
 ///
@@ -22,7 +22,7 @@ import {IERC7984Legacy} from "../src/interfaces/IERC7984Legacy.sol";
 /// Note: forge runs this function as a simulation before broadcasting, so the JSON is written even if the broadcast
 /// then fails. Check the receipts (broadcast/…/run-latest.json) before trusting the file.
 contract DeployStipend is Script {
-    /// @dev cUSDCMock proxy on chain 97 (re-checked on chain in G0, docs/spike.md).
+    /// @dev cUSDCMock proxy on chain 97 (re-checked on chain in the feasibility spike, docs/fhevm-spike.md).
     address internal constant CUSDC_MOCK = 0xbD875FBC6048461f703691793049Da082CeF9e78;
     /// @dev 100 test dollars (6 decimals) per claim.
     uint256 internal constant FAUCET_AMOUNT = 100e6;

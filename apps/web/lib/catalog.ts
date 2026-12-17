@@ -1,6 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
+import { apiErrorMessage } from "./http";
 import type { Product } from "./products";
 
 export interface Catalog {
@@ -16,8 +17,8 @@ export function useCatalog() {
   return useQuery({
     queryKey: ["catalog"],
     queryFn: async (): Promise<Catalog> => {
-      const r = await fetch("/api/merchant/catalog", { cache: "no-store" });
-      if (!r.ok) throw new Error(r.status === 503 ? "The demo merchant is not configured on this deployment." : `catalog: HTTP ${r.status}`);
+      const r = await fetch("/api/merchant/catalog");
+      if (!r.ok) throw new Error(apiErrorMessage("The merchant catalogue", r.status, await r.json().catch(() => undefined)));
       return (await r.json()) as Catalog;
     },
     staleTime: 5 * 60_000,

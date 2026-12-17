@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "G2 browser check: @zama-fhe/sdk encryption, a Stipend payment and user decryption in a real (headless) Chromium on chain 97",
+  "description": "Browser check: @zama-fhe/sdk encryption, a Stipend payment and user decryption in a real (headless) Chromium on chain 97",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

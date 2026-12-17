@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stipend G0 spike: end-to-end check of the non-custodial operator design (see docs/spike.md) on BSC testnet (chain 97).
+// Stipend feasibility spike: end-to-end check of the non-custodial operator design (see docs/fhevm-spike.md) on BSC testnet (chain 97).
 //
 //   node spike.mjs --target anvil   # local anvil fork of chain 97: REAL host bytecode (ACL, executor, input verifier,
 //                                   # HCU limit, cUSDCMock), REAL relayer input proofs, simulated gas money.
@@ -36,7 +36,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const ENV_PATH = join(ROOT, ".env");
 
-// ---- addresses (Zama's published chain-97 values and the cUSDCMock deployment, re-checked on chain in G0) ----
+// ---- addresses (Zama's published chain-97 values and the cUSDCMock deployment, re-checked on chain in the spike) ----
 const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78";
 const USDC = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
 const ACL = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36";

@@ -117,6 +117,24 @@ export interface StipendAgent {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** True when `responseUrl` has the origin of `requested`. An empty response URL (a synthetic Response, e.g. from a
+ *  custom fetch) or a request URL that cannot be resolved is not treated as a mismatch; `Response.redirected` still is. */
+function sameOrigin(responseUrl: string, requested: string | URL): boolean {
+  if (!responseUrl) return true;
+  let want: string;
+  try {
+    const base = (globalThis as { location?: { href?: string } }).location?.href;
+    want = new URL(String(requested), base).origin;
+  } catch {
+    return true;
+  }
+  try {
+    return new URL(responseUrl).origin === want;
+  } catch {
+    return false;
+  }
+}
+
 /** The tighter of two optional guards. */
 function tighter(a: bigint | undefined, b: bigint | undefined): bigint | undefined {
   if (a === undefined) return b;
@@ -222,6 +240,11 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
         emit({ type: "done", status: first.status });
         return first;
       }
+      // The unpaid request may follow redirects (the caller's choice), but a 402 that comes back from somewhere else
+      // than the URL asked for is not paid: the payment would buy a resource at an origin the caller never named.
+      if (first.redirected || !sameOrigin(first.url, input)) {
+        throw new MerchantProtocolError("402 came from a redirect: not paying an invoice from a URL other than the one requested");
+      }
       const body = await readJson(first);
       if (!body?.invoice) throw new MerchantProtocolError("402 without an invoice");
       const invoice = parseInvoice(body.invoice);
@@ -254,6 +277,17 @@ export function createStipendAgent(options: StipendAgentOptions): StipendAgent {
       emit({ type: "presenting", attempt });
       try {
         res = await doFetch(input, paidInit);
+      } catch (e) {
+        throw new PaymentDeliveryError(proof.txHash, proof, e);
+      }
+      // Rate limited (429) or refused by a firewall in front of the merchant (403): the payment is made and the proof
+      // never reached the merchant's check. Keep it resumable instead of returning a response that would lose it.
+      if (res.status === 429 || res.status === 403) {
+        throw new PaymentDeliveryError(proof.txHash, proof, new Error(`the paid request was refused with HTTP ${res.status} (rate limit or firewall)`), {
+          status: res.status,
+        });
+      }
+      try {
         if (res.status !== 402) {
           emit({ type: "done", status: res.status });
           return res;

@@ -3,16 +3,17 @@
 // decryption with the merchant key) and answers what the seller received. Without a payment it answers 402 with a
 // list-price invoice, like the other paid endpoints.
 import { deliverLabItem, getMerchant, MerchantUnavailableError } from "@/lib/server/merchant";
-import { allow, clientIp } from "@/lib/server/rate-limit";
+import { allow, clientIp, LIMITS, RATE_LIMITED_MESSAGE } from "@/lib/server/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 
 export async function GET(request: Request) {
-  if (!allow(`item:${clientIp(request)}`, 40, 60_000)) return json(429, { error: "rate_limited" });
+  if (!allow(`item:${clientIp(request)}`, LIMITS.item, 60_000)) return json(429, { error: "rate_limited", message: RATE_LIMITED_MESSAGE }, { "retry-after": "60" });
   let gate;
   try {
     gate = getMerchant().labGate;

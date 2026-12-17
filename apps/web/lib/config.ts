@@ -2,14 +2,16 @@
 // in the browser bundle.
 import { deployment } from "@stipend/sdk";
 
-export { KEY_BUCKET_URL, RELAYER_URL, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
+export { KEY_BUCKET_URL, RELAYER_URL, RPC_FALLBACK_URLS, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
 
 export const CHAIN_ID = 97;
 
 export const EXPLORER_URL = "https://testnet.bscscan.com";
 export const TBNB_FAUCET_URL = "https://www.bnbchain.org/en/testnet-faucet";
-/** Set NEXT_PUBLIC_REPO_URL at deploy time. Empty: the UI shows "source link added at submission". */
-export const REPO_URL = process.env.NEXT_PUBLIC_REPO_URL || "";
+/** The public repository (NEXT_PUBLIC_REPO_URL overrides it, e.g. for a fork). */
+export const REPO_URL = process.env.NEXT_PUBLIC_REPO_URL || "https://github.com/kiencx/stipend";
+/** The deployed site, for absolute URLs in link previews (NEXT_PUBLIC_SITE_URL overrides it). */
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://stipend-theta.vercel.app";
 
 /** Stipend's contracts come from the SDK's generated deployment (contracts/deployments/97.json). The rest are Zama's
  *  published protocol addresses on chain 97 (docs.zama.org, "chains and RPC"). */

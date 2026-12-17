@@ -11,6 +11,8 @@ describe("CSP", () => {
         "'self'",
         "data:",
         "https://bsc-testnet-rpc.publicnode.com",
+        "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+        "https://bsc-testnet.drpc.org",
         "https://relayer.testnet.zama.org",
         "https://zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com",
         "https://ethereum-sepolia-rpc.publicnode.com",

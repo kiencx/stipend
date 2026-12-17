@@ -72,8 +72,8 @@ export default function Landing() {
                 The cap you set to protect yourself becomes the price you get quoted, and your spend per supplier is visible to competitors.
               </p>
               <pre className="mt-4 overflow-x-auto rounded-lg bg-night p-3 font-mono text-[12px] leading-relaxed text-night-text">
-                {`// the Leak Lab's seller bot, in full
-ceiling = min(allowance(owner, agent), balanceOf(owner))
+                <span className="text-night-comment">{"// the Leak Lab's seller bot, in full\n"}</span>
+                {`ceiling = min(allowance(owner, agent), balanceOf(owner))
 quote   = max(listPrice, ceiling * 0.9)`}
               </pre>
               <p className="mt-3 text-[14px]">
@@ -114,8 +114,8 @@ quote   = max(listPrice, ceiling * 0.9)`}
           ))}
         </ol>
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_0.8fr]">
-          <pre className="hatch overflow-x-auto rounded-[var(--radius-card)] bg-night p-5 font-mono text-[12.5px] leading-relaxed text-night-text">
-            <span className="text-night-muted">{"// inside Stipend.pay(): no branch on encrypted values\n"}</span>
+          <pre className="hatch self-start overflow-x-auto rounded-[var(--radius-card)] bg-night py-5 pl-5 pr-6 font-mono text-[12px] leading-relaxed text-night-text">
+            <span className="text-night-comment">{"// inside Stipend.pay(): no branch on encrypted values\n"}</span>
             {PAY_SNIPPET}
           </pre>
           <div className="rounded-[var(--radius-card)] border border-line bg-card p-5 text-[14px] leading-relaxed text-ink-2">
@@ -176,7 +176,7 @@ quote   = max(listPrice, ceiling * 0.9)`}
       </section>
 
       {/* Contracts + CTA */}
-      <section className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-2">
+      <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-6 pt-20 sm:px-6 lg:grid-cols-2">
         <div>
           <Eyebrow>Deployed on chain 97</Eyebrow>
           <h2 className="mt-3 font-display text-3xl font-medium tracking-tight">Contracts</h2>

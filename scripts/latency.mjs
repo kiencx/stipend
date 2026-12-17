@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stipend G0 spike, A6: latency from a mined pay() receipt to the merchant holding the decrypted `transferred`.
+// Stipend feasibility spike, A6: latency from a mined pay() receipt to the merchant holding the decrypted `transferred`.
 // Reuses the SpikePay deployed by `spike.mjs --target live` (address read from results/spike-live.json).
 //   node latency.mjs [runs=3]
 // Per run: agent encrypts (relayer) -> pay() mined -> merchant user-decrypts `transferred` through the relayer/KMS.

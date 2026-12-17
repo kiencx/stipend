@@ -1,7 +1,7 @@
-import { createConfig, http } from "wagmi";
+import { createConfig } from "wagmi";
 import type { CreateConnectorFn } from "wagmi";
 import { bscTestnet } from "wagmi/chains";
-import { RPC_URL } from "./endpoints";
+import { chainTransport } from "./transport";
 
 /**
  * Browser wallets only, discovered through EIP-6963 (`multiInjectedProviderDiscovery`): one connector per extension
@@ -17,7 +17,7 @@ export const wagmiConfig = createConfig({
   chains: [bscTestnet],
   connectors: [] as CreateConnectorFn[],
   multiInjectedProviderDiscovery: true,
-  transports: { [bscTestnet.id]: http(RPC_URL) },
+  transports: { [bscTestnet.id]: chainTransport() },
   ssr: true,
 });
 

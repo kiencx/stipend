@@ -10,7 +10,7 @@ import {Stipend} from "../../src/Stipend.sol";
 ///         handle it holds persistently. Afterwards both the token and Stipend hold that cap handle persistently, so
 ///         the token-persistence and "Stipend can use it" clauses of `_checkTransferred` both pass. When someone else
 ///         pays, it returns its own cap as `transferred`. Only the clause "Stipend already holds it persistently"
-///         (`Impl.persistAllowed(h, address(this))`) stops it. Found by the G1 reviewer (R1c).
+///         (`Impl.persistAllowed(h, address(this))`) stops it. Finding R1c of the internal security review.
 contract OwnerCapToken is ZamaBscConfig {
     bytes32 public myCap;
 

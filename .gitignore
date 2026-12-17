@@ -14,9 +14,12 @@ vendor-ref/
 # Foundry Soldeer dependencies (restored with `forge soldeer install`)
 contracts/dependencies/
 
-# G2 workspace
+# Local data (merchant-demo invoice journal) and Playwright output
 .data/
 test-results/
 playwright-report/
 *.tsbuildinfo
 .vercel
+
+# Playwright screenshots (retaken by every E2E run; the README uses the crops in docs/img/)
+apps/web/screenshots/

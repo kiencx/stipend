@@ -1,8 +1,8 @@
-# G1: Stipend deployment and live smoke run (chain 97)
+# Deployment, live smoke run and source verification (chain 97)
 
 Date: 17 Dec 2026. Network: BNB Smart Chain testnet (chain 97). Contracts: `contracts/src/Stipend.sol`, `contracts/src/StipendFaucet.sol` (see `contracts/README.md`).
 
-Two Stipend deployments were made. **v2 is current.** v1 was superseded after the G1 review (finding R1: `_checkTransferred` accepted `pay`'s transient intermediates, such as `room`). The deployer's operator grant to v1 has been revoked, and v1 must not be used.
+Two Stipend deployments were made. **v2 is current.** v1 was superseded after an internal security review (finding R1 in [`security-review.md`](security-review.md): `_checkTransferred` accepted `pay`'s transient intermediates, such as `room`). The deployer's operator grant to v1 has been revoked, and v1 must not be used.
 
 ## Addresses
 
@@ -15,7 +15,7 @@ Two Stipend deployments were made. **v2 is current.** v1 was superseded after th
 
 `contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 was deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet.
 
-Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account. The status is `match` (a partial match), because the build sets `cbor_metadata = false`. BscScan's own verification needs a BscScan or Etherscan API key, so it was skipped.
+Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). BscScan's own verification needs an Etherscan API key; the exact commands are in [Verify on BscScan](#verify-on-bscscan).
 
 Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
@@ -27,7 +27,7 @@ Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
 ## Live smoke run on v2
 
-Command: `node scripts/g1-smoke.mjs --target live --revoke-operator 0x144A9c48864eEac5154465cD836a74f3959D1881`. Results are in `scripts/results/g1-smoke-live.json`, which has `"failures": []`, and the script printed "all checks passed" and exited 0. The script exits 1 if any expected value, ACL flag or refusal differs.
+Command (the `g1-` prefix marks milestone 1, see [`README.md`](README.md)): `node scripts/g1-smoke.mjs --target live --revoke-operator 0x144A9c48864eEac5154465cD836a74f3959D1881`. Results are in `scripts/results/g1-smoke-live.json`, which has `"failures": []`, and the script printed "all checks passed" and exited 0. The script exits 1 if any expected value, ACL flag or refusal differs.
 
 Allowance id 1 on v2:
 - per-payment cap 50, period cap 120 (cUSDCMock, 6 decimals);
@@ -48,7 +48,7 @@ Allowance id 1 on v2:
 - Execution gas is identical (873,685 each).
 - The 24-gas difference is calldata: the random input bytes held 152 and 150 zero bytes (intrinsic gas 26,408 and 26,432).
 
-The R1 fix added about 1,850 gas per `pay` compared with v1 (898,246). It is one ACL read and costs no HCU.
+The fix for finding R1 added about 1,850 gas per `pay` compared with v1 (898,246). It is one ACL read and costs no HCU.
 
 **Costs and refusals:**
 - With a period rollover, `pay` costs 1,831,064 HCU (fork measurement, `test_fork_hcuAndGas`). The cap is 20,000,000 HCU.
@@ -100,29 +100,11 @@ Results are in `scripts/results/g1-smoke-live-v1.json`. It used the same flow on
 | `createAllowance` | [0x5774d3e7…](https://testnet.bscscan.com/tx/0x5774d3e705915e76607070b386ec12d35cd90d6f2d06481d11ff2c961511b036) | 623,036 | 162,000 |
 | `pay` 25 | [0x1458d3ad…](https://testnet.bscscan.com/tx/0x1458d3ad64f511ed9bc5d74c0af00b7387d0f7e8051b056fd54ef3ad23bc1378) | 898,246 | 1,669,064 |
 | `pay` 80 | [0xe9862541…](https://testnet.bscscan.com/tx/0xe98625412144cc0bc4d8e92bdad1b7d8d354a6b6456365b145982505c0bf71cb) | 898,246 | 1,669,064 |
-| G0 clean-up: `setOperator(SpikePay 0xe766…cefe, 0)` | [0xd86cba9d…](https://testnet.bscscan.com/tx/0xd86cba9dd8a8fb37e25f286962ec9a57de0d48492aef652c32dbf6607ead451c) | 29,262 | 0 |
+| Spike clean-up: `setOperator(SpikePay 0xe766…cefe, 0)` | [0xd86cba9d…](https://testnet.bscscan.com/tx/0xd86cba9dd8a8fb37e25f286962ec9a57de0d48492aef652c32dbf6607ead451c) | 29,262 | 0 |
 
 Before any spending, the deploy script and the smoke script also ran against an anvil fork of chain 97. That fork used the real host bytecode and real relayer input proofs. Results: `scripts/results/g1-smoke-anvil.json` (v1 code). v2 went straight to live; the fork and unit suites cover the change.
 
-## tBNB
-
-| | Deployer | Agent |
-|---|---|---|
-| Before G1 | 0.0957652863 | 0.0034424982 |
-| After v1 deploy + v1 smoke run | 0.0943153035 | 0.0042628490 |
-| **Now** (after v2 deploy + v2 smoke run) | **0.0929462809** | **0.0050828280** |
-
-Gas spent in G1:
-
-| Phase | Deployer | Agent | Total |
-|---|---|---|---|
-| v1 | 0.00045 | 0.00018 | 0.00063 |
-| v2 | 0.00037 | 0.00018 | 0.00055 |
-| **All of G1** | | | **0.00118** |
-
-The deployer also sent 2 × 0.001 tBNB to the agent through `createAllowance`; that stays in project wallets. The budget was 0.04 tBNB.
-
-### Incident: a deploy transaction priced at 1 wei
+## Incident: a deploy transaction priced at 1 wei
 
 The first v1 `forge script --broadcast` sent the deployment (nonce 7) with `maxFeePerGas = maxPriorityFeePerGas = 1 wei`. That is forge's EIP-1559 estimate on BSC testnet, where the base fee is 0. The node accepted the transaction into its pool, but it could never be mined.
 
@@ -131,6 +113,44 @@ The fix:
 2. The script was rerun with explicit prices.
 
 **Always pass `--with-gas-price 120000000 --priority-gas-price 120000000` on chain 97.** The forge script writes `deployments/97.json` during its simulation, so a broadcast that fails afterwards still leaves the file rewritten; check the receipts. viem, used by the Node scripts, prices transactions correctly by itself (0.1–0.12 gwei).
+
+## Verify on BscScan
+
+Not run yet: it needs an Etherscan API key (Etherscan's v2 API covers BscScan testnet, chain 97). Put the key in the
+environment as `ETHERSCAN_API_KEY` (for example in the gitignored root `.env`); never paste it on the command line.
+Compiler settings come from `contracts/foundry.toml` (solc 0.8.27, optimizer on with 800 runs, EVM `cancun`,
+`cbor_metadata = false`, `bytecode_hash = "none"`); they are repeated explicitly below. Comments do not change the
+bytecode with these settings, so the current source verifies against the deployed contracts.
+
+The constructor arguments were checked against the tail of each deployment transaction's input (read-only `cast tx`):
+Stipend takes the token (cUSDCMock), StipendFaucet the token and the amount per claim (100,000,000 = 100.00).
+
+```sh
+cd contracts
+set -a; source ../.env; set +a          # provides ETHERSCAN_API_KEY
+forge build
+
+# Stipend v2 (deploy tx 0x5b06807b…, block 148,943,697)
+forge verify-contract 0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 src/Stipend.sol:Stipend \
+  --chain 97 --verifier etherscan --etherscan-api-key "$ETHERSCAN_API_KEY" \
+  --compiler-version 0.8.27 --num-of-optimizations 800 --evm-version cancun \
+  --constructor-args $(cast abi-encode "constructor(address)" 0xbD875FBC6048461f703691793049Da082CeF9e78) \
+  --license-type MIT --watch
+
+# StipendFaucet (deploy tx 0x939b3ff6…, block 148,939,304)
+forge verify-contract 0x441Aa472d14aa169CA8ec39aacbe7e60175431bf src/StipendFaucet.sol:StipendFaucet \
+  --chain 97 --verifier etherscan --etherscan-api-key "$ETHERSCAN_API_KEY" \
+  --compiler-version 0.8.27 --num-of-optimizations 800 --evm-version cancun \
+  --constructor-args $(cast abi-encode "constructor(address,uint256)" 0xbD875FBC6048461f703691793049Da082CeF9e78 100000000) \
+  --license-type MIT --watch
+```
+
+The encoded arguments are
+`0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e78` (Stipend) and
+`0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e780000000000000000000000000000000000000000000000000000000005f5e100`
+(StipendFaucet). Foundry 1.x sends `--verifier etherscan` requests to Etherscan's v2 endpoint with `chainid=97`; with an
+older Foundry add `--verifier-url "https://api.etherscan.io/v2/api?chainid=97"`. `--watch` polls until BscScan reports
+`Pass - Verified`. The superseded v1 (`0x144A…1881`) is not verified on purpose.
 
 ## Reproduce
 
@@ -150,3 +170,21 @@ node g1-smoke.mjs --target live [--revoke-operator <old stipend>]   # -> results
 ```
 
 A second live run on the same day skips the faucet step (`TooSoon`, 24 h per address) and creates the next allowance id.
+
+## Appendix: tBNB used
+
+| | Deployer | Agent |
+|---|---|---|
+| Before the deployment | 0.0957652863 | 0.0034424982 |
+| After v1 deploy + v1 smoke run | 0.0943153035 | 0.0042628490 |
+| **Now** (after v2 deploy + v2 smoke run) | **0.0929462809** | **0.0050828280** |
+
+Gas spent on deployment and smoke runs:
+
+| Phase | Deployer | Agent | Total |
+|---|---|---|---|
+| v1 | 0.00045 | 0.00018 | 0.00063 |
+| v2 | 0.00037 | 0.00018 | 0.00055 |
+| **Total** | | | **0.00118** |
+
+The deployer also sent 2 × 0.001 tBNB to the agent through `createAllowance`; that stays in project wallets. The budget was 0.04 tBNB.

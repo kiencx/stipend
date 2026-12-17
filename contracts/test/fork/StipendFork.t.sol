@@ -15,7 +15,7 @@ import {ForkConfig} from "./ForkConfig.sol";
 /// @title StipendForkTest
 /// @notice Stipend and StipendFaucet against the REAL cUSDCMock (proxy + implementation bytecode) and USDCMock on a
 ///         fork of chain 97, through the fhevm-forge library. The FHEVM host contracts keep their real storage and addresses but
-///         run the library's cleartext code (see docs/spike.md, "Method"). Proves: the token's real checks, its real
+///         run the library's cleartext code (see docs/fhevm-spike.md, "Method"). Proves: the token's real checks, its real
 ///         order of FHE operations (handle derivation, collisions) and its real ACL grants. Does not prove: the real
 ///         ACL/executor code, coprocessors, KMS, relayer (the live smoke run does).
 /// @dev Needs BNB_SMART_CHAIN_TESTNET_RPC_URL; setUp FAILS without it.

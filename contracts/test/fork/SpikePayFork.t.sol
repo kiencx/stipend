@@ -9,7 +9,7 @@ import {IFHEVMExecutor} from "@fhevm/forge/interfaces/IFHEVMExecutor.sol";
 import {euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {ZamaConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
-import {SpikePay} from "../../src/SpikePay.sol";
+import {SpikePay} from "../spike/SpikePay.sol";
 import {IERC7984Legacy} from "../../src/interfaces/IERC7984Legacy.sol";
 import {IInputVerifier} from "@fhevm/forge/interfaces/IInputVerifier.sol";
 import {ForkConfig} from "./ForkConfig.sol";
@@ -29,7 +29,7 @@ contract EthConfigProbe is ZamaEthereumConfig {}
 /// @notice Fork of BNB Smart Chain testnet (chain 97) through the fhevm-forge library. The cUSDCMock proxy, its implementation and
 ///         the USDCMock are the REAL deployed bytecode. The FHEVM host contracts (ACL, executor, input verifier, KMS
 ///         verifier, HCU limit) keep their REAL storage and addresses, but fhevm-forge swaps their code for its
-///         cleartext implementation and registers its own input/KMS signers (see docs/spike.md, "What the fork proves").
+///         cleartext implementation and registers its own input/KMS signers (see docs/fhevm-spike.md, "What the fork proves").
 /// @dev Needs BNB_SMART_CHAIN_TESTNET_RPC_URL. Without it setUp FAILS (it used to skip, which let a missing variable
 ///      pass as green). `FOUNDRY_PROFILE=unit forge test` runs only the unit tests, which need no RPC.
 contract SpikePayForkTest is TestFhevm {

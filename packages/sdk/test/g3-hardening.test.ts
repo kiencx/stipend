@@ -1,4 +1,4 @@
-// G3: the G2 reviewer's non-blocking notes (finality floor, finalized re-probe, torn journal line, proof on a broadcast
+// Hardening from the SDK review's non-blocking notes (finality floor, finalized re-probe, torn journal line, proof on a broadcast
 // payment whose receipt failed, expectedPayTo) and the stateless signed-invoice mode used by the web app.
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

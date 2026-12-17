@@ -15,7 +15,7 @@
       "stipend": "0x144A9c48864eEac5154465cD836a74f3959D1881",
       "deployTx": "0x85bed94865da5f875330acc514a010229b7d805a5bf13eaf2ac71c5972a7f00b",
       "deployBlock": 148939299,
-      "reason": "G1 review R1: _checkTransferred accepted transient intermediates; do not use"
+      "reason": "internal security review, finding R1: _checkTransferred accepted transient intermediates; do not use"
     }
   ]
 }

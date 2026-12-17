@@ -4,7 +4,7 @@
 // only to this requester, the buyer). Reads only: no transaction, no gas. Logs carry no amounts, addresses or secrets.
 import { getAddress, isAddress } from "viem";
 import { MerchantUnavailableError } from "@/lib/server/merchant";
-import { allow, clientIp } from "@/lib/server/rate-limit";
+import { allow, clientIp, LIMITS, RATE_LIMITED_MESSAGE } from "@/lib/server/rate-limit";
 import { invoiceFor, readPublic, readStipend } from "@/lib/server/seller-bot";
 
 export const runtime = "nodejs";
@@ -14,13 +14,10 @@ export const maxDuration = 60;
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 
-/** Requests per minute per IP and instance. A live run uses 2; the recorded page's "ask the bot now" uses 2. */
-const PER_MINUTE = 12;
-
 export async function POST(request: Request) {
-  if (!allow(`seller:${clientIp(request)}`, PER_MINUTE, 60_000)) {
+  if (!allow(`seller:${clientIp(request)}`, LIMITS.seller, 60_000)) {
     console.info("POST /api/leak-lab/seller -> 429");
-    return json(429, { error: "rate_limited", message: "Too many requests to the seller bot. Try again in a minute." }, { "retry-after": "60" });
+    return json(429, { error: "rate_limited", message: RATE_LIMITED_MESSAGE }, { "retry-after": "60" });
   }
   let body: { side?: unknown; owner?: unknown; agent?: unknown; allowanceId?: unknown; invoice?: unknown };
   try {

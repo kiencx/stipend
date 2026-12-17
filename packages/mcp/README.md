@@ -24,7 +24,7 @@ then refuses to deliver. This server adds client-side guardrails on top.
 - **Origins** `STIPEND_ALLOWED_ORIGINS`, optional but recommended. When set, `stipend_fetch` and `resource_url` only send
   requests to these origins. When unset, any public `http`/`https` URL can be called, but local and private hosts are
   refused (`localhost`, loopback, RFC 1918, link-local such as `169.254.169.254`, CGNAT, IPv6 ULA/link-local, by IP literal
-  or name): list an origin explicitly to reach one, e.g. a merchant on `http://localhost:3000`. A public hostname that
+  or name, also with a trailing dot such as `localhost.`): list an origin explicitly to reach one, e.g. a merchant on `http://localhost:3000`. A public hostname that
   resolves to a private address is not detected (no DNS lookup); set the allowlist to rule that out. Reason for blocking
   by default: the server runs next to the user's other local services, and a prompt-injected model should not be able to
   make it call them.
@@ -35,6 +35,9 @@ then refuses to deliver. This server adds client-side guardrails on top.
   `resource_url`) can be presented again with `resume_tx` only to the same origin and path. A `stipend_pay` without
   `resource_url` is bound on its first presentation, and that presentation requires `STIPEND_ALLOWED_ORIGINS`; without
   it, such a payment can only be presented through `resource_url`.
+- **Rate limits.** An answer of `429`, or `403` from a firewall in front of the site, comes with a note to wait about a
+  minute. If it answers the request that carries a payment, the payment is kept: the result has `paid: true` and a
+  `resume_tx` to present it again later without paying twice.
 - **No secrets in output.** The agent key is never returned or logged. Invoice secrets (the preimage that proves a
   payment) are removed from every tool result, structurally (any `secret` field, payment headers) and by value (every key
   or secret the process has seen is replaced with `[redacted]` in the final text), including from merchant responses
@@ -58,7 +61,12 @@ Payments are real testnet transactions. The agent needs a little tBNB for gas (a
 Create the allowance in the web app's owner console (or with `@stipend/sdk`'s `createStipendOwner`) for the agent's
 address, and forward it a little tBNB.
 
-## Claude Code
+## Connecting an MCP client
+
+The server speaks MCP over stdio, so any stdio MCP client can run it: start `node packages/mcp/dist/index.js` with the
+environment variables above. Two common hosts are shown below.
+
+### Claude Code
 
 ```sh
 pnpm install && pnpm build && pnpm --filter @stipend/mcp build
@@ -75,7 +83,7 @@ claude mcp add stipend \
 Then ask, for example: "Use stipend_fetch to buy https://stipend-theta.vercel.app/api/merchant/quote and tell me the
 price you paid and the transaction."
 
-## Claude Desktop
+### Claude Desktop
 
 `claude_desktop_config.json`:
 
@@ -108,4 +116,4 @@ pnpm --filter @stipend/mcp build && node packages/mcp/scripts/live-run.mjs   # l
                                                                              # the demo merchant's quote (spends gas)
 ```
 
-The live run's record is in `docs/g4.md` and `packages/mcp/results/live-run.json`.
+The live run's record is in [`docs/leak-lab-mcp.md`](../../docs/leak-lab-mcp.md) and `packages/mcp/results/live-run.json`.

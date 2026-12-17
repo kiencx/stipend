@@ -1,11 +1,12 @@
-// G2 end-to-end run on BSC testnet (chain 97) against the deployed Stipend v2. `pnpm e2e:testnet` from the repo root.
+// SDK end-to-end run on BSC testnet (chain 97) against the deployed Stipend v2. `pnpm e2e:testnet` from the repo root.
 //
 // Story: owner funds (faucet; cooldown is skipped) -> authorize (setOperator, short until) -> createAllowance
 // (caps 5 per payment, 12 per day, encrypted) -> the agent calls the merchant server, gets 402, pays, retries and gets
-// the data -> replaying the proof is refused (observer and buyer) -> the review R1 race (observer presents the public
-// payment before the buyer) is refused and the buyer still gets the data -> a price above the agent's guard is refused client-side (no tx) -> an
-// over-cap purchase (8 > 5) is paid on chain but moves 0, the merchant decrypts 0 and refuses -> the owner decrypts
-// caps and spending and lists the payments -> the agent is refused on the caps.
+// the data -> replaying the proof is refused (observer and buyer) -> the proof-binding race (finding S1 in
+// docs/security-review.md: an observer presents the public payment before the buyer) is refused and the buyer still
+// gets the data -> a price above the agent's guard is refused client-side (no tx) -> an over-cap purchase (8 > 5)
+// is paid on chain but moves 0, the merchant decrypts 0 and refuses -> the owner decrypts caps and spending and lists
+// the payments -> the agent is refused on the caps.
 //
 // Exit code 0 only if every expectation held. Results (tx hashes, timings, no keys, no amounts beyond the scripted
 // prices) go to apps/merchant-demo/results/g2-e2e-live.json.
@@ -211,7 +212,7 @@ async function main() {
     }
   }
 
-  // 6b. The review R1 attack, live: between the buyer's payment and its retry, an observer presents the public
+  // 6b. The proof-binding attack (finding S1), live: between the buyer's payment and its retry, an observer presents the public
   //     {txHash, invoiceId} (with a made-up secret). It must get a plain 402, the invoice must stay open, and the
   //     buyer must then get the data.
   {
@@ -231,7 +232,7 @@ async function main() {
     });
     const buyerBody = (await buyer.json()) as { data?: unknown };
     results.steps.push({
-      step: "R1 race: observer presents the public payment before the buyer",
+      step: "proof-binding race: observer presents the public payment before the buyer",
       payTx: payment.txHash,
       observer: { status: forged.status, reason: forgedBody.reason, gotData: forgedBody.data !== undefined, echoedInvoice: forgedBody.invoice?.invoiceId === payment.invoiceId },
       invoiceStateAfterObserver: stateAfter,

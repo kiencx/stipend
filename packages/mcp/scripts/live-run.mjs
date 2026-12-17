@@ -3,7 +3,7 @@
 //   2. stipend_fetch <merchant>/api/merchant/quote        -> 402, pays 1.50 on chain 97, delivered
 //   3. stipend_fetch <merchant>/api/merchant/report        -> 402 for 8.00, above STIPEND_MAX_PRICE: refused, nothing paid
 //   4. stipend_status                                       -> the session's payment
-// The agent key is read from the root .env (SPIKE_AGENT_PRIVATE_KEY, the G1/G2 test agent) and passed only in the
+// The agent key is read from the root .env (SPIKE_AGENT_PRIVATE_KEY, the smoke runs' test agent) and passed only in the
 // server's environment. Output: results/live-run.json (tool outputs, which the server already redacts). The script
 // checks that no key or invoice secret appears in any output, and prints nothing secret.
 // Usage: pnpm --filter @stipend/mcp build && node scripts/live-run.mjs [baseUrl] [allowanceId]

@@ -39,6 +39,15 @@ describe("walletOptions", () => {
     expect(o.find((x) => x.connector.id === "io.metamask")!.icon).toBe(icon);
     expect(safeIcon("data:text/html,<script>")).toBeUndefined();
     expect(safeIcon("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+    // Forms real wallets announce: parameters other than base64, an upper-case type, whitespace around the URI.
+    expect(safeIcon("data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E")).toBe("data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E");
+    expect(safeIcon("data:image/svg+xml;utf8,<svg/>")).toBe("data:image/svg+xml;utf8,<svg/>");
+    expect(safeIcon(" data:image/SVG+XML;base64,PHN2Zy8+\n")).toBe("data:image/SVG+XML;base64,PHN2Zy8+");
+    expect(safeIcon("data:image/avif;base64,AAAA")).toBe("data:image/avif;base64,AAAA");
+    // Still refused: remote URLs, other data types, an empty payload.
+    expect(safeIcon("https://wallet.example/icon.svg")).toBeUndefined();
+    expect(safeIcon("data:image/svg+xml;base64,")).toBeUndefined();
+    expect(safeIcon(undefined)).toBeUndefined();
   });
 });
 

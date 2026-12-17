@@ -192,10 +192,20 @@ function attachProof(target: object, proof: unknown): void {
  *  `fetchWithPay(url, init, { resume: err.proof })`; do NOT pay again. */
 export class PaymentDeliveryError extends StipendError {
   readonly txHash: `0x${string}`;
+  /** The HTTP status when the paid request was answered but refused before the merchant's check (429 rate limit, 403
+   *  firewall); undefined on a network error. */
+  readonly status: number | undefined;
   declare readonly proof: { readonly txHash: `0x${string}`; readonly invoiceId: `0x${string}`; readonly secret: `0x${string}` };
-  constructor(txHash: `0x${string}`, proof: unknown, cause: unknown) {
-    super("payment_delivery", "payment made, but the paid request failed; resume with err.proof", { retryable: true, cause });
+  constructor(txHash: `0x${string}`, proof: unknown, cause: unknown, details: { status?: number } = {}) {
+    super(
+      "payment_delivery",
+      details.status !== undefined
+        ? `payment made, but the paid request was refused with HTTP ${details.status} (rate limit or firewall); resume with err.proof later`
+        : "payment made, but the paid request failed; resume with err.proof",
+      { retryable: true, cause },
+    );
     this.txHash = txHash;
+    this.status = details.status;
     attachProof(this, proof);
   }
 }

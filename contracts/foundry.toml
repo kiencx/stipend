@@ -17,9 +17,10 @@ fs_permissions = [{ access = "read-write", path = "./deployments" }]
 #   test/unit  in-memory cleartext FHEVM stack (@fhevm/forge), token double, NO RPC needed.
 #   test/fork  fork of chain 97 with the real cUSDCMock. These FAIL (never skip) when
 #              BNB_SMART_CHAIN_TESTNET_RPC_URL is unset, so a missing variable cannot pass as green.
-# `forge test` runs both. CI (.github/workflows/ci.yml) runs the unit profile always and plain `forge test` when the
-# repository secret BNB_SMART_CHAIN_TESTNET_RPC_URL is set (otherwise the fork job is skipped with a
-# "Full contract suite NOT run" warning).
+#   test/spike  feasibility-spike contracts (SpikePay, HandleProbe), used by test/fork/SpikePayFork.t.sol. Not deployed
+#              with Stipend.
+# `forge test` runs both suites. CI (.github/workflows/ci.yml) runs the unit profile and plain `forge test` on every
+# push, with the repository's RPC secret or variable if set, else the public chain-97 endpoint.
 # `FOUNDRY_PROFILE=unit forge test` runs test/unit only (fast local loop; it is NOT the full suite).
 [profile.unit]
 test = "test/unit"

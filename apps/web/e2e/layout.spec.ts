@@ -1,6 +1,6 @@
 // Mobile layout check (no transactions): at 390 px wide no screen may scroll horizontally, including wallet-connected
 // states (owner console with allowance cards and their tabs, the demo agent with allowances and receipts). Uses the
-// owner key and the G1/G2 agent key from the root .env; the agent key is put in this test browser's sessionStorage
+// owner key and the SDK end-to-end agent key from the root .env; the agent key is put in this test browser's sessionStorage
 // exactly where the page keeps its demo key.
 import { join } from "node:path";
 import { dirname } from "node:path";

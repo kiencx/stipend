@@ -1,4 +1,4 @@
-// The demo merchant's catalogue. Public: list prices quoted the same to everyone are effectively public (docs/g2-e2e.md, "Privacy of the price").
+// The demo merchant's catalogue. Public: list prices quoted the same to everyone are effectively public (docs/sdk-e2e.md, "Privacy of the price").
 
 export type ProductSlug = "quote" | "report";
 

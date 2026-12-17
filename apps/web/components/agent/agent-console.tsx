@@ -1,6 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { parseEther } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
@@ -13,7 +14,8 @@ import { ADDRESSES, CHAIN_ID, DEMO_AGENT_GAS, TOKEN_SYMBOL } from "@/lib/config"
 import { clearDemoAgentKey, createDemoAgentKey, demoAgentAddress, demoAgentWalletClient } from "@/lib/demo-agent";
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { fheFor } from "@/lib/fhe-runtime";
-import { errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, periodLabel, shortHex } from "@/lib/format";
+import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
+import { errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, currentPeriodPhrase, perPeriodPhrase, shortHex } from "@/lib/format";
 import { trackedWallet, useRefreshAfterTx } from "@/lib/owner-session";
 import { newPurchase, reducePurchase } from "@/lib/purchase-log";
 import type { PurchaseEvent, PurchaseLog } from "@/lib/purchase-log";
@@ -33,33 +35,82 @@ export function AgentConsole() {
   const mounted = useMounted();
   const { key } = useDemoAgent();
   if (!mounted) return <Card className="p-8 text-sm text-muted">Loading…</Card>;
-  if (!key) {
+  if (!key) return <NoAgentKey />;
+  return <AgentWorkspace key={key} agentKey={key} />;
+}
+
+/** Where a new demo agent gets its allowance: the owner console, create form open, agent field set to this tab's key. */
+export const CREATE_FOR_DEMO_AGENT = "/app?create=demo-agent#create";
+
+function NoAgentKey() {
+  const router = useRouter();
+  const { address, chainId, status } = useConnection();
+  const connected = status === "connected" && chainId === CHAIN_ID && !!address;
+  const owned = useQuery({ queryKey: ["allowances", address], queryFn: () => listAllowances({ owner: address! }), enabled: connected, staleTime: 30_000 });
+  const ids = (owned.data ?? []).map((a) => `#${a.id.toString()}`);
+  const freshAgent = () => {
+    createDemoAgentKey();
+    router.push(CREATE_FOR_DEMO_AGENT);
+  };
+
+  if (connected && ids.length > 0) {
     return (
-      <Card className="grid gap-6 p-8 md:grid-cols-[1.3fr_1fr]">
+      <Card className="grid gap-6 p-8 md:grid-cols-[1.3fr_1fr]" data-testid="agent-key-elsewhere">
         <div>
-          <h2 className="font-display text-3xl">No demo agent in this tab yet</h2>
-          <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-ink-2">
-            The demo agent is a throwaway key generated in your browser. It lives only in this tab&apos;s session storage, is never sent to any
-            server, and is forgotten when you close the tab. A real agent keeps its key in its own runtime.
+          <h2 className="font-display text-3xl">Your allowances are here, their agent keys are not</h2>
+          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-2">
+            Your wallet owns {ids.length === 1 ? "allowance" : "allowances"} <strong>{ids.slice(0, 6).join(", ")}</strong>
+            {ids.length > 6 ? ` and ${ids.length - 6} more` : ""}. The demo agent of each one is a throwaway key that lived in the session storage
+            of the browser tab where you created it. This tab cannot read it, and no server has a copy: that is the point of a key held by the
+            agent alone.
+          </p>
+          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-2">
+            To watch an agent pay from here, give this tab a fresh demo agent and an allowance for it (one transaction, caps encrypted in your
+            browser). If the original tab is still open, you can also go back to it.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button variant="ink" size="lg" onClick={() => createDemoAgentKey()}>
-              Generate a demo agent key
+            <Button variant="seal" size="lg" onClick={freshAgent} data-testid="fresh-agent">
+              New demo agent and allowance
             </Button>
             <Link href="/app" className="inline-flex h-12 items-center rounded-full border border-line-2 bg-card px-6 text-[15px] font-medium hover:border-ink">
-              Go to the owner console
+              See my allowances
             </Link>
           </div>
         </div>
         <ol className="space-y-2 text-[14px] text-ink-2">
-          <li>1. Generate the agent key (here or in the console).</li>
-          <li>2. In the owner console, create an allowance for it (and forward a little gas).</li>
-          <li>3. Come back and let it buy from the demo merchant.</li>
+          <li>1. A demo agent key is generated in this tab.</li>
+          <li>2. The owner console opens with the create form filled in for it (default caps 5 per payment, 12 per day, some gas forwarded).</li>
+          <li>3. After the transaction, come back here and let it buy.</li>
         </ol>
       </Card>
     );
   }
-  return <AgentWorkspace key={key} agentKey={key} />;
+
+  return (
+    <Card className="grid gap-6 p-8 md:grid-cols-[1.3fr_1fr]">
+      <div>
+        <h2 className="font-display text-3xl">No demo agent in this tab yet</h2>
+        <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-ink-2">
+          The demo agent is a throwaway key generated in your browser. It lives only in this tab&apos;s session storage, is never sent to any
+          server, and is forgotten when you close the tab. A real agent keeps its key in its own runtime.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Button variant="ink" size="lg" onClick={() => createDemoAgentKey()}>
+            Generate a demo agent key
+          </Button>
+          <Link href="/app" className="inline-flex h-12 items-center rounded-full border border-line-2 bg-card px-6 text-[15px] font-medium hover:border-ink">
+            Go to the owner console
+          </Link>
+        </div>
+        {connected && owned.isPending && <p className="mt-4 text-[13px] text-muted">Checking whether your wallet already owns allowances…</p>}
+      </div>
+      <ol className="space-y-2 text-[14px] text-ink-2">
+        <li>1. Generate the agent key (here or in the console).</li>
+        <li>2. In the owner console, create an allowance for it (and forward a little gas).</li>
+        <li>3. Come back and let it buy from the demo merchant.</li>
+      </ol>
+    </Card>
+  );
 }
 
 function AgentWorkspace({ agentKey }: { agentKey: Hex }) {
@@ -157,7 +208,7 @@ function AllowanceOption({ a, now, checked, onSelect }: { a: AllowanceRow; now: 
             </span>
           </span>
           <span className="mt-1 block text-muted">
-            {p.used} of {a.maxPaymentsPerPeriod} payments this {periodLabel(a.periodLength)} · expires {formatDate(a.expiry)}
+            {p.used} of {a.maxPaymentsPerPeriod} payments {currentPeriodPhrase(a.periodLength)} · expires {formatDate(a.expiry)}
           </span>
           <span className="mt-1.5 flex flex-wrap items-center gap-2 text-muted">
             caps <SealedValue size="sm" handle={a.handles.perTxCap} state="sealed" /> <SealedValue size="sm" handle={a.handles.periodCap} state="sealed" />
@@ -310,13 +361,20 @@ function Shop({ walletClient, allowance, gas }: { walletClient: WalletClient; al
         dispatch(id, { type: "delivered", data: await res.json() });
         proofs.current.delete(id);
         markResumable(id, false);
-      } else dispatch(id, { type: "failed", message: `The merchant answered HTTP ${res.status}.` });
+      } else dispatch(id, { type: "failed", message: isRateLimited(res.status) ? RATE_LIMITED_MESSAGE : `The merchant answered HTTP ${res.status}.` });
     } catch (e) {
       const proof = (e as { proof?: PaymentProof }).proof;
       if (proof) {
         proofs.current.set(id, { proof, product });
         markResumable(id, true);
-        dispatch(id, { type: "failed", message: `${errorMessage(e)} The payment may have gone through: resume delivery instead of paying again.` });
+        const status = (e as { status?: number }).status;
+        dispatch(id, {
+          type: "failed",
+          message:
+            status !== undefined && isRateLimited(status)
+              ? `${RATE_LIMITED_MESSAGE} The payment is made and kept in this tab: after a minute, resume delivery (no new payment).`
+              : `${errorMessage(e)} The payment may have gone through: resume delivery instead of paying again.`,
+        });
       } else dispatch(id, classify(e));
     } finally {
       setBusy(false);
@@ -467,7 +525,7 @@ function CapsProbe({ walletClient, allowance }: { walletClient: WalletClient; al
       {result === "denied" && (
         <p role="status" className="mt-3 rounded-lg border border-seal/30 bg-seal-wash px-3 py-2 text-[13px] text-seal-ink" data-testid="caps-denied">
           Refused: this agent is not entitled to decrypt its caps (NotEntitledError from the ACL check). It can only learn them by paying, one
-          comparison per attempt, at most {allowance.maxPaymentsPerPeriod} attempts per {periodLabel(allowance.periodLength)}.
+          comparison per attempt, at most {allowance.maxPaymentsPerPeriod} attempts {perPeriodPhrase(allowance.periodLength)}.
         </p>
       )}
       {result === "leaked" && <p className="mt-3 text-[13px] text-seal-ink">Unexpected: the decryption succeeded. Please report this.</p>}

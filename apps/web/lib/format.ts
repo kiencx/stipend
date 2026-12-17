@@ -67,21 +67,39 @@ export function periodLabel(seconds: number): string {
   return PERIOD_CHOICES.find((p) => p.seconds === seconds)?.label ?? formatDuration(seconds);
 }
 
+/** "today", "this hour", "this 7-day period": for "3 of 10 payments today". */
+export function currentPeriodPhrase(seconds: number): string {
+  if (seconds === 86400) return "today";
+  if (seconds === 3600) return "this hour";
+  if (seconds % 86400 === 0) return `this ${seconds / 86400}-day period`;
+  return `this ${formatDuration(seconds)} period`;
+}
+
+/** "per day", "per hour", "per 7 days": for "at most 10 attempts per day" and "Budget per day". */
+export function perPeriodPhrase(seconds: number): string {
+  if (seconds === 86400) return "per day";
+  if (seconds === 3600) return "per hour";
+  return `per ${periodLabel(seconds)}`;
+}
+
 /** Milliseconds -> "4.2 s" / "850 ms". */
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 }
 
-/** Unix seconds -> "17 Dec 2026, 14:05" in the viewer's locale-independent form (UTC offset shown by the browser). */
-export function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString("en-GB", {
+/** Unix seconds -> "17 Dec 2026, 14:05 UTC". Every page shows times in UTC, labelled (`zone: false` drops the label,
+ *  for table cells under a "(UTC)" heading). */
+export function formatDate(unixSeconds: number, opts: { zone?: boolean } = {}): string {
+  const s = new Date(unixSeconds * 1000).toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "UTC",
   });
+  return opts.zone === false ? s : `${s} UTC`;
 }
 
 /** "in 3h 10m" / "2m ago". */

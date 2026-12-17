@@ -2,7 +2,7 @@
 // every request is forwarded to this Node process, which signs with a throwaway testnet key loaded from the
 // gitignored .env at runtime. The key never enters the page or the bundle.
 //
-// Env: STIPEND_BROWSER_PAY=0 skips the paid step (no gas). STIPEND_BROWSER_ALLOWANCE (default 1, the G1 smoke
+// Env: STIPEND_BROWSER_PAY=0 skips the paid step (no gas). STIPEND_BROWSER_ALLOWANCE (default 1, the smoke-run
 // allowance of the agent key). STIPEND_RELAYER_URL overrides the relayer.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ process.loadEnvFile(join(ROOT, ".env"));
 
 const rpcUrl = process.env.BNB_SMART_CHAIN_TESTNET_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 const agentKey = process.env.SPIKE_AGENT_PRIVATE_KEY as Hex | undefined;
-const merchantAddress = "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"; // G1 merchant (docs/g1-deploy.md)
+const merchantAddress = "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"; // smoke-run merchant (docs/deployment.md)
 
 test("encrypt, pay and user-decrypt in a real browser", async ({ page }) => {
   expect(agentKey, "SPIKE_AGENT_PRIVATE_KEY missing from .env").toBeTruthy();

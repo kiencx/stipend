@@ -43,7 +43,7 @@ function rootMessage(e: unknown): { name: string; message: string } {
     if (cur.name === "AclUserDecryptionError" || /not authorized/i.test(cur.message ?? "")) best = { name: cur.name ?? "Error", message: cur.message ?? "" };
     cur = cur.cause as typeof cur;
   }
-  return { name: best.name, message: best.message.split("\n")[0]!.slice(0, 300) };
+  return { name: best.name, message: best.message.split("\n")[0]!.slice(0, 300).replace(/\s*!+\s*$/, ".") };
 }
 
 export async function readStipend(allowanceId: bigint): Promise<BotResponse<StipendRead>> {
@@ -57,24 +57,29 @@ export async function readStipend(allowanceId: bigint): Promise<BotResponse<Stip
 
   // The real attempt: user decryption of both caps with the seller's key and Stipend as the decryption context.
   let decryption: StipendRead["decryption"];
-  let decrypted: bigint | undefined;
   try {
-    const [perTx] = await fhe.decryptUint64(
+    await fhe.decryptUint64(
       [
         { handle: enc.perTxCap, contractAddress: deployment.stipend },
         { handle: enc.periodCap, contractAddress: deployment.stipend },
       ],
       { timeoutMs: 15_000 },
     );
-    decrypted = perTx;
-    decryption = { refused: false, error: "none", message: "decryption succeeded (unexpected: please report)" };
+    // Only possible if the allowance's owner made the demo merchant a viewer. The decrypted caps are discarded: this
+    // public endpoint must never answer with anything derived from them (a 90% quote would publish the cap).
+    decryption = {
+      refused: false,
+      error: "unexpected_success",
+      message: "The seller's key could decrypt these caps (is the demo merchant a viewer of this allowance?). The bot discards them.",
+    };
   } catch (e) {
     const code = (e as { code?: string }).code;
     const root = rootMessage(e);
     decryption = { refused: code === "not_entitled", error: code === "not_entitled" ? root.name : (code ?? root.name), message: root.message };
   }
-  // Same rule as the public column: a ceiling it could read would be priced off. It cannot, so it quotes the list price.
-  const q = sellerQuote(decrypted);
+  // The seller cannot read the ceiling, so it quotes the list price. Whatever the decryption did, the quote is never
+  // derived from the caps.
+  const q = sellerQuote(undefined);
   return {
     side: "stipend",
     seller: merchant.payTo,

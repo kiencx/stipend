@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALLOWANCE_HEADER,
+  MerchantProtocolError,
   PAYMENT_HEADER,
   PaymentDeliveryError,
   PaymentRejectedError,
@@ -18,7 +19,7 @@ const DATA = { quote: "BNB/USD", value: 42 };
 
 const big = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
 
-function setup(price: bigint, opts: { agentMaxPrice?: bigint } = {}) {
+function setup(price: bigint, opts: { agentMaxPrice?: bigint; respond?: (res: Response, req: Request) => Response } = {}) {
   const kms = new FakeKms();
   const chain = new MockChain(kms);
   chain.allowances.set(1n, { owner: "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A", agent: AGENT.address });
@@ -34,7 +35,8 @@ function setup(price: bigint, opts: { agentMaxPrice?: bigint } = {}) {
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
     requests.push(req.clone());
-    return gate.handle(req, async () => Response.json(DATA));
+    const res = await gate.handle(req, async () => Response.json(DATA));
+    return opts.respond ? opts.respond(res, req) : res;
   }) as typeof fetch;
   const agent = createStipendAgent({
     publicClient: chain.publicClient(),
@@ -47,7 +49,43 @@ function setup(price: bigint, opts: { agentMaxPrice?: bigint } = {}) {
   return { kms, chain, merchant, gate, agent, requests };
 }
 
+/** A copy of `res` as if fetch had produced it at `url` (and, optionally, after following a redirect). */
+function as(res: Response, url: string, redirected: boolean): Response {
+  const copy = new Response(res.body, { status: res.status, headers: res.headers });
+  Object.defineProperty(copy, "url", { value: url });
+  Object.defineProperty(copy, "redirected", { value: redirected });
+  return copy;
+}
+
 describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
+  it("does not pay a 402 that came back through a redirect", async () => {
+    const { agent, chain, requests } = setup(1_500_000n, {
+      respond: (res) => as(res, "https://other.test/api/data", true),
+    });
+    const events: string[] = [];
+    await expect(
+      agent.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 2_000_000n, onEvent: (e) => events.push(e.type) }),
+    ).rejects.toBeInstanceOf(MerchantProtocolError);
+    expect(requests).toHaveLength(1);
+    expect(chain.sent.filter((t) => t.functionName === "pay")).toHaveLength(0);
+    expect(events).toEqual([]);
+  });
+
+  it("does not pay a 402 whose response URL has another origin, even without the redirected flag", async () => {
+    const { agent, chain } = setup(1_500_000n, { respond: (res) => as(res, "https://other.test/api/data", false) });
+    await expect(agent.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 2_000_000n })).rejects.toBeInstanceOf(
+      MerchantProtocolError,
+    );
+    expect(chain.sent.filter((t) => t.functionName === "pay")).toHaveLength(0);
+  });
+
+  it("still pays a 402 from the same origin as the request (response URL set, not redirected)", async () => {
+    const { agent, chain } = setup(1_500_000n, { respond: (res, req) => as(res, req.url, false) });
+    const res = await agent.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 2_000_000n });
+    expect(res.status).toBe(200);
+    expect(chain.sent.filter((t) => t.functionName === "pay")).toHaveLength(1);
+  });
+
   it("never follows a redirect while presenting a proof, even if the caller asked to follow", async () => {
     const { requests, agent } = setup(1_500_000n);
     const proof = { txHash: randomTxHash(), ...newInvoiceSecret() };
@@ -126,6 +164,41 @@ describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
     expect(chain.sent).toHaveLength(1); // paid once
   });
 
+  for (const status of [403, 429]) {
+    it(`keeps the proof when a firewall or rate limit answers the paid request with ${status}, and resumes later`, async () => {
+      const { chain, gate } = setup(1_000n);
+      let calls = 0;
+      const limited = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (++calls === 2) return Response.json({ error: "rate_limited" }, { status });
+        return gate.handle(new Request(input, init), async () => Response.json(DATA));
+      }) as typeof fetch;
+      const b = createStipendAgent({ publicClient: chain.publicClient(), walletClient: chain.walletClient(AGENT), fhe: chain.kms.client(AGENT.address), allowanceId: 1n, fetch: limited });
+      const err = await b.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 1_000n }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PaymentDeliveryError);
+      const de = err as PaymentDeliveryError;
+      expect(de.status).toBe(status);
+      expect(de.proof.txHash).toBe(de.txHash);
+      expect(chain.sent).toHaveLength(1);
+      const res = await b.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 1_000n, resume: de.proof });
+      expect(res.status).toBe(200);
+      expect(chain.sent).toHaveLength(1); // paid once
+    });
+  }
+
+  it("returns a rate-limited unpaid request as it is, without paying", async () => {
+    const { chain } = setup(1_000n);
+    const b = createStipendAgent({
+      publicClient: chain.publicClient(),
+      walletClient: chain.walletClient(AGENT),
+      fhe: chain.kms.client(AGENT.address),
+      allowanceId: 1n,
+      fetch: (async () => Response.json({ error: "rate_limited" }, { status: 403 })) as typeof fetch,
+    });
+    const res = await b.fetchWithPay("https://merchant.test/api/data", undefined, { maxPrice: 1_000n });
+    expect(res.status).toBe(403);
+    expect(chain.sent).toHaveLength(0);
+  });
+
   it("does not pay when the price is above maxPrice", async () => {
     const { agent, chain, requests } = setup(80_000_000n);
     await expect(agent.fetchWithPay("https://merchant.test/api/premium", undefined, { maxPrice: 10_000_000n })).rejects.toBeInstanceOf(
@@ -202,7 +275,7 @@ describe("fetchWithPay: the 402 loop (mocked chain and FHE)", () => {
   });
 });
 
-describe("presenter secret (review R1)", () => {
+describe("presenter secret (finding S1)", () => {
   async function issued(gate: PaymentGate, headers: Record<string, string> = { [ALLOWANCE_HEADER]: "1" }) {
     const r = await gate.check({ url: "https://merchant.test/api/data", headers });
     if (r.paid || !("invoice" in r.body)) throw new Error("expected a 402");

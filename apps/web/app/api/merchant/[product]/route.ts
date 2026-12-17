@@ -4,6 +4,7 @@
 // Logs never contain prices paid, decrypted amounts or secrets.
 import { deliver, getMerchant, MerchantUnavailableError } from "@/lib/server/merchant";
 import { productBySlug } from "@/lib/products";
+import { allow, clientIp, LIMITS, RATE_LIMITED_MESSAGE } from "@/lib/server/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,10 @@ const json = (status: number, body: unknown) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export async function GET(request: Request, ctx: { params: Promise<{ product: string }> }) {
+  if (!allow(`merchant:${clientIp(request)}`, LIMITS.merchant, 60_000)) {
+    console.info("GET /api/merchant/[product] -> 429");
+    return Response.json({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }, { status: 429, headers: { "cache-control": "no-store", "retry-after": "60" } });
+  }
   const product = productBySlug((await ctx.params).product);
   if (!product) return json(404, { error: "not_found" });
   let gate;

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArchitectureDiagram } from "@/components/architecture";
 import { ContractList, PAY_SNIPPET, WhoDecryptsTable } from "@/components/content";
 import { AddressLink, Eyebrow, ExternalLink } from "@/components/ui";
-import { ADDRESSES, KEY_BUCKET_URL, RELAYER_URL, RPC_URL, SEPOLIA_RPC_URL } from "@/lib/config";
+import { ADDRESSES, KEY_BUCKET_URL, RELAYER_URL, RPC_FALLBACK_URLS, RPC_URL, SEPOLIA_RPC_URL } from "@/lib/config";
 
 export const metadata: Metadata = { title: "Docs" };
 
@@ -44,7 +45,7 @@ const C = ({ children }: { children: ReactNode }) => <code className="rounded bg
 const THREATS: [string, string][] = [
   ["Public metadata", "Owner, agent and merchant addresses, timing, the number of payments, invoice ids and which allowance paid which merchant are public. Out of scope: Stipend hides amounts and limits, not the payment graph."],
   ["Public list prices", "A gate that quotes the same price to everyone makes that price public, and with it the amount of each payment. Private per-requester quotes need one invoice per requester (createInvoice(price))."],
-  ["Cap probing", "Neither the agent nor a merchant can decrypt the caps, but both can infer them by paying: each receipt is the amount or 0. A binary search needs about log2(range) attempts (the G1 review recovered an exact cap in 27 payments over 3 periods). maxPaymentsPerPeriod bounds the rate, not the total; every successful probe moves real funds, and a merchant's successes cost it a delivery. Keep the allowlist on and the count low, watch spending, pause or revoke."],
+  ["Cap probing", "Neither the agent nor a merchant can decrypt the caps, but both can infer them by paying: each receipt is the amount or 0. A binary search needs about log2(range) attempts (an internal security review recovered an exact cap in 27 payments over 3 periods). maxPaymentsPerPeriod bounds the rate, not the total; every successful probe moves real funds, and a merchant's successes cost it a delivery. Keep the allowlist on and the count low, watch spending, pause or revoke."],
   ["Agent key compromise", "Loss is bounded by the per-payment cap, the period budget and maxPaymentsPerPeriod until the owner pauses or revokes."],
   ["Operator power", "On this legacy ERC-7984 token an operator can move ANY amount until its expiry, and Stipend is that operator: a bug in Stipend is a bug with the owner's whole balance. Mitigations: a small non-upgradeable contract with tests, a short expiry, a dedicated spending wallet. Revoking an allowance does not remove the operator (other allowances need it); remove it explicitly with setOperator(stipend, 0)."],
   ["Owner balance short", "The token moves 0, the merchant decrypts 0 and does not deliver, and the owner sees it when decrypting spending."],
@@ -251,7 +252,7 @@ export async function GET(request: Request) {
           <section>
             <H2 id="leak-lab">How the Leak Lab works</H2>
             <P>
-              The <a href="/leak-lab" className="underline">Leak Lab</a> runs the same purchase twice on chain 97. A throwaway owner (funded by
+              The <Link href="/leak-lab" className="underline">Leak Lab</Link> runs the same purchase twice on chain 97. A throwaway owner (funded by
               the visitor&apos;s wallet with one transaction) approves its agent for 50.00 USDCMock in public, and creates a Stipend allowance
               with the same 50.00 cap, encrypted. A seller bot on this site&apos;s server (the demo merchant&apos;s key; deterministic rules, no
               LLM, it never sends a transaction) reads <C>allowance()</C> and <C>balanceOf()</C> and quotes 90% of the visible ceiling; for the
@@ -303,11 +304,13 @@ export async function GET(request: Request) {
             <dl className="mt-5 grid gap-2 text-[14px] text-ink-2 sm:grid-cols-[200px_1fr]">
               <dt className="font-medium text-ink">Chain-97 RPC</dt>
               <dd className="font-mono text-[13px]">{RPC_URL}</dd>
+              <dt className="font-medium text-ink">Fallback RPCs (reads, sends)</dt>
+              <dd className="break-all font-mono text-[13px]">{RPC_FALLBACK_URLS.join(", ")}</dd>
               <dt className="font-medium text-ink">Zama relayer</dt>
               <dd className="font-mono text-[13px]">{RELAYER_URL}</dd>
               <dt className="font-medium text-ink">FHE key bucket</dt>
               <dd className="break-all font-mono text-[13px]">{KEY_BUCKET_URL}</dd>
-              <dt className="font-medium text-ink">Sepolia RPC (key check)</dt>
+              <dt className="font-medium text-ink">Sepolia RPC (verifies Zama&apos;s public key)</dt>
               <dd className="font-mono text-[13px]">{SEPOLIA_RPC_URL}</dd>
               <dt className="font-medium text-ink">FHEVM executor</dt>
               <dd>
@@ -334,8 +337,9 @@ pnpm web:start                # http://localhost:3000
 pnpm test                     # SDK and web unit tests (no network)
 pnpm web:e2e                  # Playwright on chain 97: spends a little tBNB`}</Code>
             <P>
-              The browser needs to reach the chain-97 RPC, the Zama relayer, Zama&apos;s key bucket and a Sepolia RPC; the app&apos;s
-              Content-Security-Policy allows exactly those. The site is served cross-origin isolated (COOP + COEP credentialless) so encryption
+              The browser needs to reach the chain-97 RPCs, the Zama relayer, Zama&apos;s key bucket and a Sepolia RPC; the app&apos;s
+              Content-Security-Policy allows exactly those. The Sepolia RPC is there because the Zama SDK&apos;s chain-97 preset checks the FHE
+              public key it downloads against Zama&apos;s KMSGeneration contract on Ethereum Sepolia before encrypting anything with it. The site is served cross-origin isolated (COOP + COEP credentialless) so encryption
               can use threads; browsers without support fall back to one thread.
             </P>
           </section>
@@ -345,11 +349,11 @@ pnpm web:e2e                  # Playwright on chain 97: spends a little tBNB`}</
             <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-ink-2">
               <li>
                 <C>pay</C>: about 1.67M HCU (1.83M with a period rollover) of the 20M per-transaction limit; ~900k gas, about 0.0001 tBNB at
-                0.12 gwei. <C>createAllowance</C>: 162k HCU, ~610k gas.
+                0.12 gwei. <C>createAllowance</C>: 162k HCU, ~620k gas (623,024 measured).
               </li>
               <li>Contracts: no proxy, no global admin, no owner key. Each allowance belongs to its creator.</li>
               <li>Tests: Foundry unit, ACL-matrix, security and fuzz suites with a mock FHEVM, fork tests against the real cUSDCMock; SDK unit tests; a one-command testnet E2E; Playwright on this app.</li>
-              <li>Stipend&apos;s own addresses and deploy block come from one generated file (<C>packages/sdk/src/generated/deployments.ts</C>, generated from <C>contracts/deployments/97.json</C>); the app and the SDK read them from there. Zama&apos;s protocol addresses and endpoints are Zama&apos;s published chain-97 constants. A mainnet deployment is a new deployment file plus Zama&apos;s mainnet constants, once Zama supports BNB Chain mainnet (announced for 2027).</li>
+              <li>Stipend&apos;s own addresses and deploy block come from one generated file (<C>packages/sdk/src/generated/deployments.ts</C>, generated from <C>contracts/deployments/97.json</C>); the app and the SDK read them from there. Zama&apos;s protocol addresses and endpoints are Zama&apos;s published chain-97 constants. A mainnet deployment is a new deployment file plus Zama&apos;s mainnet constants, once Zama&apos;s protocol is available on BNB Chain mainnet (no date is assumed here).</li>
               <li>
                 Not audited. Testnet only. See the <ExternalLink href="https://docs.zama.org/protocol">Zama protocol docs</ExternalLink> for the
                 FHEVM trust model.
