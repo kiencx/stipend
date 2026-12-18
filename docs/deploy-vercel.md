@@ -125,3 +125,11 @@ Steps 5–9 on https://stipend-theta.vercel.app, in a real Chrome with real exte
   the seller and the decryption attempt was refused.
 - **Step 9**: `POST /api/leak-lab/seller` with `{"side":"stipend","allowanceId":10}` returned `"acl":{"seller":false,…}`
   and `"refused":true` in 347 ms.
+
+## v3 production deployment (18 Dec 2026)
+
+Pushed to `main` (Vercel Git integration). Smoke checks 1–3, 8 and 9 passed on https://stipend-theta.vercel.app (Probe Lab
+present, footer on v3 `0xBe82…fDeA`, `POST /api/leak-lab/seller` with `{"side":"stipend","allowanceId":5}` refused). The
+judge flow including the tripwire (turn on, over-cap trips it, a within-cap purchase is locked, owner decrypts "Tripped",
+re-arms, decrypts "Armed"), the 390 px layout and the recorded Leak Lab specs passed against the live URL; transactions
+in `apps/web/e2e/results/vercel-live-v3.json`.
