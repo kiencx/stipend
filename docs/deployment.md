@@ -15,7 +15,7 @@ Two Stipend deployments were made. **v2 is current.** v1 was superseded after an
 
 `contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 was deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet.
 
-Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). BscScan's own verification needs an Etherscan API key; the exact commands are in [Verify on BscScan](#verify-on-bscscan).
+Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). Both are also verified on BscScan (18 Dec 2026); the commands are in [Verify on BscScan](#verify-on-bscscan).
 
 Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
@@ -116,7 +116,7 @@ The fix:
 
 ## Verify on BscScan
 
-Not run yet: it needs an Etherscan API key (Etherscan's v2 API covers BscScan testnet, chain 97). Put the key in the
+Done on 18 Dec 2026: both contracts show verified source on BscScan testnet (Stipend and StipendFaucet, solc v0.8.27). The commands below need an Etherscan API key (Etherscan's v2 API covers BscScan testnet, chain 97). Put the key in the
 environment as `ETHERSCAN_API_KEY` (for example in the gitignored root `.env`); never paste it on the command line.
 Compiler settings come from `contracts/foundry.toml` (solc 0.8.27, optimizer on with 800 runs, EVM `cancun`,
 `cbor_metadata = false`, `bytecode_hash = "none"`); they are repeated explicitly below. Comments do not change the

@@ -149,7 +149,7 @@ and test: [`docs/security-review.md`](docs/security-review.md).
 
 ## Live on BNB Smart Chain testnet (chain 97)
 
-| Contract | Address | Source |
+| Contract | Address (BscScan, source verified) | Source (Sourcify) |
 |---|---|---|
 | Stipend (v2, non-upgradeable, no admin) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
 | StipendFaucet (test cUSDC, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [Sourcify](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) |
