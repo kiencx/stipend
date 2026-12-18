@@ -175,7 +175,7 @@ Zama
 | StipendFaucet (test cUSDC, once per 24 h) | `0x441Aa472d14aa169CA8ec39aacbe7e60175431bf` | https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf | https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf |
 | cUSDCMock (ERC-7984, Zama's test token, not ours) | `0xbD875FBC6048461f703691793049Da082CeF9e78` | https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78 | |
 
-Source code is verified on BscScan and on Sourcify (status `match`; a partial match because the build embeds no metadata
+Source code is verified on Sourcify for every contract and on BscScan for the faucet and v2 (v3's BscScan verification is submitted and queued) (Sourcify status `match`; a partial match because the build embeds no metadata
 hash). The verification commands are in `docs/deployment.md`.
 
 ## Testing and CI evidence

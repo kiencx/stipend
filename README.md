@@ -149,7 +149,7 @@ and test: [`docs/security-review.md`](docs/security-review.md).
 
 ## Live on BNB Smart Chain testnet (chain 97)
 
-| Contract | Address (BscScan, source verified) | Source (Sourcify) |
+| Contract | Address (BscScan; source verified there, v3: submitted, in BscScan's queue) | Source (Sourcify, all `match`) |
 |---|---|---|
 | Stipend (v3, non-upgradeable, no admin) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) | [Sourcify](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) |
 | Stipend v2 (superseded by v3, which adds the tripwire) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
