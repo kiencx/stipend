@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { currentPeriodPhrase, errorMessage, formatBnb, formatDate, formatDuration, formatMs, formatToken, parseTokenInput, perPeriodPhrase, periodLabel, relativeTime, shortHex } from "@/lib/format";
+import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "@stipend/sdk";
+import { CONTRACT_ERRORS, contractErrorMessage, currentPeriodPhrase, errorMessage, formatBnb, formatDate, formatDuration, formatMs, formatToken, parseTokenInput, perPeriodPhrase, periodLabel, relativeTime, shortHex, tokenInputError } from "@/lib/format";
 
 describe("format", () => {
   it("formats token amounts with 2 to 6 decimals and grouping", () => {
@@ -13,7 +14,7 @@ describe("format", () => {
   it("parses user amounts strictly", () => {
     expect(parseTokenInput("5")).toBe(5_000_000n);
     expect(parseTokenInput(" 1.5 ")).toBe(1_500_000n);
-    expect(parseTokenInput("1,000.25")).toBe(1_000_250_000n);
+    expect(parseTokenInput("1,000.25")).toBeUndefined();
     expect(parseTokenInput("0")).toBeUndefined();
     expect(parseTokenInput("-1")).toBeUndefined();
     expect(parseTokenInput("1.1234567")).toBeUndefined();
@@ -21,6 +22,22 @@ describe("format", () => {
     expect(parseTokenInput("")).toBeUndefined();
     expect(parseTokenInput("18446744073709.551615")).toBe(0xffff_ffff_ffff_ffffn);
     expect(parseTokenInput("18446744073709.551616")).toBeUndefined();
+  });
+
+  it("says why an amount is refused: format, zero or too large", () => {
+    expect(tokenInputError("5")).toBeUndefined();
+    expect(tokenInputError("18446744073709.551615")).toBeUndefined();
+    expect(tokenInputError("18446744073709.551616")).toBe("Too large: at most 18,446,744,073,709.551615.");
+    expect(tokenInputError("99999999999999999999")).toMatch(/^Too large/);
+    for (const bad of ["0", "abc", "1e3", "-1", "1.1234567", ""]) expect(tokenInputError(bad), bad).toBe("A positive amount, up to 6 decimals.");
+  });
+
+  it("refuses commas instead of stripping them (\"0,5\" must not become 5)", () => {
+    for (const bad of ["0,5", "1,000", "1,000.25", "5,"]) {
+      expect(parseTokenInput(bad), bad).toBeUndefined();
+      expect(tokenInputError(bad), bad).toBe("Use a dot for decimals, e.g. 0.5 (no commas).");
+    }
+    expect(parseTokenInput("0.5")).toBe(500_000n);
   });
 
   it("formats durations, ms and relative times", () => {
@@ -59,7 +76,18 @@ describe("format", () => {
 
   it("turns errors into short messages without stacks", () => {
     expect(errorMessage({ code: 4001, message: "User rejected the request." })).toBe("Request rejected in the wallet.");
-    expect(errorMessage({ errorName: "PaymentLimitReached", message: "x" })).toBe("The contract refused: PaymentLimitReached.");
+    expect(errorMessage({ errorName: "PaymentLimitReached", message: "x" })).toBe(CONTRACT_ERRORS.PaymentLimitReached);
+    expect(errorMessage({ errorName: "InvalidViewer", message: "x" })).toMatch(/cannot be a viewer/);
+    expect(errorMessage({ errorName: "InvalidExpiry", message: "x" })).toMatch(/expiry is already in the past/);
+    expect(errorMessage({ errorName: "SomethingNew", message: "x" })).toBe("The contract refused: SomethingNew.");
+    expect(contractErrorMessage("toString")).toBe("The contract refused: toString.");
     expect(errorMessage(new Error("first line\nsecond line"))).toBe("first line");
+  });
+
+  it("has plain-language copy for every error the app decodes (the ABIs the SDK decodes reverts with)", () => {
+    const abis = [stipendAbi, stipendFaucetAbi, confidentialTokenAbi] as readonly (readonly { type: string; name?: string }[])[];
+    const names = [...new Set(abis.flatMap((a) => a.filter((x) => x.type === "error").map((x) => x.name!)))];
+    expect(names.length).toBeGreaterThan(25);
+    for (const n of names) expect(CONTRACT_ERRORS[n], n).toBeTruthy();
   });
 });

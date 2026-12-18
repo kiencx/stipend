@@ -15,7 +15,7 @@ import { clearDemoAgentKey, createDemoAgentKey, demoAgentAddress, demoAgentWalle
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { fheFor } from "@/lib/fhe-runtime";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
-import { errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, currentPeriodPhrase, perPeriodPhrase, shortHex } from "@/lib/format";
+import { contractErrorMessage, errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, currentPeriodPhrase, perPeriodPhrase, shortHex } from "@/lib/format";
 import { trackedWallet, useRefreshAfterTx } from "@/lib/owner-session";
 import { newPurchase, reducePurchase } from "@/lib/purchase-log";
 import type { PurchaseEvent, PurchaseLog } from "@/lib/purchase-log";
@@ -270,18 +270,8 @@ async function makeAgent(walletClient: WalletClient, allowanceId: bigint, payTo:
   });
 }
 
-const PUBLIC_REVERTS: Record<string, string> = {
-  PaymentLimitReached: "The allowance's public payment limit for this period is reached (maxPaymentsPerPeriod).",
-  AllowancePaused: "The owner paused this allowance.",
-  AllowanceRevoked: "The owner revoked this allowance.",
-  AllowanceExpired: "This allowance has expired.",
-  MerchantNotAllowed: "This merchant is not on the allowance's allowlist.",
-  InvoiceAlreadyUsed: "This invoice was already paid from this allowance.",
-  NotAgent: "This key is not the allowance's agent.",
-};
-
 function classify(e: unknown): PurchaseEvent {
-  const err = e as { code?: string; reason?: string; errorName?: string; message?: string; proof?: PaymentProof };
+  const err = e as { code?: string; reason?: string; errorName?: string; message?: string; proof?: PaymentProof; txHash?: string };
   switch (err.code) {
     case "payment_rejected":
       if (err.reason === "payment_refused") {
@@ -298,11 +288,12 @@ function classify(e: unknown): PurchaseEvent {
     case "invalid_invoice":
     case "invoice_expired":
       return { type: "blocked", message: `Invoice refused by the agent before paying: ${err.message}` };
-    case "contract_revert":
-      return {
-        type: "blocked",
-        message: `${(err.errorName && PUBLIC_REVERTS[err.errorName]) || `Stipend refused: ${err.errorName ?? "revert"}.`} This is a public check: the transaction was simulated first and not sent.`,
-      };
+    case "contract_revert": {
+      // Without a hash the revert came from the pre-send simulation (after encryption): nothing was broadcast.
+      if (err.txHash) return { type: "failed", message: err.errorName ? `Stipend.pay reverted on chain: ${contractErrorMessage(err.errorName)}` : "Stipend.pay reverted on chain." };
+      const reason = err.errorName ? contractErrorMessage(err.errorName) : "Stipend refused: revert.";
+      return { type: "blocked", simulated: true, message: `${reason} This is a public check: the transaction was simulated first and not sent.` };
+    }
     default:
       if (/insufficient funds/i.test(err.message ?? "")) return { type: "failed", message: "The agent has no tBNB for gas. Fund it above." };
       return { type: "failed", message: errorMessage(e) };
@@ -394,7 +385,14 @@ function Shop({ walletClient, allowance, gas }: { walletClient: WalletClient; al
           The agent requests a paid endpoint, gets an HTTP 402 invoice, encrypts the price, pays through Stipend and presents the payment. It
           only pays merchant <span className="font-mono">{catalog.data ? shortHex(catalog.data.payTo) : "…"}</span> (expectedPayTo).
         </p>
-        {catalog.isError && <p className="mt-2 text-[13px] text-seal-ink">{(catalog.error as Error).message}</p>}
+        {catalog.isError && (
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-seal-ink">
+            {(catalog.error as Error).message}
+            <Button size="sm" variant="outline" busy={catalog.isFetching} onClick={() => void catalog.refetch()} data-testid="catalog-retry">
+              Retry
+            </Button>
+          </p>
+        )}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {catalog.data?.products.map((p) => (
             <div key={p.slug} className="flex flex-col rounded-xl border border-line p-4">

@@ -19,7 +19,8 @@ export function FheWarmUp() {
   return null;
 }
 
-/** Compact status for the header. */
+/** Compact status for the header. Below md it shrinks to an icon and a few characters; the full sentence stays
+ *  available to screen readers. */
 export function FheStatusPill() {
   const s = useFheState();
   const busy = s.phase === "loading" || s.phase === "warming";
@@ -31,19 +32,35 @@ export function FheStatusPill() {
       role="status"
       aria-live="polite"
       className={cx(
-        "hidden items-center gap-2 rounded-full border px-3 py-1 text-[12px] md:inline-flex",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[12px] md:gap-2 md:px-3",
         s.phase === "ready" && "border-moss/30 bg-moss-wash text-moss",
         busy && "border-brass/30 bg-brass-wash text-brass",
         s.phase === "error" && "border-seal/30 bg-seal-wash text-seal-ink",
       )}
-      title={s.phase === "ready" ? (s.isolated ? "Multi-threaded encryption (cross-origin isolated)" : "Single-threaded encryption") : undefined}
+      title={s.phase === "ready" ? (s.isolated ? "Multi-threaded encryption (cross-origin isolated)" : "Single-threaded encryption") : busy ? "Preparing encryption keys" : undefined}
     >
       {busy ? <Spinner className="size-3" /> : <span aria-hidden className={cx("size-2 rounded-full", s.phase === "ready" ? "bg-moss" : "bg-seal")} />}
-      {busy && <span>Preparing encryption keys… {Math.round(elapsed / 1000)}s</span>}
-      {s.phase === "ready" && <span>Encryption ready · {formatMs(elapsed)}</span>}
+      {busy && (
+        <>
+          <span aria-hidden className="md:hidden">FHE</span>
+          <span className="sr-only md:not-sr-only">Preparing encryption keys…</span>
+          {/* The counter is visual only: a live region would announce it every second. */}
+          <span aria-hidden className="tabular">{Math.round(elapsed / 1000)}s</span>
+        </>
+      )}
+      {s.phase === "ready" && (
+        <>
+          <span aria-hidden className="md:hidden">FHE</span>
+          <span className="sr-only md:not-sr-only">Encryption ready · {formatMs(elapsed)}</span>
+        </>
+      )}
       {s.phase === "error" && (
-        <button type="button" className="underline" onClick={() => void startWarmUp(publicClient()).catch(() => {})}>
-          Encryption keys failed: retry
+        <button type="button" className="underline" title="Encryption keys failed: retry" onClick={() => void startWarmUp(publicClient()).catch(() => {})}>
+          {/* Only one label is displayed (and named) at a time, so the accessible name is the visible text. */}
+          <span className="md:hidden">
+            FHE: retry<span className="sr-only"> (encryption keys failed)</span>
+          </span>
+          <span className="hidden md:inline">Encryption keys failed: retry</span>
         </button>
       )}
     </div>

@@ -61,7 +61,8 @@ export type PurchaseEvent =
   | FetchWithPayEvent
   | { readonly type: "delivered"; readonly data: unknown }
   | { readonly type: "refused"; readonly reason: string; readonly message: string }
-  | { readonly type: "blocked"; readonly message: string }
+  /** `simulated`: the contract refused the payment in the pre-send simulation (after the amount was encrypted). */
+  | { readonly type: "blocked"; readonly message: string; readonly simulated?: boolean }
   | { readonly type: "failed"; readonly message: string };
 
 /** Formats base units for the log without importing viem formatting into the reducer's callers. */
@@ -107,8 +108,14 @@ export function reducePurchase(log: PurchaseLog, e: PurchaseEvent, now: number, 
       return { ...next, outcome: "refused", message: e.message };
     }
     case "blocked": {
-      const steps = log.steps.map((s) => (s.status === "running" ? { ...s, status: "failed" as const, endedAt: now } : s.status === "pending" ? { ...s, status: "skipped" as const } : s));
-      return { ...log, steps, outcome: "blocked", message: e.message };
+      let next = log;
+      if (e.simulated) {
+        // Encryption finished; the transaction was simulated, the contract would revert, so nothing was sent.
+        if (next.steps.find((x) => x.key === "encrypt")!.status === "running") next = finish(next, "encrypt", now);
+        next = patch(next, "tx", { status: "failed", startedAt: now, endedAt: now, detail: "Simulated, not sent: the contract would revert" });
+      }
+      const steps = next.steps.map((s) => (s.status === "running" ? { ...s, status: "failed" as const, endedAt: now } : s.status === "pending" ? { ...s, status: "skipped" as const } : s));
+      return { ...next, steps, outcome: "blocked", message: e.message };
     }
     case "failed": {
       const steps = log.steps.map((s) => (s.status === "running" ? { ...s, status: "failed" as const, endedAt: now } : s.status === "pending" ? { ...s, status: "skipped" as const } : s));

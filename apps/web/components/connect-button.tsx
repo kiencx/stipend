@@ -42,7 +42,8 @@ const popoverClass = (align: "left" | "right") =>
     align === "right" ? "right-0" : "left-0",
   );
 
-export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "md" | "lg"; align?: "left" | "right" }) {
+/** `connectingNote`: while a connection started elsewhere (the header) waits for the wallet, say so under the button. */
+export function ConnectButton({ size = "sm", align = "left", connectingNote = false }: { size?: "sm" | "md" | "lg"; align?: "left" | "right"; connectingNote?: boolean }) {
   const { address, chainId, status, connector: active } = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
@@ -89,6 +90,8 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
           size={size}
           variant="ink"
           busy={connect.isPending}
+          // A connection is already waiting for the wallet: a second request would only fail as "already pending".
+          disabled={status === "connecting"}
           aria-haspopup="menu"
           aria-expanded={popOpen}
           onClick={() => {
@@ -156,6 +159,11 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
           </div>
         )}
         {!popOpen && error && <span role="alert" className="max-w-64 text-[12px] text-seal-ink">{error}</span>}
+        {connectingNote && status === "connecting" && !pending && (
+          <p role="status" className="mt-2 max-w-lg text-sm text-ink-2" data-testid="connecting-note">
+            <strong>Approve the connection in your wallet.</strong> If no window appeared, click the wallet&apos;s icon in the browser toolbar.
+          </p>
+        )}
       </div>
     );
   }
@@ -203,7 +211,7 @@ export function ConnectButton({ size = "sm", align = "left" }: { size?: "sm" | "
         ) : (
           <span aria-hidden className="size-2 rounded-full bg-moss" />
         )}
-        <span className="font-mono">{shortHex(address)}</span>
+        <span className="whitespace-nowrap font-mono">{shortHex(address)}</span>
         <span className="sr-only"> via {activeName}</span>
       </Button>
       {popOpen && (

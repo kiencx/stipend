@@ -17,14 +17,31 @@ export function formatToken(units: bigint): string {
   return `${Number(int).toLocaleString("en-US")}.${decimals}`;
 }
 
+/** The largest token amount (base units) an encrypted uint64 can hold. */
+export const MAX_TOKEN_UNITS = 0xffff_ffff_ffff_ffffn;
+
+function checkTokenInput(input: string): { value: bigint } | { error: string } {
+  const t = input.trim();
+  // A comma is refused, not stripped: "0,5" must never become 5.
+  if (t.includes(",")) return { error: "Use a dot for decimals, e.g. 0.5 (no commas)." };
+  if (!/^\d+(\.\d{1,6})?$/.test(t)) return { error: "A positive amount, up to 6 decimals." };
+  const v = parseUnits(t, TOKEN_DECIMALS);
+  if (v <= 0n) return { error: "A positive amount, up to 6 decimals." };
+  if (v > MAX_TOKEN_UNITS) return { error: `Too large: at most ${formatToken(MAX_TOKEN_UNITS)}.` };
+  return { value: v };
+}
+
 /** Parses a user-typed token amount. Returns undefined when it is not a positive amount with at most 6 decimals that
  *  fits a uint64. */
 export function parseTokenInput(input: string): bigint | undefined {
-  const t = input.trim().replace(/,/g, "");
-  if (!/^\d+(\.\d{1,6})?$/.test(t)) return undefined;
-  const v = parseUnits(t, TOKEN_DECIMALS);
-  if (v <= 0n || v > 0xffff_ffff_ffff_ffffn) return undefined;
-  return v;
+  const r = checkTokenInput(input);
+  return "value" in r ? r.value : undefined;
+}
+
+/** Why {@link parseTokenInput} refuses `input` (wrong format, zero, or too large), or undefined when it is valid. */
+export function tokenInputError(input: string): string | undefined {
+  const r = checkTokenInput(input);
+  return "error" in r ? r.error : undefined;
 }
 
 /** tBNB wei -> "0.0021". */
@@ -109,12 +126,54 @@ export function relativeTime(unixSeconds: number, nowSeconds = Math.floor(Date.n
   return d > 0 ? `in ${formatDuration(d)}` : `${formatDuration(-d)} ago`;
 }
 
+/** Plain-language messages for every custom error the app can decode (Stipend and faucet ABIs). */
+export const CONTRACT_ERRORS: Readonly<Record<string, string>> = {
+  ZeroAddress: "An address is missing (the zero address cannot be used here).",
+  UnknownAllowance: "There is no allowance with this id.",
+  NotOwner: "Only the wallet that created this allowance can change it.",
+  NotAgent: "This key is not the allowance's agent.",
+  InvalidAgent: "The agent must be another address than your wallet and the Stipend contract.",
+  InvalidPeriodLength: "The period length must be above zero.",
+  InvalidExpiry: "The expiry is already in the past. Choose a later expiry and try again.",
+  InvalidMaxPayments: "Max payments per period must be at least 1.",
+  AllowanceRevoked: "The owner revoked this allowance.",
+  AllowancePaused: "The owner paused this allowance.",
+  AllowanceNotPaused: "This allowance is not paused.",
+  AllowanceExpired: "This allowance has expired.",
+  InvalidMerchant: "That merchant address cannot be used (the zero address or the Stipend contract).",
+  MerchantNotAllowed: "This merchant is not on the allowance's allowlist.",
+  InvoiceAlreadyUsed: "This invoice was already used for a payment attempt from this allowance (each invoice works once).",
+  PaymentLimitReached: "The allowance's public payment limit for this period is reached (maxPaymentsPerPeriod).",
+  LengthMismatch: "The lists sent to the contract have different lengths.",
+  InvalidViewer: "That address cannot be a viewer: it is your wallet, the agent, the Stipend contract or the token.",
+  ViewerAlreadyAdded: "That address is already a viewer of this allowance.",
+  ViewerNotFound: "That address is not a viewer of this allowance.",
+  TooManyViewers: "This allowance already has the maximum of 3 viewers.",
+  GasForwardFailed: "The tBNB for the agent's gas could not be sent to the agent address.",
+  Reentrancy: "The contract refused a nested call.",
+  HandleAlreadyHeld: "The encrypted input reuses a ciphertext handle the contract already holds. Encrypt it again and retry.",
+  UntrustedTransferred: "The token did not return a fresh receipt for this payment.",
+  // Also in the Stipend ABI (from the FHEVM library):
+  SenderNotAllowedToUseHandle: "This wallet is not allowed to use that encrypted value.",
+  ZamaProtocolUnsupported: "The encryption protocol is not available on this network.",
+  // Test-funds faucet:
+  TooSoon: "Test funds were already claimed in the last 24 hours. Try again later.",
+  InvalidAmount: "The faucet amount is invalid.",
+  ApproveFailed: "The faucet could not approve the test token for wrapping.",
+  UnderlyingMismatch: "The faucet's test token does not match the encrypted token.",
+};
+
+/** The friendly message for a contract error name, or a generic one naming the error. */
+export function contractErrorMessage(errorName: string): string {
+  return Object.hasOwn(CONTRACT_ERRORS, errorName) ? CONTRACT_ERRORS[errorName]! : `The contract refused: ${errorName}.`;
+}
+
 /** A short, user-facing message for an error, without stack traces or amounts. */
 export function errorMessage(e: unknown): string {
   if (!e) return "Unknown error";
   const err = e as { shortMessage?: string; message?: string; name?: string; code?: unknown; errorName?: string };
   if (err.code === 4001 || /user (rejected|denied)/i.test(err.message ?? "")) return "Request rejected in the wallet.";
-  if (err.errorName) return `The contract refused: ${err.errorName}.`;
+  if (err.errorName) return contractErrorMessage(err.errorName);
   const msg = err.shortMessage ?? err.message ?? String(e);
   return msg.split("\n")[0]!.slice(0, 240);
 }

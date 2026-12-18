@@ -1,7 +1,7 @@
 // Validation of the "create allowance" form. Pure (unit tested in test/allowance-form.test.ts).
 import { getAddress, isAddress, isAddressEqual, parseEther, zeroAddress } from "viem";
 import type { Address } from "viem";
-import { parseTokenInput } from "./format";
+import { parseTokenInput, tokenInputError } from "./format";
 
 export interface AllowanceFormInput {
   readonly agent: string;
@@ -40,6 +40,9 @@ export interface AllowanceFormContext {
   readonly operatorUntil: number | undefined;
 }
 
+/** Shortest expiry the form accepts: the allowance must still be in the future when the transaction is mined. */
+export const MIN_EXPIRY_SECONDS = 300;
+
 export function validateAllowanceForm(input: AllowanceFormInput, ctx: AllowanceFormContext): AllowanceFormResult {
   const errors: FieldErrors = {};
   const warnings: string[] = [];
@@ -55,9 +58,9 @@ export function validateAllowanceForm(input: AllowanceFormInput, ctx: AllowanceF
   }
 
   const perTx = parseTokenInput(input.perTxCap);
-  if (perTx === undefined) errors.perTxCap = "A positive amount, up to 6 decimals.";
+  if (perTx === undefined) errors.perTxCap = tokenInputError(input.perTxCap);
   const period = parseTokenInput(input.periodCap);
-  if (period === undefined) errors.periodCap = "A positive amount, up to 6 decimals.";
+  if (period === undefined) errors.periodCap = tokenInputError(input.periodCap);
   if (perTx !== undefined && period !== undefined && perTx > period) {
     warnings.push("The per-payment cap is above the period budget: the budget will be the effective limit.");
   }
@@ -66,14 +69,19 @@ export function validateAllowanceForm(input: AllowanceFormInput, ctx: AllowanceF
     errors.periodSeconds = "Choose a period length.";
   }
 
-  const days = Number(input.expiresInDays);
-  if (!Number.isFinite(days) || days <= 0 || days > 365) errors.expiresInDays = "Between a fraction of a day and 365 days.";
-  const expiresAt = ctx.nowSeconds + Math.round(days * 86400);
+  // Plain decimals only, like the caps: no exponents ("1e1"), hex or signs.
+  const d = input.expiresInDays.trim();
+  const days = /^(\d+(\.\d+)?|\.\d+)$/.test(d) ? Number(d) : NaN;
+  const expirySeconds = Math.round(days * 86400);
+  if (!Number.isFinite(days)) errors.expiresInDays = "A number of days, e.g. 2 or 0.5.";
+  else if (expirySeconds < MIN_EXPIRY_SECONDS || days > 365) errors.expiresInDays = "From 5 minutes (0.0035 days) to 365 days.";
+  const expiresAt = ctx.nowSeconds + expirySeconds;
   if (!errors.expiresInDays && ctx.operatorUntil !== undefined && expiresAt > ctx.operatorUntil) {
     warnings.push("This allowance outlives your operator authorization: payments stop when the authorization expires unless you renew it.");
   }
 
-  const maxPayments = Number(input.maxPayments);
+  const m = input.maxPayments.trim();
+  const maxPayments = /^\d+$/.test(m) ? Number(m) : NaN;
   if (!Number.isInteger(maxPayments) || maxPayments < 1 || maxPayments > 65535) errors.maxPayments = "A whole number from 1 to 65535.";
   else if (maxPayments > 50) warnings.push("A high payment count lets an agent probe its caps faster (each attempt is one comparison).");
 

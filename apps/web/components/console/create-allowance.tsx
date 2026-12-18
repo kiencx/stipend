@@ -27,6 +27,8 @@ const DEFAULTS: AllowanceFormInput = {
   gasForAgent: "0",
 };
 
+const FORBIDDEN_AGENTS = [ADDRESSES.stipend, ADDRESSES.token, ADDRESSES.faucet];
+
 export function CreateAllowanceForm({
   owner,
   walletClient,
@@ -56,16 +58,8 @@ export function CreateAllowanceForm({
   const [created, setCreated] = useState<{ id: bigint; agent: Address }>();
   const nowSeconds = useNowSeconds(30_000);
 
-  const result = useMemo(
-    () =>
-      validateAllowanceForm(input, {
-        owner,
-        forbidden: [ADDRESSES.stipend, ADDRESSES.token, ADDRESSES.faucet],
-        nowSeconds,
-        operatorUntil,
-      }),
-    [input, owner, operatorUntil, nowSeconds],
-  );
+  // The ticking clock only refreshes errors and warnings; the expiry sent is computed at the time of the submit.
+  const result = useMemo(() => validateAllowanceForm(input, { owner, forbidden: FORBIDDEN_AGENTS, nowSeconds, operatorUntil }), [input, owner, operatorUntil, nowSeconds]);
   const errors = touched && !result.ok ? result.errors : {};
   const set = (k: keyof AllowanceFormInput) => (e: { target: { value: string } }) =>
     setInput((s) => ({ ...s, [k]: k === "periodSeconds" ? Number(e.target.value) : e.target.value }));
@@ -81,8 +75,9 @@ export function CreateAllowanceForm({
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
-        if (!result.ok) return;
-        const p = result.params;
+        const fresh = validateAllowanceForm(input, { owner, forbidden: FORBIDDEN_AGENTS, nowSeconds: Math.floor(Date.now() / 1000), operatorUntil });
+        if (!fresh.ok) return;
+        const p = fresh.params;
         void run.run(async (ctl) => {
           ctl.step("encrypt", "Encrypting both caps in your browser (one proof)");
           const o = await ownerClient(walletClient, ctl, "allowance");

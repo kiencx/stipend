@@ -40,10 +40,17 @@
 
 @layer base {
   html {
+    /* Anchor targets land below the sticky header: 64 px, plus the compact nav row (about 46 px) below lg. */
+    scroll-padding-top: 7.5rem;
     background: var(--color-paper);
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  @media (width >= 64rem) {
+    html {
+      scroll-padding-top: 6rem;
+    }
   }
   body {
     font-family: var(--font-sans);

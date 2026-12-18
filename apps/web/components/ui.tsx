@@ -145,7 +145,7 @@ export function Field({
       </label>
       {children}
       {error ? (
-        <p id={`${htmlFor}-error`} role="alert" className="text-[12px] text-seal-ink">
+        <p id={`${htmlFor}-error`} role="alert" className="text-[12px] text-seal-ink [overflow-wrap:anywhere]">
           {error}
         </p>
       ) : hint ? (

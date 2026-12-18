@@ -35,18 +35,19 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
           <FheStatusPill />
           <ConnectButton align="right" />
         </div>
       </div>
-      <nav aria-label="Main (compact)" className="flex gap-1 overflow-x-auto border-t border-line/60 px-3 py-2 lg:hidden">
+      {/* Fits 375 px wide phones (about 355 px of links); narrower screens scroll it sideways. */}
+      <nav aria-label="Main (compact)" className="flex justify-between gap-0.5 overflow-x-auto border-t border-line/60 px-2 py-2 sm:justify-start sm:gap-1 sm:px-3 lg:hidden">
         {NAV.map((n) => (
           <Link
             key={n.href}
             href={n.href}
             aria-current={active(n.href) ? "page" : undefined}
-            className={cx("shrink-0 rounded-full px-3 py-1 text-[13px] text-ink-2", active(n.href) ? "bg-ink text-paper" : "bg-paper-2")}
+            className={cx("shrink-0 rounded-full px-1.5 py-1 text-[12px] text-ink-2 sm:px-3 sm:text-[13px]", active(n.href) ? "bg-ink text-paper" : "bg-paper-2")}
           >
             {n.label}
           </Link>

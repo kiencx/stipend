@@ -67,7 +67,9 @@ export function AllowanceCard({ row, owner, walletClient }: { row: AllowanceRow;
         </div>
       </div>
       <div role="tabpanel" id={`panel-${id}-${tab}`} aria-labelledby={`tab-${id}-${tab}`} className="p-5 lg:min-h-[22rem]" data-testid="allowance-panel">
-        {tab === "overview" && <Overview row={row} owner={owner} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} now={now} />}
+        {tab === "overview" && (
+          <Overview row={row} owner={owner} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} ended={status.key === "revoked" || status.key === "expired" ? status.label : undefined} now={now} />
+        )}
         {tab === "payments" && <Payments row={row} owner={owner} walletClient={walletClient} />}
         {tab === "settings" && <Settings row={row} owner={owner} walletClient={walletClient} />}
       </div>
@@ -90,6 +92,7 @@ function Overview({
   walletClient,
   periodUsed,
   periodEndsAt,
+  ended,
   now,
 }: {
   row: AllowanceRow;
@@ -97,6 +100,8 @@ function Overview({
   walletClient: WalletClient;
   periodUsed: number;
   periodEndsAt: number;
+  /** "Revoked" or "Expired": no period starts again. */
+  ended?: string;
   now: number;
 }) {
   const run = useRunner();
@@ -126,7 +131,7 @@ function Overview({
               {periodUsed} of {row.maxPaymentsPerPeriod}
             </span>
           </Fact>
-          <Fact label="Period resets">{relativeTime(periodEndsAt, now)}</Fact>
+          <Fact label="Period resets">{ended ? <span className="text-muted">Never ({ended.toLowerCase()})</span> : relativeTime(periodEndsAt, now)}</Fact>
           <Fact label="Expires">{formatDate(row.expiry)}</Fact>
           <Fact label="Merchant allowlist">{row.allowlistEnabled ? "On" : "Off (any merchant)"}</Fact>
           <Fact label="Viewers">{row.viewers.length === 0 ? "None" : row.viewers.map((v) => <AddressLink key={v} address={v} />)}</Fact>
@@ -306,6 +311,9 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
   const [merchant, setMerchant] = useState("");
   const [removeOperator, setRemoveOperator] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  /** Which viewer / allowlist button started the running action, so only that one shows a spinner. */
+  const [viewerAction, setViewerAction] = useState<string>();
+  const [merchantAction, setMerchantAction] = useState<string>();
   const demoMerchant = catalog.data?.payTo;
   const demoAllowed = useQuery({
     queryKey: ["merchant-allowed", row.id.toString(), demoMerchant],
@@ -316,7 +324,15 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
   const perTx = parseTokenInput(caps.perTx);
   const period = parseTokenInput(caps.period);
 
-  if (terminal) return <p className="text-sm text-muted">This allowance is revoked. Revocation is permanent; create a new allowance instead.</p>;
+  if (terminal) {
+    return (
+      <div>
+        <p className="text-sm text-muted">This allowance is revoked. Revocation is permanent; create a new allowance instead.</p>
+        {/* Revoking from this tab: keep its steps and transaction links in view. */}
+        <RunSteps steps={revokeRun.steps} error={revokeRun.error} />
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -325,12 +341,15 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
           Change caps
         </h4>
         <p className="mt-1 text-[13px] text-muted">New caps are encrypted in your browser. Spending so far is kept.</p>
+        <p className="mt-1 text-[12px] text-muted" id={`caps-hint-${row.id}`}>
+          Enter both caps: both are replaced together. The current values are encrypted; decrypt them on the Overview tab.
+        </p>
         <div className="mt-3 grid grid-cols-2 gap-3">
           <Field label="Per-payment cap" htmlFor={`ptx-${row.id}`}>
-            <input id={`ptx-${row.id}`} inputMode="decimal" className={inputClass} value={caps.perTx} onChange={(e) => setCaps((c) => ({ ...c, perTx: e.target.value }))} placeholder="e.g. 5" />
+            <input id={`ptx-${row.id}`} inputMode="decimal" className={inputClass} value={caps.perTx} onChange={(e) => setCaps((c) => ({ ...c, perTx: e.target.value }))} placeholder="New cap, e.g. 5" aria-describedby={`caps-hint-${row.id}`} />
           </Field>
           <Field label="Budget per period" htmlFor={`pc-${row.id}`}>
-            <input id={`pc-${row.id}`} inputMode="decimal" className={inputClass} value={caps.period} onChange={(e) => setCaps((c) => ({ ...c, period: e.target.value }))} placeholder="e.g. 12" />
+            <input id={`pc-${row.id}`} inputMode="decimal" className={inputClass} value={caps.period} onChange={(e) => setCaps((c) => ({ ...c, period: e.target.value }))} placeholder="New budget, e.g. 12" aria-describedby={`caps-hint-${row.id}`} />
           </Field>
         </div>
         <Button
@@ -394,13 +413,15 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
                 size="sm"
                 variant="ghost"
                 disabled={viewerRun.busy}
-                onClick={() =>
+                busy={viewerRun.busy && viewerAction === `remove-${v}`}
+                onClick={() => {
+                  setViewerAction(`remove-${v}`);
                   void viewerRun.run(async (ctl) => {
                     const o = await ownerClient(walletClient, ctl, "viewer removal");
                     await o.removeViewer(row.id, v);
                     await refresh();
-                  })
-                }
+                  });
+                }}
               >
                 Remove
               </Button>
@@ -417,14 +438,16 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
               size="sm"
               variant="outline"
               disabled={!isAddress(viewer.trim()) || viewerRun.busy}
-              onClick={() =>
+              busy={viewerRun.busy && viewerAction === "add"}
+              onClick={() => {
+                setViewerAction("add");
                 void viewerRun.run(async (ctl) => {
                   const o = await ownerClient(walletClient, ctl, "viewer");
                   await o.addViewer(row.id, getAddress(viewer.trim()));
                   setViewer("");
                   await refresh();
-                })
-              }
+                });
+              }}
             >
               Add
             </Button>
@@ -446,13 +469,15 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
             size="sm"
             variant="outline"
             disabled={merchantRun.busy}
-            onClick={() =>
+            busy={merchantRun.busy && merchantAction === "toggle"}
+            onClick={() => {
+              setMerchantAction("toggle");
               void merchantRun.run(async (ctl) => {
                 const o = await ownerClient(walletClient, ctl, "allowlist change");
                 await o.setAllowlistEnabled(row.id, !row.allowlistEnabled);
                 await refresh();
-              })
-            }
+              });
+            }}
           >
             {row.allowlistEnabled ? "Turn off" : "Turn on"}
           </Button>
@@ -465,13 +490,15 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
               size="sm"
               variant="ghost"
               disabled={merchantRun.busy || demoAllowed.data === undefined}
-              onClick={() =>
+              busy={merchantRun.busy && merchantAction === "demo"}
+              onClick={() => {
+                setMerchantAction("demo");
                 void merchantRun.run(async (ctl) => {
                   const o = await ownerClient(walletClient, ctl, "allowlist change");
                   await o.setMerchants(row.id, [{ merchant: demoMerchant, allowed: !demoAllowed.data }]);
                   await demoAllowed.refetch();
-                })
-              }
+                });
+              }}
             >
               {demoAllowed.data ? "Unlist" : "List it"}
             </Button>
@@ -486,13 +513,17 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
             size="sm"
             variant="outline"
             disabled={!isAddress(merchant.trim()) || merchantRun.busy}
-            onClick={() =>
+            busy={merchantRun.busy && merchantAction === "custom"}
+            onClick={() => {
+              setMerchantAction("custom");
               void merchantRun.run(async (ctl) => {
                 const o = await ownerClient(walletClient, ctl, "allowlist change");
                 await o.setMerchants(row.id, [{ merchant: getAddress(merchant.trim()), allowed: true }]);
                 setMerchant("");
-              })
-            }
+                // The address may be the demo merchant: refresh its listed / not listed line.
+                if (demoMerchant) await demoAllowed.refetch();
+              });
+            }}
           >
             List
           </Button>

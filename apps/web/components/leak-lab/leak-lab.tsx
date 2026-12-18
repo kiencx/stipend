@@ -145,7 +145,7 @@ export function LeakLab({ recorded }: { recorded: LabRun | null }) {
 
       {mode === "live" && mounted && <LivePanel onView={setLive} view={live} />}
 
-      <div ref={columnsRef} className="scroll-mt-24">
+      <div ref={columnsRef}>
         {view && <Columns view={view} />}
       </div>
 

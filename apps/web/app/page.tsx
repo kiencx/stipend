@@ -96,7 +96,7 @@ quote   = max(listPrice, ceiling * 0.9)`}
       </section>
 
       {/* How it works */}
-      <section id="how" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-20 sm:px-6">
+      <section id="how" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <Eyebrow>How Stipend works</Eyebrow>
         <h2 className="mt-3 max-w-3xl font-display text-3xl font-medium tracking-tight sm:text-4xl">A policy contract between your wallet and your agent.</h2>
         <ol className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-4">

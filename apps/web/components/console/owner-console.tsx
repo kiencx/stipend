@@ -40,16 +40,11 @@ export function OwnerConsole() {
     forgetAccounts(keep);
   }, [address]);
 
-  if (status === "connecting") {
-    return (
-      <Card className="p-8 text-sm text-ink-2" role="status">
-        <strong>Approve the connection in your wallet.</strong> If no window appeared, click the wallet&apos;s icon in the browser toolbar.
-      </Card>
-    );
-  }
   if (!mounted || status === "reconnecting" || (reconnectPending && status !== "connected")) {
     return <Card className="p-8 text-sm text-muted">Looking for your wallet…</Card>;
   }
+  // Also while "connecting": the prompt (and its ConnectButton) stays mounted, so a rejected connection or a refused
+  // network switch is reported by the button; unmounting it would drop that message.
   if (status !== "connected" || !address) return <ConnectPrompt />;
   if (chainId !== CHAIN_ID) {
     return (
@@ -74,18 +69,18 @@ function ConnectPrompt() {
           the built-in faucet. Nothing here touches mainnet.
         </p>
         <div className="mt-6">
-          <ConnectButton size="lg" />
+          <ConnectButton size="lg" connectingNote />
         </div>
       </div>
       <ul className="space-y-3 text-[14px] text-ink-2">
-        <li className="flex gap-3">
-          <Badge tone="ink">1</Badge> Claim 100 test {TOKEN_SYMBOL} into your encrypted balance.
+        <li className="flex items-start gap-3">
+          <Badge tone="ink" className="shrink-0">1</Badge> Claim 100 test {TOKEN_SYMBOL} into your encrypted balance.
         </li>
-        <li className="flex gap-3">
-          <Badge tone="ink">2</Badge> Authorize Stipend as a short-lived operator. Funds stay in your wallet.
+        <li className="flex items-start gap-3">
+          <Badge tone="ink" className="shrink-0">2</Badge> Authorize Stipend as a short-lived operator. Funds stay in your wallet.
         </li>
-        <li className="flex gap-3">
-          <Badge tone="ink">3</Badge> Create an allowance for an agent: caps are encrypted in this browser before they leave it.
+        <li className="flex items-start gap-3">
+          <Badge tone="ink" className="shrink-0">3</Badge> Create an allowance for an agent: caps are encrypted in this browser before they leave it.
         </li>
         <li className="text-[13px] text-muted">
           No tBNB? <ExternalLink href={TBNB_FAUCET_URL}>BNB Chain testnet faucet</ExternalLink>.
@@ -121,7 +116,12 @@ function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient:
           <FundsStep owner={owner} walletClient={walletClient} />
           <AuthorizeStep owner={owner} walletClient={walletClient} />
           <StepCard id="create" n={3} title="Create an allowance" done={count > 0} doneLabel={`${count} created`}>
-            {count > 0 && !createOpen ? (
+            {allowances.isPending && !createOpen ? (
+              // Until the list is read, an owner who already has allowances would see the form flash open, then fold.
+              <p className="text-[13px] text-muted" role="status" data-testid="create-loading">
+                Checking your allowances…
+              </p>
+            ) : count > 0 && !createOpen ? (
               <div className="flex flex-1 flex-col" data-testid="create-folded">
                 <p className="text-[14px] text-ink-2">
                   You have {count === 1 ? "an allowance" : `${count} allowances`}; {count === 1 ? "it is" : "they are"} listed below with
@@ -169,7 +169,7 @@ function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient:
 
 export function StepCard({ id, n, title, done, doneLabel, children }: { id?: string; n: number; title: string; done: boolean; doneLabel?: string; children: ReactNode }) {
   return (
-    <li id={id} className={cx("flex scroll-mt-24 flex-col rounded-[var(--radius-card)] border bg-card p-5 shadow-[var(--shadow-card)]", done ? "border-moss/40" : "border-line")}>
+    <li id={id} className={cx("flex flex-col rounded-[var(--radius-card)] border bg-card p-5 shadow-[var(--shadow-card)]", done ? "border-moss/40" : "border-line")}>
       <div className="flex items-center gap-3">
         <span aria-hidden className={cx("grid size-8 place-items-center rounded-full font-display text-lg", done ? "bg-moss text-white" : "bg-ink text-paper")}>
           {done ? "✓" : n}

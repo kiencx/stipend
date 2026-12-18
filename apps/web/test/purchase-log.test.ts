@@ -58,6 +58,20 @@ describe("purchase log", () => {
     expect(l.outcome).toBe("error");
   });
 
+  it("a payment refused in simulation: encryption done, the transaction failed as not sent", () => {
+    const l = play([
+      { type: "payment_required", invoice, status: 402 },
+      { type: "encrypting" },
+      { type: "blocked", simulated: true, message: "The owner paused this allowance." },
+    ]);
+    expect(l.outcome).toBe("blocked");
+    expect(l.steps.map((s) => s.status)).toEqual(["done", "done", "failed", "skipped", "skipped"]);
+    const enc = l.steps.find((s) => s.key === "encrypt")!;
+    expect(enc.endedAt).toBeDefined();
+    expect(l.steps.find((s) => s.key === "tx")!.detail).toMatch(/^Simulated, not sent/);
+    expect(l.steps.find((s) => s.key === "tx")!.txHash).toBeUndefined();
+  });
+
   it("never stores the invoice secret", () => {
     const l = play([{ type: "payment_required", invoice: { ...invoice, secret: "0xsecret" } as never, status: 402 }]);
     expect(JSON.stringify(l)).not.toContain("0xsecret");
