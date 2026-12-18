@@ -5,7 +5,7 @@ import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {EncryptedInput} from "@fhevm/forge/LibEncryptedInput.sol";
 import {FhevmHCUMeter} from "@fhevm/forge/IFhevm.sol";
 import {IACL} from "@fhevm/forge/interfaces/IACL.sol";
-import {euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {ebool, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 
 import {Stipend} from "../../src/Stipend.sol";
 import {StipendFaucet} from "../../src/StipendFaucet.sol";
@@ -217,6 +217,24 @@ contract StipendForkTest is TestFhevm {
         _measure("pay() steady state", id, 10e6);
         vm.warp(block.timestamp + DAY);
         _measure("pay() with period rollover", id, 10e6);
+    }
+
+    function test_fork_hcuAndGas_tripwire() public {
+        uint256 id = _create(50e6, 120e6);
+        resetHCU();
+        vm.prank(owner);
+        stipend.setTripwire(id, true);
+        emit log_named_uint("setTripwire(true): HCU tx", lastHCU().transaction);
+        _measure("pay() tripwire, first payment, fresh merchant", id, 10e6);
+        _measure("pay() tripwire, steady state", id, 10e6);
+        _measure("pay() tripwire, refused (trips)", id, 60e6);
+        vm.warp(block.timestamp + DAY);
+        _measure("pay() tripwire, with period rollover", id, 10e6);
+        assertTrue(decrypt(_armedOf(id), address(stipend), ownerKey), "re-armed by the rollover");
+    }
+
+    function _armedOf(uint256 id) internal view returns (ebool armed) {
+        (, armed) = stipend.getTripwireState(id);
     }
 
     function _measure(string memory label, uint256 id, uint64 amount) internal {

@@ -72,12 +72,14 @@ contract Stipend is ZamaBscConfig {
         bool paused;
         bool revoked; // terminal
         bool allowlistEnabled;
+        bool tripwire; // public: whether a refused payment locks the rest of the period (see `setTripwire`)
         // encrypted state
         euint64 perTxCap;
         euint64 periodCap;
         euint64 spentInPeriod;
         euint64 lifetimeSpent;
         address[] viewers;
+        ebool armed; // tripwire state: true until a payment in this period is refused by a cap; set while `tripwire`
     }
 
     /// @notice Public view of an allowance (everything except the encrypted handles and the viewers).
@@ -131,6 +133,10 @@ contract Stipend is ZamaBscConfig {
     event ViewerAdded(uint256 indexed id, address indexed viewer);
     event ViewerRemoved(uint256 indexed id, address indexed viewer);
     event PeriodStarted(uint256 indexed id, uint48 periodStart);
+    /// @notice The owner turned the tripwire on or off. Turning it on (re)arms it.
+    event TripwireSet(uint256 indexed id, bool enabled);
+    /// @notice The owner re-armed the tripwire for the rest of the current period.
+    event TripwireRearmed(uint256 indexed id);
     /// @notice One payment attempt. `transferred` is the amount that actually moved (an encrypted zero when a cap
     ///         or the owner's balance refused it). Merchants verify `stipend`, `merchant`, `invoiceId` and decrypt
     ///         `transferred` with the token as the decryption context.
@@ -157,6 +163,7 @@ contract Stipend is ZamaBscConfig {
     error AllowanceRevoked(uint256 id);
     error AllowancePaused(uint256 id);
     error AllowanceNotPaused(uint256 id);
+    error TripwireNotEnabled(uint256 id);
     error AllowanceExpired(uint256 id, uint48 expiry);
     error InvalidMerchant(address merchant);
     error MerchantNotAllowed(uint256 id, address merchant);
@@ -319,6 +326,31 @@ contract Stipend is ZamaBscConfig {
         emit Unpaused(id);
     }
 
+    /// @notice Turn the tripwire on or off. While it is on, the first payment in a period that a cap refuses
+    ///         locks the rest of that period: every later payment in the period moves an encrypted zero, whatever
+    ///         its amount. The lock is encrypted. The agent and merchants see the same zero receipts they would see
+    ///         for any refusal, so they cannot tell a locked period from a payment over the cap. Only the owner and
+    ///         viewers can decrypt the state (`getTripwireState`). A new period re-arms it.
+    /// @dev Defence against cap probing (docs/security-review.md, R3): without it, a binary search over the caps
+    ///      gets up to `maxPaymentsPerPeriod` answers per period; with it, at most one refusal per period, so finding
+    ///      a cap takes about log2(range) PERIODS. The cost: an honest payment over the cap also locks the period.
+    ///      Whether the tripwire is on is public; whether it has tripped is not. Turning it on arms it.
+    function setTripwire(uint256 id, bool enabled) external {
+        Allowance storage a = _ownedActive(id);
+        a.tripwire = enabled;
+        if (enabled) _rearm(a);
+        emit TripwireSet(id, enabled);
+    }
+
+    /// @notice Re-arm a tripped tripwire for the rest of the current period (for example after raising a cap).
+    /// @dev Public by nature: an agent that sees this call can guess the tripwire had tripped.
+    function rearmTripwire(uint256 id) external {
+        Allowance storage a = _ownedActive(id);
+        if (!a.tripwire) revert TripwireNotEnabled(id);
+        _rearm(a);
+        emit TripwireRearmed(id);
+    }
+
     /// @notice Permanently disable the allowance. Viewers can still be managed, nothing else.
     /// @dev Does NOT remove this contract as the owner's token operator (it cannot: `setOperator` acts for
     ///      msg.sender). Other allowances of the same owner keep working. To withdraw the operator entirely, the owner
@@ -349,6 +381,7 @@ contract Stipend is ZamaBscConfig {
         FHE.allow(a.periodCap, viewer);
         FHE.allow(a.spentInPeriod, viewer);
         FHE.allow(a.lifetimeSpent, viewer);
+        if (FHE.isInitialized(a.armed)) FHE.allow(a.armed, viewer);
         emit ViewerAdded(id, viewer);
     }
 
@@ -432,6 +465,15 @@ contract Stipend is ZamaBscConfig {
     {
         Allowance storage a = _existing(id);
         return (a.perTxCap, a.periodCap, a.spentInPeriod, a.lifetimeSpent);
+    }
+
+    /// @notice Whether the tripwire is on (public) and its encrypted state: true while armed, false once a payment in
+    ///         the current period was refused by a cap. Decrypt with THIS contract as the decryption context; only
+    ///         the owner and viewers can. The handle is zero while the tripwire has never been turned on. While
+    ///         `periodElapsed`, it still describes the previous period.
+    function getTripwireState(uint256 id) external view returns (bool enabled, ebool armed) {
+        Allowance storage a = _existing(id);
+        return (a.tripwire, a.armed);
     }
 
     function getViewers(uint256 id) external view returns (address[] memory) {
@@ -530,6 +572,8 @@ contract Stipend is ZamaBscConfig {
             a.paymentsInPeriod = 0;
             // Fresh per-allowance zero. It is an intermediate: `_recordPayment` stores and grants the sum.
             a.spentInPeriod = FHE.sub(a.periodCap, a.periodCap);
+            // Fresh per-allowance true, also an intermediate: `_approvedAmount` stores and grants the next state.
+            if (a.tripwire) a.armed = FHE.eq(a.periodCap, a.periodCap);
             emit PeriodStarted(id, newStart);
         }
         if (a.paymentsInPeriod >= a.maxPaymentsPerPeriod) revert PaymentLimitReached(id, a.maxPaymentsPerPeriod);
@@ -539,11 +583,27 @@ contract Stipend is ZamaBscConfig {
     /// @dev approved = amount if (amount <= perTxCap && amount <= room) else 0, with
     ///      room = periodCap - min(spentInPeriod, periodCap). The `min` makes `room` saturate at 0 when the owner
     ///      lowered the period cap below what was already spent, so the subtraction never wraps.
+    ///      With the tripwire on, ok = armed && withinCaps and the new `armed` is that same `ok`: one refusal keeps
+    ///      `armed` false (and every later `ok` false) until a new period or `rearmTripwire`. One extra `and`; the
+    ///      stored handle changes on every payment whatever the outcome, so its identity reveals nothing.
     function _approvedAmount(Allowance storage a, euint64 amount) private returns (euint64) {
         euint64 periodCap = a.periodCap;
         euint64 room = FHE.sub(periodCap, FHE.min(a.spentInPeriod, periodCap));
         ebool ok = FHE.and(FHE.le(amount, a.perTxCap), FHE.le(amount, room));
+        if (a.tripwire) {
+            ok = FHE.and(a.armed, ok);
+            a.armed = ok;
+            _grantOwnerAndViewers(a, ok);
+        }
         return FHE.select(ok, amount, FHE.asEuint64(0));
+    }
+
+    /// @dev Fresh per-allowance true `eq(periodCap, periodCap)`: like the accumulator seed, only holders of
+    ///      `periodCap` can have the executor compute it.
+    function _rearm(Allowance storage a) private {
+        ebool armed = FHE.eq(a.periodCap, a.periodCap);
+        a.armed = armed;
+        _grantOwnerAndViewers(a, armed);
     }
 
     /// @dev Adds what actually moved to both accumulators and shares the receipt.
@@ -568,6 +628,15 @@ contract Stipend is ZamaBscConfig {
     }
 
     function _grantOwnerAndViewers(Allowance storage a, euint64 h) private {
+        FHE.allowThis(h);
+        FHE.allow(h, a.owner);
+        address[] storage viewers = a.viewers;
+        for (uint256 i = 0; i < viewers.length; ++i) {
+            FHE.allow(h, viewers[i]);
+        }
+    }
+
+    function _grantOwnerAndViewers(Allowance storage a, ebool h) private {
         FHE.allowThis(h);
         FHE.allow(h, a.owner);
         address[] storage viewers = a.viewers;

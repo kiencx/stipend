@@ -28,7 +28,7 @@ lifetimeSpent = transferred + lifetimeSpent
 
 Public checks, in order: allowance exists, caller is the agent, not revoked, not paused, `block.timestamp < expiry`, merchant is not `0`/Stipend, merchant on the allowlist when it is enabled, `(id, merchant, invoiceId)` not used before (then marked used), period rollover, `paymentsInPeriod < maxPaymentsPerPeriod` (refused zero-amount attempts count too).
 
-Owner functions: `updateCaps` (keeps spending), `setMerchants`, `setAllowlistEnabled`, `pause`, `unpause`, `revoke` (terminal), `addViewer` / `removeViewer` (max 3). Views: `getAllowance`, `getEncryptedState`, `getViewers`, `isMerchantAllowed`, `isInvoiceUsed`.
+Owner functions: `updateCaps` (keeps spending), `setMerchants`, `setAllowlistEnabled`, `pause`, `unpause`, `setTripwire` / `rearmTripwire`, `revoke` (terminal), `addViewer` / `removeViewer` (max 3). Views: `getAllowance`, `getEncryptedState`, `getTripwireState`, `getViewers`, `isMerchantAllowed`, `isInvoiceUsed`.
 
 ## Who can decrypt what
 
@@ -37,12 +37,19 @@ Owner functions: `updateCaps` (keeps spending), `setMerchants`, `setAllowlistEna
 | Data | Owner | Agent | Merchant | Viewer | Outsider |
 |---|---|---|---|---|---|
 | Per-payment cap, period cap | Yes | **Cannot decrypt (enforced by the ACL)**; can only infer by paying (see below) | No | Yes (caps current when added, and every later cap) | No |
+| Tripwire state (`armed`, when the tripwire is on) | Yes | No (it sees only 0 receipts) | No | Yes | No |
 | Spent in period, lifetime spent | Yes | No ACL access, **but not secret from the agent**: it knows every amount it asked for and can decrypt every receipt, so it can sum them | No (it knows its own receipts) | Yes (from the moment it is added) | No |
 | One payment's amount (`transferred`) | Yes | Yes (its own payments) | Yes (what it received) | Yes, for payments made while it is a viewer | No |
 | Whether a payment succeeded | Yes | Yes | Yes | Yes | No |
 | Owner, agent, merchant addresses; timing; payment count; invoice ids; handles | Public | Public | Public | Public | Public |
 
-The headline property is the first row: **the agent cannot decrypt its caps.** It does not hold them, so a prompt-injected agent cannot simply read them out. It CAN learn them by spending attempts: every receipt it decrypts is either the amount or 0, so each payment answers one comparison against the caps. A binary search needs about log2(range) attempts (an internal review recovered an exact per-payment cap in 27 payments over 3 periods). `maxPaymentsPerPeriod` limits how fast this goes (at most that many attempts per period), not how much is eventually learned, and every successful attempt moves real funds to the chosen merchant. Owners who care should keep the allowlist on and `maxPaymentsPerPeriod` low.
+The headline property is the first row: **the agent cannot decrypt its caps.** It does not hold them, so a prompt-injected agent cannot simply read them out. It CAN learn them by spending attempts: every receipt it decrypts is either the amount or 0, so each payment answers one comparison against the caps. A binary search needs about log2(range) attempts (an internal review recovered an exact per-payment cap in 27 payments over 3 periods). `maxPaymentsPerPeriod` limits how fast this goes (at most that many attempts per period), not how much is eventually learned, and every successful attempt moves real funds to the chosen merchant. Owners who care should keep the allowlist on and `maxPaymentsPerPeriod` low, and can turn on the tripwire (next section).
+
+### Tripwire (against cap probing)
+
+`setTripwire(id, true)` stores an encrypted boolean `armed` (seeded as `eq(periodCap, periodCap)`, which only holders of `periodCap` can have computed). In `pay`, while the tripwire is on, `ok = armed AND withinCaps` and the new `armed` is that `ok`: the first payment in a period that a cap refuses keeps `armed` false, and every later payment of the period moves an encrypted zero whatever its amount. A rollover re-seeds it; `rearmTripwire` re-arms it within a period. `armed` is granted to the owner and viewers like the caps (decrypt with Stipend as the context) and never to the agent, the merchant or the token. The stored handle changes on every payment whatever the outcome, and a refused payment costs the same HCU as a paid one, so neither the handle nor the cost tells a tripped wire apart. What is public: whether the tripwire is on, and any `rearmTripwire` call.
+
+Effect, in the scenario of `test/unit/StipendTripwire.t.sol` (`test_probe_*`: per-payment cap 37.421337 known to be below 100.00, 10 payments per period): without the tripwire a binary search recovers the cap in 27 payments over 3 periods; with it, a prober that knows needs 11 periods, and one that does not reads the locked zeros as refusals and ends on 0.097655. It slows the search to about one refusal per period and gives the owner an alarm; it does not make probing impossible. Cost: an honest payment over a cap also locks the period (off by default).
 
 Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, `test_matrix_*`), `test/fork/StipendFork.t.sol` (`test_fork_fullFlowAndWhoDecryptsWhat`), and the live run. On chain the agent's decryption request was refused by `@fhevm/sdk`'s check against the real ACL (`AclUserDecryptionError`) before it reached the relayer; a refusal by the KMS itself was not exercised (`docs/deployment.md`).
 
@@ -50,7 +57,7 @@ Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, 
 
 | Handle | Decrypt with `contractAddress` = | Why |
 |---|---|---|
-| `perTxCap`, `periodCap`, `spentInPeriod`, `lifetimeSpent` (`getEncryptedState`) | **Stipend** | Stipend holds them persistently (`allowThis`). |
+| `perTxCap`, `periodCap`, `spentInPeriod`, `lifetimeSpent` (`getEncryptedState`), `armed` (`getTripwireState`, an `ebool`) | **Stipend** | Stipend holds them persistently (`allowThis`). |
 | `transferred` (from the `Payment` event or `pay`'s return value) | **the token** (cUSDCMock) | The token holds it persistently; Stipend only has transient access during `pay`. |
 
 ### Viewers
@@ -110,6 +117,9 @@ Measured by the real `HCULimit` on chain 97 and in `test_fork_hcuAndGas` (limits
 |---|---|---|
 | `pay` | 1,669,064 | 979,000 |
 | `pay` with period rollover | 1,831,064 | 1,141,000 |
+| `pay`, tripwire on (paid or refused alike) | 1,694,064 | 1,004,000 |
+| `pay`, tripwire on, with period rollover | 1,976,064 | 1,166,000 |
+| `setTripwire(true)` / `rearmTripwire` | 120,000 | |
 | `createAllowance` | 162,000 | |
 
 The fix for finding R1 adds one ACL read (no HCU) to `pay`.

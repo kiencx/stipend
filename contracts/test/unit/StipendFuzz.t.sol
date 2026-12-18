@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {euint64} from "encrypted-types/EncryptedTypes.sol";
+import {ebool, euint64} from "encrypted-types/EncryptedTypes.sol";
 import {IACL} from "@fhevm/forge/interfaces/IACL.sol";
 
 import {StipendTestBase} from "./StipendTestBase.sol";
@@ -19,6 +19,10 @@ import {Stipend} from "../../src/Stipend.sol";
 ///         I5  each transferred is either 0 or exactly the requested amount, and is the requested amount iff
 ///             amount <= perTxCap, amount <= room and amount <= owner balance;
 ///         I6  the agent is never allowed (persistently or transiently) on either cap.
+///         With the tripwire on (`testFuzz_randomSequenceTripwire`, which also re-arms at random), additionally:
+///         I5' a payment moves its amount iff the tripwire is armed AND it is within the caps AND the balance; a
+///             refusal by a cap (not by the balance) disarms it until the next period or a re-arm;
+///         I7  the owner's decryption of the tripwire state matches the model, and the agent is never allowed on it.
 contract StipendFuzzTest is StipendTestBase {
     /// forge-config: default.fuzz.runs = 256
     function testFuzz_singlePayment(uint64 perTx, uint64 period, uint64 amount, uint64 fund) public {
@@ -56,6 +60,8 @@ contract StipendFuzzTest is StipendTestBase {
         uint64 ownerStart;
         uint48 periodStart;
         bool paused;
+        bool tripwire;
+        bool armed; // model
     }
 
     uint256 private _seed;
@@ -76,6 +82,15 @@ contract StipendFuzzTest is StipendTestBase {
 
     /// forge-config: default.fuzz.runs = 64
     function testFuzz_randomSequence(uint256 seed) public {
+        _runSequence(seed, false);
+    }
+
+    /// forge-config: default.fuzz.runs = 64
+    function testFuzz_randomSequenceTripwire(uint256 seed) public {
+        _runSequence(seed, true);
+    }
+
+    function _runSequence(uint256 seed, bool tripwire) private {
         _seed = seed;
         Ghost memory g;
         g.perTx = uint64(_rand(100e6)) + 1;
@@ -84,10 +99,20 @@ contract StipendFuzzTest is StipendTestBase {
         g.ownerStart = _balance(owner);
         g.id = _createFull(owner, agent, g.perTx, g.period, DAY, uint48(block.timestamp + 365 days), type(uint16).max);
         g.periodStart = uint48(block.timestamp);
+        if (tripwire) {
+            vm.prank(owner);
+            stipend.setTripwire(g.id, true);
+            g.tripwire = true;
+            g.armed = true;
+        }
 
         for (uint256 step = 0; step < 14; step++) {
-            uint256 op = _rand(10);
-            if (op < 6) {
+            uint256 op = _rand(tripwire ? 11 : 10);
+            if (op == 10) {
+                vm.prank(owner);
+                stipend.rearmTripwire(g.id); // allowed while paused too: it only needs a non-revoked allowance
+                g.armed = true;
+            } else if (op < 6) {
                 _stepPay(g);
             } else if (op == 6) {
                 vm.warp(block.timestamp + _rand(2 * DAY));
@@ -122,10 +147,16 @@ contract StipendFuzzTest is StipendTestBase {
             g.periodStart = uint48(g.periodStart + elapsed - (elapsed % DAY));
             g.spentThisPeriod = 0;
             g.maxPeriodCapThisPeriod = g.period;
+            g.armed = true;
         }
         uint64 ownerBal = _balance(owner);
         uint64 room = g.period > g.spentThisPeriod ? g.period - g.spentThisPeriod : 0;
-        bool ok = amount <= g.perTx && amount <= room && amount <= ownerBal;
+        bool withinCaps = amount <= g.perTx && amount <= room;
+        bool ok = withinCaps && amount <= ownerBal;
+        if (g.tripwire) {
+            ok = ok && g.armed;
+            g.armed = g.armed && withinCaps;
+        }
 
         euint64 t = _payTo(g.id, agent, m, amount, _nextInvoice());
         uint64 moved = plaintextOf(t);
@@ -157,5 +188,10 @@ contract StipendFuzzTest is StipendTestBase {
         assertEq(plaintextOf(lifetime), g.totalTransferred, "I3 lifetime");
         assertFalse(IACL(acl).isAllowed(euint64.unwrap(perTx), agent), "I6 perTx");
         assertFalse(IACL(acl).isAllowed(euint64.unwrap(period), agent), "I6 period");
+        if (g.tripwire) {
+            (, ebool armed) = stipend.getTripwireState(g.id);
+            if (!stipend.getAllowance(g.id).periodElapsed) assertEq(plaintextOf(armed), g.armed, "I7 model");
+            assertFalse(IACL(acl).isAllowed(ebool.unwrap(armed), agent), "I7 agent");
+        }
     }
 }
