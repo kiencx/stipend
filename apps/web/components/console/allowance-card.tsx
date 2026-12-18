@@ -4,14 +4,16 @@ import { useState } from "react";
 import type { Address, Hex, WalletClient } from "viem";
 import { getAddress, isAddress } from "viem";
 import type { AllowanceRow, PaymentRow } from "@/lib/chain";
-import { isMerchantAllowed, listPayments, publicClient } from "@/lib/chain";
+import { getAllowanceRow, isMerchantAllowed, listPayments, publicClient } from "@/lib/chain";
 import { useCatalog } from "@/lib/catalog";
 import { ADDRESSES, TOKEN_SYMBOL } from "@/lib/config";
 import { useDemoAgent } from "@/lib/use-demo-agent";
 import { formatDate, formatToken, parseTokenInput, perPeriodPhrase, relativeTime, shortHex } from "@/lib/format";
 import { markDecrypted, wasDecrypted } from "@/lib/fhe-runtime";
 import { ownerClient, ownerFhe, withDecryptSteps } from "@/lib/owner-session";
+import { decryptGranted } from "@/lib/shared";
 import { allowanceStatus, currentPeriod } from "@/lib/status";
+import type { StatusKey } from "@/lib/status";
 import { useRunner } from "@/lib/use-runner";
 import { SealedValue, useNowSeconds } from "../client-ui";
 import type { SealState } from "../client-ui";
@@ -21,14 +23,13 @@ import { RunSteps } from "./run-steps";
 
 type Tab = "overview" | "payments" | "settings";
 
-interface Plain {
-  /** Handles at decryption time: a value is shown only while its handle is unchanged. */
+/** Values decrypted for the handles current at that time: a value is shown only while its handle is unchanged.
+ *  `undefined`: this account is not on the handle's ACL (not shared with it). */
+interface Plain extends Record<keyof AllowanceRow["handles"], bigint | undefined> {
   handles: AllowanceRow["handles"];
-  perTxCap: bigint;
-  periodCap: bigint;
-  spentInPeriod: bigint;
-  lifetimeSpent: bigint;
 }
+
+const statusTone = (key: StatusKey) => (key === "active" ? "moss" : key === "paused" ? "brass" : "seal");
 
 export function AllowanceCard({ row, owner, walletClient }: { row: AllowanceRow; owner: Address; walletClient: WalletClient }) {
   const [tab, setTab] = useState<Tab>("overview");
@@ -37,7 +38,7 @@ export function AllowanceCard({ row, owner, walletClient }: { row: AllowanceRow;
   const period = currentPeriod(row, now);
   const demo = useDemoAgent();
   const isDemo = demo.address?.toLowerCase() === row.agent.toLowerCase();
-  const tone = status.key === "active" ? "moss" : status.key === "paused" ? "brass" : "seal";
+  const tone = statusTone(status.key);
   const id = row.id.toString();
 
   return (
@@ -68,10 +69,37 @@ export function AllowanceCard({ row, owner, walletClient }: { row: AllowanceRow;
       </div>
       <div role="tabpanel" id={`panel-${id}-${tab}`} aria-labelledby={`tab-${id}-${tab}`} className="p-5 lg:min-h-[22rem]" data-testid="allowance-panel">
         {tab === "overview" && (
-          <Overview row={row} owner={owner} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} ended={status.key === "revoked" || status.key === "expired" ? status.label : undefined} now={now} />
+          <Overview role="owner" row={row} account={owner} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} ended={status.key === "revoked" || status.key === "expired" ? status.label : undefined} now={now} />
         )}
         {tab === "payments" && <Payments row={row} owner={owner} walletClient={walletClient} />}
         {tab === "settings" && <Settings row={row} owner={owner} walletClient={walletClient} />}
+      </div>
+    </Card>
+  );
+}
+
+/** Read-only card of an allowance shared with `viewer` (the connected wallet): public fields and decryption of the
+ *  caps and totals granted to it. No owner actions. */
+export function SharedAllowanceCard({ row, viewer, walletClient }: { row: AllowanceRow; viewer: Address; walletClient: WalletClient }) {
+  const now = useNowSeconds(15_000);
+  const status = allowanceStatus(row, now);
+  const period = currentPeriod(row, now);
+  const id = row.id.toString();
+  return (
+    <Card className="overflow-hidden" data-testid={`shared-allowance-${id}`}>
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
+        <h3 className="font-display text-xl">Allowance #{id}</h3>
+        <Badge tone={statusTone(status.key)}>{status.label}</Badge>
+        <Badge tone="neutral">Viewer · read-only</Badge>
+        <span className="text-[13px] text-muted">
+          owner <AddressLink address={row.owner} />
+        </span>
+        <span className="text-[13px] text-muted">
+          agent <AddressLink address={row.agent} />
+        </span>
+      </div>
+      <div className="p-5">
+        <Overview role="viewer" row={row} account={viewer} walletClient={walletClient} periodUsed={period.used} periodEndsAt={period.endsAt} ended={status.key === "revoked" || status.key === "expired" ? status.label : undefined} now={now} />
       </div>
     </Card>
   );
@@ -87,16 +115,20 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function Overview({
+  role,
   row,
-  owner,
+  account,
   walletClient,
   periodUsed,
   periodEndsAt,
   ended,
   now,
 }: {
+  /** "owner": the connected wallet owns the allowance; "viewer": it is one of its viewers. */
+  role: "owner" | "viewer";
   row: AllowanceRow;
-  owner: Address;
+  /** The connected wallet: it signs the decryption permit. */
+  account: Address;
   walletClient: WalletClient;
   periodUsed: number;
   periodEndsAt: number;
@@ -114,12 +146,12 @@ function Overview({
     { key: "lifetimeSpent", label: "Spent in total" },
   ];
   const sealState = (k: keyof AllowanceRow["handles"]): SealState =>
-    plain && plain.handles[k] === row.handles[k] ? "revealed" : run.busy ? "decrypting" : "sealed";
+    plain && plain.handles[k] === row.handles[k] ? (plain[k] === undefined ? "denied" : "revealed") : run.busy ? "decrypting" : "sealed";
   const stale = plain && fields.some((f) => plain.handles[f.key] !== row.handles[f.key]);
   // Survives navigation between pages (not a reload, not a wallet change that dropped the permit), so the card can
   // explain why the values are gone.
   const flagKey = `allowance:${row.id}`;
-  const decryptedBefore = !plain && wasDecrypted(owner, flagKey);
+  const decryptedBefore = !plain && wasDecrypted(account, flagKey);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
@@ -136,13 +168,15 @@ function Overview({
           <Fact label="Merchant allowlist">{row.allowlistEnabled ? "On" : "Off (any merchant)"}</Fact>
           <Fact label="Viewers">{row.viewers.length === 0 ? "None" : row.viewers.map((v) => <AddressLink key={v} address={v} />)}</Fact>
           <Fact label="Owner">
-            <AddressLink address={owner} />
+            <AddressLink address={row.owner} />
           </Fact>
         </dl>
       </div>
       <div className="rounded-xl bg-paper-2/70 p-4">
         <div className="flex items-center justify-between gap-3">
-          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-seal">Encrypted · only you and viewers can decrypt</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-seal">
+            {role === "owner" ? "Encrypted · only you and viewers can decrypt" : "Encrypted · the owner and its viewers can decrypt"}
+          </p>
         </div>
         <dl className="mt-3 space-y-2.5">
           {fields.map((f) => (
@@ -152,7 +186,13 @@ function Overview({
                 {f.note && plain && <span className="block text-[11px] text-muted">{f.note}</span>}
               </dt>
               <dd data-testid={`value-${f.key}`}>
-                <SealedValue handle={row.handles[f.key]} state={sealState(f.key)} value={plain ? formatToken(plain[f.key]) : undefined} unit={TOKEN_SYMBOL} />
+                <SealedValue
+                  handle={row.handles[f.key]}
+                  state={sealState(f.key)}
+                  value={plain?.[f.key] !== undefined ? formatToken(plain[f.key]!) : undefined}
+                  unit={TOKEN_SYMBOL}
+                  deniedLabel="not shared"
+                />
               </dd>
             </div>
           ))}
@@ -172,17 +212,31 @@ function Overview({
             onClick={() =>
               void run.run(async (ctl) => {
                 ctl.step("read", "Reading the current handles from chain");
-                const [fhe, { getEncryptedState, deployment }] = await Promise.all([ownerFhe(walletClient), import("@stipend/sdk")]);
-                // Fresh handles, not the cached row: spending changes with every payment.
-                const handles = await getEncryptedState(publicClient(), deployment, row.id);
-                void qc.invalidateQueries({ queryKey: ["allowances", owner] });
-                const values = await withDecryptSteps(ctl, owner, () =>
-                  fhe.decryptUint64(
-                    [handles.perTxCap, handles.periodCap, handles.spentInPeriod, handles.lifetimeSpent].map((handle) => ({ handle, contractAddress: ADDRESSES.stipend })),
-                  ),
-                );
-                setPlain({ handles, perTxCap: values[0]!, periodCap: values[1]!, spentInPeriod: values[2]!, lifetimeSpent: values[3]! });
-                markDecrypted(owner, flagKey);
+                const fhe = await ownerFhe(walletClient);
+                const decrypt = (hs: Hex[]) => fhe.decryptUint64(hs.map((handle) => ({ handle, contractAddress: ADDRESSES.stipend })));
+                if (role === "owner") {
+                  const { getEncryptedState, deployment } = await import("@stipend/sdk");
+                  // Fresh handles, not the cached row: spending changes with every payment.
+                  const handles = await getEncryptedState(publicClient(), deployment, row.id);
+                  void qc.invalidateQueries({ queryKey: ["allowances", account] });
+                  const values = await withDecryptSteps(ctl, account, () => decrypt([handles.perTxCap, handles.periodCap, handles.spentInPeriod, handles.lifetimeSpent]));
+                  setPlain({ handles, perTxCap: values[0]!, periodCap: values[1]!, spentInPeriod: values[2]!, lifetimeSpent: values[3]! });
+                  markDecrypted(account, flagKey);
+                  return;
+                }
+                // Viewer: re-read this allowance only (not the whole viewer scan) and put it in the shared list.
+                const fresh = await getAllowanceRow(row.id);
+                qc.setQueryData<{ rows: AllowanceRow[]; truncated: boolean }>(["shared", account], (d) => d && { ...d, rows: d.rows.map((r) => (r.id === fresh.id ? fresh : r)) });
+                // A value whose handle is not on this wallet's access list shows "not shared" instead of failing the rest.
+                const values = await withDecryptSteps(ctl, account, () => decryptGranted(fresh.handles, decrypt));
+                setPlain({ handles: fresh.handles, ...values });
+                const denied = fields.filter((f) => values[f.key] === undefined).length;
+                if (denied < fields.length) markDecrypted(account, flagKey);
+                if (denied > 0) {
+                  throw new Error(
+                    `This wallet is not on the access list of ${denied === fields.length ? "these values" : "the values marked \"not shared\""} at the block checked. If the owner has not removed it as a viewer, try again in a moment.`,
+                  );
+                }
               })
             }
           >

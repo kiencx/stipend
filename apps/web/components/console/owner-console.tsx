@@ -1,5 +1,6 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -7,12 +8,15 @@ import type { ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 import { parseEther } from "viem";
 import { useConnection, useWalletClient } from "wagmi";
-import { confidentialBalanceHandle, faucetStatus, listAllowances, operatorStatus, publicClient, rememberOperatorUntil, ZERO_HANDLE } from "@/lib/chain";
+import type { AllowanceRow } from "@/lib/chain";
+import { confidentialBalanceHandle, faucetStatus, listAllowances, listSharedAllowances, operatorStatus, publicClient, rememberOperatorUntil, ZERO_HANDLE } from "@/lib/chain";
+import { settledLayout } from "@/lib/shared";
+import type { ConsoleLayout } from "@/lib/shared";
 import { CHAIN_ID, TBNB_FAUCET_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { loadDemoAgentKey, demoAgentAddress } from "@/lib/demo-agent";
 import { forgetAccounts } from "@/lib/fhe-runtime";
 import { reconnectStore } from "@/lib/wallets";
-import { formatBnb, formatDate, formatToken, relativeTime } from "@/lib/format";
+import { errorMessage, formatBnb, formatDate, formatToken, relativeTime } from "@/lib/format";
 import { ownerClient, ownerFhe, useRefreshAfterTx, withDecryptSteps } from "@/lib/owner-session";
 import { useRunner } from "@/lib/use-runner";
 import { ADDRESSES } from "@/lib/config";
@@ -20,7 +24,7 @@ import { SealedValue, useMounted, useNowSeconds } from "../client-ui";
 import { ConnectButton } from "../connect-button";
 import { FheBanner } from "../fhe-status";
 import { Badge, Button, Card, ExternalLink, cx, inputClass } from "../ui";
-import { AllowanceCard } from "./allowance-card";
+import { AllowanceCard, SharedAllowanceCard } from "./allowance-card";
 import { CreateAllowanceForm } from "./create-allowance";
 import { RunSteps } from "./run-steps";
 
@@ -100,70 +104,157 @@ function OwnerWorkspace({ owner, walletClient }: { owner: Address; walletClient:
   // with ?create=demo-agent: the form opens with this tab's demo agent filled in.
   const [prefillDemo] = useState(() => search.get("create") === "demo-agent");
   const [createOpen, setCreateOpen] = useState(prefillDemo);
+  // Allowances whose owner added this wallet as a viewer (read-only). A wallet that owns none but views some sees
+  // them first, with the owner setup folded away.
+  const shared = useQuery({ queryKey: ["shared", owner], queryFn: () => listSharedAllowances(owner), refetchInterval: 60_000, retry: 0 });
+  // The layout is fixed once both lists are first read and never switches while mounted (a switch would remount the
+  // setup and the cards, dropping typed input, step logs and decrypted values). Until then: the usual owner layout,
+  // with step 3 waiting.
+  const [layout, setLayout] = useState<ConsoleLayout>();
+  const settled = settledLayout({ owned: allowances.data?.length, shared: shared.data?.rows.length, ownedPending: allowances.isPending, sharedPending: shared.isPending });
+  if (layout === undefined && settled !== undefined) setLayout(settled);
+  const folded = layout === "viewer";
+  const [setupOpen, setSetupOpen] = useState(prefillDemo);
   useEffect(() => {
+    // Again once the layout is fixed: the shared allowances may have been placed above the create step.
     if (prefillDemo) requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ block: "start" }));
-  }, [prefillDemo]);
+  }, [prefillDemo, layout]);
   const count = allowances.data?.length ?? 0;
+  const setup = (
+    <section aria-labelledby="setup-h">
+      <h2 id="setup-h" className="font-display text-2xl">
+        Get set up
+      </h2>
+      <p className="mt-1 text-sm text-muted">Three transactions, each with its own wallet prompt. Steps already done stay done.</p>
+      <ol className="mt-5 grid gap-5 lg:grid-cols-3 lg:items-start">
+        <FundsStep owner={owner} walletClient={walletClient} />
+        <AuthorizeStep owner={owner} walletClient={walletClient} />
+        <StepCard id="create" n={3} title="Create an allowance" done={count > 0} doneLabel={`${count} created`}>
+          {!createOpen && (allowances.isPending || (count === 0 && layout === undefined)) ? (
+            // Until the lists are read, an owner who already has allowances would see the form flash open, then fold (and
+            // a viewer would start typing into a form about to be folded away).
+            <p className="text-[13px] text-muted" role="status" data-testid="create-loading">
+              Checking your allowances…
+            </p>
+          ) : count > 0 && !createOpen ? (
+            <div className="flex flex-1 flex-col" data-testid="create-folded">
+              <p className="text-[14px] text-ink-2">
+                You have {count === 1 ? "an allowance" : `${count} allowances`}; {count === 1 ? "it is" : "they are"} listed below with
+                {count === 1 ? " its" : " their"} encrypted caps.
+              </p>
+              <p className="mt-2 text-[13px] text-muted">A demo agent that should pay from this tab needs an allowance created in this tab.</p>
+              <div className="mt-auto pt-4">
+                <Button variant="outline" className="w-full" onClick={() => setCreateOpen(true)} data-testid="create-another">
+                  Create another allowance
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <CreateAllowanceForm
+              owner={owner}
+              walletClient={walletClient}
+              operatorUntil={operator.data?.until}
+              operatorActive={operator.data?.active ?? false}
+              prefillDemo={prefillDemo}
+              onCreated={() => setCreateOpen(true)}
+            />
+          )}
+        </StepCard>
+      </ol>
+    </section>
+  );
+  // Same element at the same position in every layout, so nothing below it remounts.
   return (
     <div className="space-y-10">
       <FheBanner />
-      <section aria-labelledby="setup-h">
-        <h2 id="setup-h" className="font-display text-2xl">
-          Get set up
-        </h2>
-        <p className="mt-1 text-sm text-muted">Three transactions, each with its own wallet prompt. Steps already done stay done.</p>
-        <ol className="mt-5 grid gap-5 lg:grid-cols-3 lg:items-start">
-          <FundsStep owner={owner} walletClient={walletClient} />
-          <AuthorizeStep owner={owner} walletClient={walletClient} />
-          <StepCard id="create" n={3} title="Create an allowance" done={count > 0} doneLabel={`${count} created`}>
-            {allowances.isPending && !createOpen ? (
-              // Until the list is read, an owner who already has allowances would see the form flash open, then fold.
-              <p className="text-[13px] text-muted" role="status" data-testid="create-loading">
-                Checking your allowances…
-              </p>
-            ) : count > 0 && !createOpen ? (
-              <div className="flex flex-1 flex-col" data-testid="create-folded">
-                <p className="text-[14px] text-ink-2">
-                  You have {count === 1 ? "an allowance" : `${count} allowances`}; {count === 1 ? "it is" : "they are"} listed below with
-                  {count === 1 ? " its" : " their"} encrypted caps.
-                </p>
-                <p className="mt-2 text-[13px] text-muted">A demo agent that should pay from this tab needs an allowance created in this tab.</p>
-                <div className="mt-auto pt-4">
-                  <Button variant="outline" className="w-full" onClick={() => setCreateOpen(true)} data-testid="create-another">
-                    Create another allowance
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <CreateAllowanceForm
-                owner={owner}
-                walletClient={walletClient}
-                operatorUntil={operator.data?.until}
-                operatorActive={operator.data?.active ?? false}
-                prefillDemo={prefillDemo}
-                onCreated={() => setCreateOpen(true)}
-              />
-            )}
-          </StepCard>
-        </ol>
-      </section>
-      <section aria-labelledby="list-h">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 id="list-h" className="font-display text-2xl">
-            Your allowances
-          </h2>
-          <Button size="sm" variant="ghost" onClick={() => void allowances.refetch()} busy={allowances.isFetching}>
-            Refresh
-          </Button>
+      {folded && <SharedSection viewer={owner} walletClient={walletClient} query={shared} prominent={count === 0} />}
+      <div className={folded ? "rounded-[var(--radius-card)] border border-line bg-card/60 px-5 py-4" : undefined} data-testid={folded ? "owner-setup-folded" : undefined}>
+        {folded && (
+          <button
+            type="button"
+            aria-expanded={setupOpen}
+            aria-controls="owner-setup"
+            onClick={() => setSetupOpen((o) => !o)}
+            className="flex w-full items-center gap-2 text-left text-[15px] font-semibold text-ink-2 hover:text-ink"
+            data-testid="owner-setup-toggle"
+          >
+            <span aria-hidden className={cx("inline-block transition-transform", setupOpen && "rotate-90")}>
+              ▸
+            </span>
+            Want to give your own agent a budget? Set up an allowance
+          </button>
+        )}
+        <div id="owner-setup" hidden={folded && !setupOpen} className={folded ? "mt-5" : undefined}>
+          {setup}
         </div>
-        <div className="mt-4 space-y-5">
-          {allowances.isPending && <Card className="p-6 text-sm text-muted">Reading your allowances from chain 97…</Card>}
-          {allowances.isError && <Card className="p-6 text-sm text-seal-ink">Could not read allowances: {(allowances.error as Error).message}</Card>}
-          {allowances.data?.length === 0 && <Card className="p-6 text-sm text-muted">No allowances yet. Create one above; it appears here with its encrypted caps.</Card>}
-          {allowances.data?.map((a) => <AllowanceCard key={a.id.toString()} row={a} owner={owner} walletClient={walletClient} />)}
-        </div>
-      </section>
+      </div>
+      {(!folded || count > 0) && (
+        <section aria-labelledby="list-h">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2 id="list-h" className="font-display text-2xl">
+              Your allowances
+            </h2>
+            <Button size="sm" variant="ghost" onClick={() => void allowances.refetch()} busy={allowances.isFetching}>
+              Refresh
+            </Button>
+          </div>
+          <div className="mt-4 space-y-5">
+            {(allowances.isPending || (count === 0 && layout === undefined)) && <Card className="p-6 text-sm text-muted">Reading your allowances from chain 97…</Card>}
+            {allowances.isError && <Card className="p-6 text-sm text-seal-ink [overflow-wrap:anywhere]">Could not read allowances: {errorMessage(allowances.error)}</Card>}
+            {allowances.data?.length === 0 && layout !== undefined && <Card className="p-6 text-sm text-muted">No allowances yet. Create one above; it appears here with its encrypted caps.</Card>}
+            {allowances.data?.map((a) => <AllowanceCard key={a.id.toString()} row={a} owner={owner} walletClient={walletClient} />)}
+          </div>
+        </section>
+      )}
+      {layout === "owner" && (shared.isError || (shared.data?.rows.length ?? 0) > 0) && (
+        <SharedSection viewer={owner} walletClient={walletClient} query={shared} prominent={false} />
+      )}
     </div>
+  );
+}
+
+function SharedSection({
+  viewer,
+  walletClient,
+  query,
+  prominent,
+}: {
+  viewer: Address;
+  walletClient: WalletClient;
+  query: UseQueryResult<{ rows: AllowanceRow[]; truncated: boolean }>;
+  /** This wallet owns no allowance (yet): the shared ones are what it came for. */
+  prominent: boolean;
+}) {
+  const rows = query.data?.rows ?? [];
+  return (
+    <section aria-labelledby="shared-h" data-testid="shared-section">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="shared-h" className="font-display text-2xl">
+          Shared with me
+        </h2>
+        <Button size="sm" variant="ghost" onClick={() => void query.refetch()} busy={query.isFetching}>
+          Refresh
+        </Button>
+      </div>
+      <p className="mt-1 max-w-3xl text-sm text-muted">
+        {prominent && rows.length > 0 && <>This wallet owns no allowance; it is a viewer (auditor) of {rows.length === 1 ? "one" : rows.length}. </>}
+        Read-only. The owner added this wallet as a viewer: it can decrypt the caps and spending totals granted to it (those current when it
+        was added, and every later one). It cannot change, pause or spend from these allowances. If the owner removes it, later values are no
+        longer shared.
+      </p>
+      <div className="mt-4 space-y-5">
+        {query.isError && (
+          <Card className="p-6 text-sm text-seal-ink [overflow-wrap:anywhere]">
+            Could not check for allowances shared with this wallet{rows.length > 0 ? " (showing the last list read)" : ""}: {errorMessage(query.error)}
+          </Card>
+        )}
+        {query.data && rows.length === 0 && <Card className="p-6 text-sm text-muted">No allowance lists this wallet as a viewer any more.</Card>}
+        {rows.map((a) => (
+          <SharedAllowanceCard key={a.id.toString()} row={a} viewer={viewer} walletClient={walletClient} />
+        ))}
+        {query.data?.truncated && <p className="text-[12px] text-muted">Only the newest allowances were checked for this wallet.</p>}
+      </div>
+    </section>
   );
 }
 

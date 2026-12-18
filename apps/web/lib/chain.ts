@@ -4,6 +4,7 @@
 import { createPublicClient, parseAbiItem, parseEventLogs } from "viem";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import { bscTestnet, confidentialTokenAbi, deployment, stipendAbi, stipendFaucetAbi } from "@stipend/sdk";
+import { findViewerIds, viewerScanIds } from "./shared";
 import { chainTransport, logsTransport } from "./transport";
 
 let client: PublicClient | undefined;
@@ -64,7 +65,42 @@ export async function listAllowances(filter: { owner?: Address; agent?: Address 
       matches.push({ id: slice[j]!, info: r.result as unknown as Record<string, unknown> });
     });
   }
+  return loadRows(matches);
+}
+
+/** Allowances that list `viewer` among their viewers, newest first (see lib/shared.ts for the scan and its cost):
+ *  `getViewers` for the newest VIEWER_SCAN_CAP ids, VIEWER_SCAN_BATCH per eth_call (`truncated`: older ids were not
+ *  scanned), then the matches. Every id below `nextAllowanceId` exists, so any failed read fails the whole scan. */
+export async function listSharedAllowances(viewer: Address): Promise<{ rows: AllowanceRow[]; truncated: boolean }> {
+  const c = publicClient();
+  const next = await c.readContract({ address: deployment.stipend, abi: stipendAbi, functionName: "nextAllowanceId" });
+  const { ids, truncated } = viewerScanIds(next);
+  const hits = await findViewerIds(ids, viewer, (slice) =>
+    c.multicall({
+      contracts: slice.map((id) => ({ address: deployment.stipend, abi: stipendAbi, functionName: "getViewers", args: [id] }) as const),
+      allowFailure: false,
+      batchSize: 0,
+    }),
+  );
+  if (hits.length === 0) return { rows: [], truncated };
+  const infos = await c.multicall({
+    contracts: hits.map((id) => ({ address: deployment.stipend, abi: stipendAbi, functionName: "getAllowance", args: [id] }) as const),
+    allowFailure: false,
+  });
+  return { rows: await loadRows(hits.map((id, k) => ({ id, info: infos[k] as unknown as Record<string, unknown> }))), truncated };
+}
+
+/** One allowance, freshly read (public fields, handles, viewers). */
+export async function getAllowanceRow(id: bigint): Promise<AllowanceRow> {
+  const info = await publicClient().readContract({ address: deployment.stipend, abi: stipendAbi, functionName: "getAllowance", args: [id] });
+  const [row] = await loadRows([{ id, info: info as unknown as Record<string, unknown> }]);
+  return row!;
+}
+
+/** Adds the encrypted handles and the viewers to allowances already read with `getAllowance`; newest first. */
+async function loadRows(matches: { id: bigint; info: Record<string, unknown> }[]): Promise<AllowanceRow[]> {
   if (matches.length === 0) return [];
+  const c = publicClient();
   const extra = await c.multicall({
     contracts: matches.flatMap((m) => [
       { address: deployment.stipend, abi: stipendAbi, functionName: "getEncryptedState", args: [m.id] } as const,

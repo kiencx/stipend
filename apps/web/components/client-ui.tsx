@@ -122,12 +122,15 @@ export function SealedValue({
   value,
   unit,
   size = "md",
+  deniedLabel = "not entitled",
 }: {
   handle: string;
   state: SealState;
   value?: ReactNode;
   unit?: string;
   size?: "sm" | "md";
+  /** Shown in the "denied" state. */
+  deniedLabel?: string;
 }) {
   if (state === "revealed") {
     return (
@@ -147,7 +150,7 @@ export function SealedValue({
       title={`Encrypted handle ${handle}`}
     >
       {state === "decrypting" ? <Spinner className="size-3" /> : <SealGlyph className="size-3.5 text-seal-2" />}
-      <span>{state === "denied" ? "not entitled" : `${handle.slice(0, 12)}…`}</span>
+      <span>{state === "denied" ? deniedLabel : `${handle.slice(0, 12)}…`}</span>
       <span className="sr-only">{state === "decrypting" ? " (decrypting)" : " (encrypted)"}</span>
     </span>
   );

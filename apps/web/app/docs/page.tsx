@@ -131,7 +131,8 @@ export default function DocsPage() {
             <P>
               Viewers: <C>addViewer</C> grants the current caps and totals, and every value created later is granted to the viewers listed at
               that moment. Receipts of payments made before a viewer was added are not shared (Stipend keeps no persistent access to them). Up
-              to three viewers; the agent, the owner, Stipend and the token cannot be viewers.
+              to three viewers; the agent, the owner, Stipend and the token cannot be viewers. A viewer that connects at <C>/app</C> finds
+              these allowances under &quot;Shared with me&quot;, read-only, and decrypts them with its own signature.
             </P>
           </section>
 
