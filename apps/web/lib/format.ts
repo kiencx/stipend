@@ -139,6 +139,7 @@ export const CONTRACT_ERRORS: Readonly<Record<string, string>> = {
   AllowanceRevoked: "The owner revoked this allowance.",
   AllowancePaused: "The owner paused this allowance.",
   AllowanceNotPaused: "This allowance is not paused.",
+  TripwireNotEnabled: "The tripwire is off for this allowance. Turn it on first.",
   AllowanceExpired: "This allowance has expired.",
   InvalidMerchant: "That merchant address cannot be used (the zero address or the Stipend contract).",
   MerchantNotAllowed: "This merchant is not on the allowance's allowlist.",

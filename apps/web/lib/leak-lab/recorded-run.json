@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "startedAt": "2026-12-17T09:21:07.448Z",
+  "startedAt": "2026-12-18T16:03:07.960Z",
   "chainId": 97,
   "item": {
     "title": "Supplier price list (dataset)",
@@ -11,96 +11,96 @@
     "periodBudget": "100000000"
   },
   "accounts": {
-    "owner": "0x3390fCcB481D5753A6726680FDCd3c4757F4f386",
-    "agent": "0x32A64707223bC35B6c989ED0A0e4387cDA12effb",
+    "owner": "0x99a36D97CC85FE82D4bB28E9dF30C2F688C75ab3",
+    "agent": "0x2d72f7dEaECdD8273165aeB3e9aAF60e7B02af87",
     "seller": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
   },
-  "allowanceId": "10",
+  "allowanceId": "5",
   "steps": [
     {
       "id": "fund",
       "side": "setup",
       "label": "Your wallet funds a throwaway owner (gas only)",
-      "detail": "0.0008 tBNB to throwaway owner 0x3390fCcB481D5753A6726680FDCd3c4757F4f386",
-      "txHash": "0xe3e6e1382bd3747b33ae7ffa849debcd87c02002e2a12a4c3f67843aae7175ba",
-      "ms": 4984
+      "detail": "0.0008 tBNB to throwaway owner 0x99a36D97CC85FE82D4bB28E9dF30C2F688C75ab3",
+      "txHash": "0x5a611234f445f2f841204b0e3f3f580f1c441cae3fcd18b056e6eef4e53fb8ba",
+      "ms": 5123
     },
     {
       "id": "mint",
       "side": "public",
       "label": "Owner mints 100 USDCMock",
-      "txHash": "0x17ed6285a92586834ba9a075452438ef3a153e6985180c71fbfa0025b69900e0",
-      "ms": 5033
+      "txHash": "0x8c2fba9480f490e1ee1aa2717262070ef1f0759ed3c35f5ba9c5948f218313a3",
+      "ms": 5444
     },
     {
       "id": "approve",
       "side": "public",
       "label": "Owner approves the agent for 50.00",
-      "detail": "approve(0x32A64707223bC35B6c989ED0A0e4387cDA12effb, 50.00)",
-      "txHash": "0xebf3a82a8b842e5082eb02ebaf31ca84590b9a6364d8839c7b0dc4bb7887ca55",
-      "ms": 5133
+      "detail": "approve(0x2d72f7dEaECdD8273165aeB3e9aAF60e7B02af87, 50.00)",
+      "txHash": "0xe4b142c59d84cea4727805eeb9838782962b37612d72f4673dcb49956a6d09f6",
+      "ms": 5030
     },
     {
       "id": "faucet",
       "side": "stipend",
       "label": "Owner claims 100 test cUSDC (encrypted balance)",
-      "txHash": "0x8d4228f386b62fb1a73b69f151fb1064aba8dd9ea4edf490de6014388539a899",
-      "ms": 5202
+      "txHash": "0xc0d7ec4616b763c4b90f0ea03e9900638202914baf09f2af65f81e425c0ea9eb",
+      "ms": 5380
     },
     {
       "id": "operator",
       "side": "stipend",
       "label": "Owner authorizes Stipend for one day",
-      "txHash": "0xa331a2cd6367756f651a8bfcc54ddd9191a28ec99f46945998225ffbc6feb1aa",
-      "ms": 4893
+      "txHash": "0xc6889189a2814fae250e3b06bdfe9164ead41c5d505f83ac3804a46c4db05ed9",
+      "ms": 2014
     },
     {
       "id": "allowance",
       "side": "stipend",
       "label": "Owner creates an allowance: 50.00 per payment, encrypted in the browser",
-      "detail": "allowance #10, caps encrypted in the browser, 0.0003 tBNB forwarded to the agent for gas",
-      "txHash": "0x18c6a1475b63b0480464395b0e37c45f37dac903059b2ac28c337b6705d5f2dc",
-      "ms": 12446
+      "detail": "allowance #5, caps encrypted in the browser, 0.0003 tBNB forwarded to the agent for gas",
+      "txHash": "0x25fe05284672b97e6c6f46ff0c1d35c0626b91202c08e7551255258fda5c5df0",
+      "ms": 13442
     },
     {
       "id": "public-read",
       "side": "public",
       "label": "Seller bot reads allowance() and balanceOf()",
-      "ms": 1342
+      "ms": 851
     },
     {
       "id": "public-pay",
       "side": "public",
       "label": "Agent pays the quote with transferFrom",
-      "txHash": "0xcc6f25034508796876401a53bafb70e8f637a92b503784623d6b24fe09ba58e9",
-      "ms": 5162
+      "txHash": "0x30c4987c6a9c62e9d5ec33de67d1d113798ea5d72befa8a408376160b87ca988",
+      "ms": 5953
     },
     {
       "id": "stipend-read",
       "side": "stipend",
       "label": "Seller bot reads the allowance and tries to decrypt the caps",
-      "ms": 1342
+      "ms": 2800
     },
     {
       "id": "stipend-pay",
       "side": "stipend",
       "label": "Agent encrypts the quote and pays through Stipend",
-      "detail": "encrypted in 4.3 s; on chain the amount is a ciphertext handle",
-      "txHash": "0x9aa14e8fb800ff9e824d061bc06164528371dba07b5f4b8438f083d1bbc77ebc",
-      "ms": 7449
+      "detail": "encrypted in 4.5 s; on chain the amount is a ciphertext handle",
+      "txHash": "0x423fcb6233aa9926905d258d13ce8c8dbef3962beda386108c63f508793ff31d",
+      "ms": 10572
     },
     {
       "id": "stipend-settle",
       "side": "stipend",
       "label": "Seller verifies the payment and decrypts what it received",
-      "ms": 5482
+      "ms": 6372
     },
     {
       "id": "sweep",
       "side": "setup",
       "label": "Leftover gas goes back to your wallet",
-      "txHash": "0xb81ae73027cb8cdd3cc0dcd010545b70038213f2b2d2138d70a1a4e27c0fdba4",
-      "ms": 9931
+      "txHash": "0x92cbb7726c20d0c69f46dfb3a94e6eb90f0cada1057f0149ad53bc83903a3400",
+      "ms": 7587
     }
   ],
   "public": {
@@ -108,9 +108,9 @@
       "side": "public",
       "seller": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
       "read": {
-        "block": "148977576",
-        "owner": "0x3390fCcB481D5753A6726680FDCd3c4757F4f386",
-        "agent": "0x32A64707223bC35B6c989ED0A0e4387cDA12effb",
+        "block": "149222247",
+        "owner": "0x99a36D97CC85FE82D4bB28E9dF30C2F688C75ab3",
+        "agent": "0x2d72f7dEaECdD8273165aeB3e9aAF60e7B02af87",
         "token": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
         "allowance": "50000000",
         "balance": "100000000",
@@ -121,12 +121,12 @@
         "basis": "visible_ceiling",
         "listPrice": "4000000"
       },
-      "ms": 442
+      "ms": 851
     },
     "payment": {
-      "txHash": "0xcc6f25034508796876401a53bafb70e8f637a92b503784623d6b24fe09ba58e9",
+      "txHash": "0x30c4987c6a9c62e9d5ec33de67d1d113798ea5d72befa8a408376160b87ca988",
       "amount": "45000000",
-      "block": "148977582"
+      "block": "149222257"
     }
   },
   "stipend": {
@@ -134,16 +134,16 @@
       "side": "stipend",
       "seller": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
       "read": {
-        "block": "148977576",
-        "allowanceId": "10",
-        "owner": "0x3390fCcB481D5753A6726680FDCd3c4757F4f386",
-        "agent": "0x32A64707223bC35B6c989ED0A0e4387cDA12effb",
+        "block": "149222247",
+        "allowanceId": "5",
+        "owner": "0x99a36D97CC85FE82D4bB28E9dF30C2F688C75ab3",
+        "agent": "0x2d72f7dEaECdD8273165aeB3e9aAF60e7B02af87",
         "paymentsInPeriod": 0,
         "maxPaymentsPerPeriod": 3,
         "periodSeconds": 86400,
-        "expiry": 1797585692,
-        "perTxCapHandle": "0xaf153ac6288b08ec1d00535e0f41de540f3b9b49830000000000000000610500",
-        "periodCapHandle": "0xa3cf5faa4e66980c3eb93e892cb341bc5acf90a2800100000000000000610500",
+        "expiry": 1797696210,
+        "perTxCapHandle": "0xd59fedaee0964b228039d73b46483847eaa40a8e3e0000000000000000610500",
+        "periodCapHandle": "0xc66bacf8d2297349bbf0a38e8ac2443cdccad54b0d0100000000000000610500",
         "acl": {
           "seller": false,
           "owner": true,
@@ -152,7 +152,7 @@
         "decryption": {
           "refused": true,
           "error": "AclUserDecryptionError",
-          "message": "User 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 is not authorized to decrypt handle 0xaf153ac6288b08ec1d00535e0f41de540f3b9b49830000000000000000610500!"
+          "message": "User 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 is not authorized to decrypt handle 0xd59fedaee0964b228039d73b46483847eaa40a8e3e0000000000000000610500."
         }
       },
       "quote": {
@@ -160,19 +160,19 @@
         "basis": "list_price",
         "listPrice": "4000000"
       },
-      "ms": 1319
+      "ms": 2800
     },
     "payment": {
-      "txHash": "0x9aa14e8fb800ff9e824d061bc06164528371dba07b5f4b8438f083d1bbc77ebc",
-      "transferred": "0x44825fadacc6d3b633ae0c099ccf4046764ad0591aff00000000000000610500",
+      "txHash": "0x423fcb6233aa9926905d258d13ce8c8dbef3962beda386108c63f508793ff31d",
+      "transferred": "0x83ad30799fbec7277c295097cbfb80f75ab0e30ce8ff00000000000000610500",
       "paymentIndex": 1,
-      "block": "148977604",
-      "invoiceId": "0x0f09e089bb2bb36d7f869711a4e302466589b85433773136bd8fee81acad12f9"
+      "block": "149222281",
+      "invoiceId": "0x497c8a72c1c252240461d2eee0f7b7b71818f2e6324cecc886b0c857e29ef383"
     },
     "settled": {
       "received": "4000000",
       "finality": "finalized"
     }
   },
-  "totalMs": 57129
+  "totalMs": 63472
 }

@@ -667,6 +667,11 @@ function HonestNotes() {
         <p className="mt-2 text-[14px] text-ink-2">
           A seller can quote high blindly. Over the encrypted cap the payment moves 0 and it loses the sale; each attempt counts against the
           allowance&apos;s public limit of payments per period. Caps can be inferred this way, slowly and at a cost: reading them is no longer free.
+          The owner can also turn on the tripwire, which locks a period after its first refusal:{" "}
+          <a href="#probe-lab" className="text-seal-ink underline decoration-seal/40 underline-offset-4">
+            Probe Lab, below
+          </a>
+          .
         </p>
       </Card>
     </section>

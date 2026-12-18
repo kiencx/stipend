@@ -135,7 +135,9 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
   hides amounts and limits, not the payment graph.
 - The agent, or a merchant raising its quotes, can infer the caps by paying: each receipt is the amount or 0, so a binary
   search takes about log2(range) attempts. The per-period payment limit bounds the rate, not the total, and every
-  successful probe moves funds.
+  successful probe moves funds. The opt-in tripwire slows this down: the first refusal in a period locks the rest of
+  the period under FHE, so the same search takes 11 periods instead of 3, and the owner can decrypt the tripped flag
+  as an alarm. It slows probing; it does not prevent it.
 - On this test token an operator can move any amount until its expiry. A bug in Stipend would be a bug with the owner's
   whole balance: keep the authorization short and use a dedicated spending wallet.
 - Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
@@ -168,7 +170,8 @@ Zama
 
 | Contract | Address | BscScan | Source |
 |---|---|---|---|
-| Stipend (v2, non-upgradeable, no admin) | `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` | https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 | https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 |
+| Stipend (v3, non-upgradeable, no admin) | `0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA` | https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA | https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA |
+| Stipend v2 (superseded by v3) | `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` | https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 | https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 |
 | StipendFaucet (test cUSDC, once per 24 h) | `0x441Aa472d14aa169CA8ec39aacbe7e60175431bf` | https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf | https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf |
 | cUSDCMock (ERC-7984, Zama's test token, not ours) | `0xbD875FBC6048461f703691793049Da082CeF9e78` | https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78 | |
 

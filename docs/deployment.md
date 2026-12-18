@@ -1,21 +1,22 @@
 # Deployment, live smoke run and source verification (chain 97)
 
-Date: 17 Dec 2026. Network: BNB Smart Chain testnet (chain 97). Contracts: `contracts/src/Stipend.sol`, `contracts/src/StipendFaucet.sol` (see `contracts/README.md`).
+Date: 17 Dec 2026 (v3: 18 Dec 2026). Network: BNB Smart Chain testnet (chain 97). Contracts: `contracts/src/Stipend.sol`, `contracts/src/StipendFaucet.sol` (see `contracts/README.md`).
 
-Two Stipend deployments were made. **v2 is current.** v1 was superseded after an internal security review (finding R1 in [`security-review.md`](security-review.md): `_checkTransferred` accepted `pay`'s transient intermediates, such as `room`). The deployer's operator grant to v1 has been revoked, and v1 must not be used.
+Three Stipend deployments were made. **v3 is current**: v2 plus the opt-in tripwire against cap probing (finding R3 in [`security-review.md`](security-review.md); see [Tripwire live run on v3](#tripwire-live-run-on-v3)). v2 has no known vulnerability; its allowances stay on chain, but the app and the SDK use v3 only. v1 was superseded after an internal security review (finding R1 in [`security-review.md`](security-review.md): `_checkTransferred` accepted `pay`'s transient intermediates, such as `room`). The deployer's operator grant to v1 has been revoked, and v1 must not be used.
 
 ## Addresses
 
 | Contract | Address | Deploy tx | Block | Gas | Source |
 |---|---|---|---|---|---|
-| **Stipend v2** (token pinned to cUSDCMock) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [0x5b06807b…](https://testnet.bscscan.com/tx/0x5b06807b25646f237a1714ddb3cf597a5e93689e7b1c30a7bf1d966644a2a11e) | 148,943,697 | 2,488,942 | Sourcify `match` |
+| **Stipend v3** (token pinned to cUSDCMock; tripwire) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) | [0x69a68ad4…](https://testnet.bscscan.com/tx/0x69a68ad419adc965fca748a07a07f11eb3689aec5c874094f18fd4868057e141) | 149,220,180 | 2,683,402 | Sourcify `match` |
+| Stipend v2, superseded by v3 (no known vulnerability) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [0x5b06807b…](https://testnet.bscscan.com/tx/0x5b06807b25646f237a1714ddb3cf597a5e93689e7b1c30a7bf1d966644a2a11e) | 148,943,697 | 2,488,942 | Sourcify `match` |
 | StipendFaucet (unchanged; 100 cUSDCMock per claim, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [0x939b3ff6…](https://testnet.bscscan.com/tx/0x939b3ff63fb62b24d40272e48e5088da3b20ec5ab8de1dc883f04e6d36cadecd) | 148,939,304 | 334,668 | Sourcify `match` |
 | Stipend v1, **superseded** | `0x144A9c48864eEac5154465cD836a74f3959D1881` | [0x85bed948…](https://testnet.bscscan.com/tx/0x85bed94865da5f875330acc514a010229b7d805a5bf13eaf2ac71c5972a7f00b) | 148,939,299 | 2,478,370 | not verified |
 | cUSDCMock (token, not ours) | `0xbD875FBC6048461f703691793049Da082CeF9e78` | | | | |
 
-`contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 was deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet.
+`contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 and v3 were deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet. v3 was written to a separate file (`DEPLOYMENT_OUT`) and merged by hand, so the record keeps v2 and v1 under `superseded`.
 
-Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). Both are also verified on BscScan (18 Dec 2026); the commands are in [Verify on BscScan](#verify-on-bscscan).
+Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v3](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA), [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). Both are also verified on BscScan (18 Dec 2026); the commands are in [Verify on BscScan](#verify-on-bscscan).
 
 Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
@@ -24,6 +25,25 @@ Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 | Owner/deployer | `0x358aC78450594066376737E1bad32a22e772aB5B` |
 | Agent | `0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79` |
 | Merchant (never funded) | `0x21789dc925Fb23f42998aBA55848F1a9B8b064f3` |
+
+## Tripwire live run on v3
+
+`pnpm --filter @stipend/merchant-demo e2e:tripwire` (script `apps/merchant-demo/e2e/tripwire.ts`, results in `apps/merchant-demo/results/tripwire-live.json`, `"failures": []`, exit 0), 18 Dec 2026 15:52–15:53 UTC, allowance #2 of v3, caps 5.00 per payment and 12.00 per day. Decryptions went through the real relayer and KMS.
+
+| Step | Transaction | Gas | Receipt (agent and merchant decrypt) |
+|---|---|---|---|
+| `createAllowance` | [0xdc179bf5…](https://testnet.bscscan.com/tx/0xdc179bf51997cc30b5bf0b3c58f10bc674ceeec4a6a852966da40d21890f5157) | | |
+| `setTripwire(true)` | [0x7928fcfe…](https://testnet.bscscan.com/tx/0x7928fcfecb3a79bdcd8585f55db5a869af23ba4082b3c7f21c0a81173c7ba8b3) | | |
+| pay 1.50, armed | [0x5e4d5c54…](https://testnet.bscscan.com/tx/0x5e4d5c540341472cee979f0a1e8e800cd3e31f06ad0c557cfda41ae56962ffd3) | 981,102 | 1.50 |
+| pay 8.00, over the per-payment cap: trips the wire | [0xfd30577d…](https://testnet.bscscan.com/tx/0xfd30577df7e9d9f0764f5913d600c346482b31f84961f9e948c36ef3c6e97e4c) | 981,078 | 0 |
+| pay 1.50, within the caps but the period is locked | [0xfc9ac3b2…](https://testnet.bscscan.com/tx/0xfc9ac3b2eef3ca103f5da0d60cc578d835897927b6da357e2e65c24c3d761bd1) | 981,066 | 0 |
+| owner decrypts caps, spending and tripwire in one request | | | caps 5.00 / 12.00, spent 1.50, **tripped** |
+| agent, merchant decrypt the tripwire state | | | both refused (`NotEntitledError`) |
+| `rearmTripwire` | [0x8631d9d2…](https://testnet.bscscan.com/tx/0x8631d9d2d2f04f0be8548ceeea2647e5cae50c53d5da946d5369b574aaf46b73) | | |
+| pay 1.50 after the re-arm | [0x9089ca26…](https://testnet.bscscan.com/tx/0x9089ca26cddfc3637fbc1683397a85a5c9ec1b2383f9391685029367233e009f) | 981,102 | 1.50; owner decrypts spent 3.00, **armed** |
+| `revoke` (cleanup) | [0xa3ce867c…](https://testnet.bscscan.com/tx/0xa3ce867c930ef798ab678bef8088aedef71a1c4648c6383f4ee1018438cb43ef) | | |
+
+The paid, refused and locked payments cost the same gas (the few units of difference are calldata), and the merchant decrypts the same 0 for the refusal and for the locked payment. The full SDK run (`pnpm e2e:testnet`, `apps/merchant-demo/results/g2-e2e-live.json`) also passed on v3; its v2 run is kept as `g2-e2e-live-v2.json`.
 
 ## Live smoke run on v2
 

@@ -1,7 +1,8 @@
 // End-to-end run of the web app on BNB Smart Chain testnet, with a judge's flow:
 //   landing -> connect -> faucet (or cooldown) -> authorize -> create allowance for a demo agent generated in the page
 //   -> agent buys in-cap (delivered) and over-cap (refused) -> agent's cap decryption refused -> owner decrypts caps,
-//   spending and receipts -> merchant view shows the receipt.
+//   spending and receipts -> merchant view shows the receipt -> tripwire: the owner turns it on, an over-cap purchase
+//   trips it, a within-cap purchase is then locked (moves 0), the owner decrypts "Tripped", re-arms, decrypts "Armed".
 // Spends a little tBNB from DEPLOYER_PRIVATE_KEY (root .env); the demo agent's leftover gas is swept back at the end.
 // Screenshots (desktop 1440 wide, mobile 390 wide) go to apps/web/screenshots/, results to e2e/results/.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -112,7 +113,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   const agentKey = (await page.evaluate(() => sessionStorage.getItem("stipend.demoAgentKey.v1"))) as Hex;
   const agent = privateKeyToAccount(agentKey);
   let sweepTx: Hex | undefined;
-  const agentTxs: { inCap?: string; overCap?: string } = {};
+  const agentTxs: { inCap?: string; overCap?: string; trips?: string; locked?: string } = {};
   // The tx hash shown in a purchase's own log entry (newest entry first).
   const txOf = async (entry: ReturnType<Page["getByTestId"]>) =>
     (await entry.locator('a[href*="/tx/"]').first().getAttribute("href"))!.split("/tx/")[1]!;
@@ -210,6 +211,53 @@ test("a judge's full flow on chain 97", async ({ page }) => {
     await expect(ours.filter({ hasText: "Refused" })).toBeVisible({ timeout: 120_000 });
   });
   await shoot(page, "s04-merchant");
+
+  // Tripwire.
+  const nav = page.getByRole("navigation", { name: "Main", exact: true });
+  const tripBox = card.getByTestId("tripwire-settings");
+  await t("owner: turn the tripwire on", async () => {
+    await nav.getByRole("link", { name: "Owner console" }).click();
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await card.getByRole("tab", { name: "settings" }).click();
+    await tripBox.getByRole("button", { name: "Turn on" }).click();
+    await expect(tripBox.getByText("Tripwire on")).toBeVisible({ timeout: 120_000 });
+  });
+  await t("agent: an over-cap purchase trips it, then a within-cap purchase is locked (moves 0)", async () => {
+    await nav.getByRole("link", { name: "Demo agent" }).click();
+    await expect(page.getByRole("radio", { name: new RegExp(`#${allowanceId}`) })).toBeChecked({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Buy report for 8.00" }).click();
+    await expect(purchases.first()).toHaveAttribute("data-outcome", "refused", { timeout: 240_000 });
+    agentTxs.trips = await txOf(purchases.first());
+    const buy = page.getByRole("button", { name: "Buy quote for 1.50" });
+    await expect(buy).toBeEnabled({ timeout: 120_000 });
+    await buy.click();
+    await expect(purchases.first()).toHaveAttribute("data-outcome", "refused", { timeout: 240_000 });
+    await expect(purchases.first()).toContainText("The contract moved 0");
+    agentTxs.locked = await txOf(purchases.first());
+  });
+  await t("owner: decrypts the tripwire as tripped; spending unchanged", async () => {
+    await nav.getByRole("link", { name: "Owner console" }).click();
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByTestId("tripwire-public")).toContainText("On");
+    await card.getByRole("button", { name: /^Decrypt (again|caps)/ }).click();
+    await expect(card.getByTestId("value-tripwire")).toContainText("Tripped", { timeout: 120_000 });
+    await expect(card.getByTestId("tripwire-tripped-note")).toBeVisible();
+    await expect(card.getByTestId("value-spentInPeriod")).toContainText("1.50");
+    await expect(card.getByTestId("payments-used")).toHaveText("4 of 10");
+  });
+  await card.scrollIntoViewIfNeeded();
+  await shoot(page, "s02-console-tripwire");
+  await t("owner: re-arms it and decrypts it as armed", async () => {
+    await card.getByRole("tab", { name: "settings" }).click();
+    const rearm = tripBox.getByRole("button", { name: "Re-arm for this period" });
+    await rearm.click();
+    await expect(rearm).toHaveAttribute("aria-busy", "true");
+    await expect(rearm).not.toHaveAttribute("aria-busy", "true", { timeout: 120_000 });
+    await expect(tripBox.getByRole("alert")).toHaveCount(0);
+    await card.getByRole("tab", { name: "overview" }).click();
+    await card.getByRole("button", { name: /^Decrypt (again|caps)/ }).click();
+    await expect(card.getByTestId("value-tripwire")).toContainText("Armed", { timeout: 120_000 });
+  });
 
   } finally {
     await sweep();

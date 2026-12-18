@@ -45,7 +45,7 @@ const C = ({ children }: { children: ReactNode }) => <code className="rounded bg
 const THREATS: [string, string][] = [
   ["Public metadata", "Owner, agent and merchant addresses, timing, the number of payments, invoice ids and which allowance paid which merchant are public. Out of scope: Stipend hides amounts and limits, not the payment graph."],
   ["Public list prices", "A gate that quotes the same price to everyone makes that price public, and with it the amount of each payment. Private per-requester quotes need one invoice per requester (createInvoice(price))."],
-  ["Cap probing", "Neither the agent nor a merchant can decrypt the caps, but both can infer them by paying: each receipt is the amount or 0. A binary search needs about log2(range) attempts (an internal security review recovered an exact cap in 27 payments over 3 periods). maxPaymentsPerPeriod bounds the rate, not the total; every successful probe moves real funds, and a merchant's successes cost it a delivery. Keep the allowlist on and the count low, watch spending, pause or revoke."],
+  ["Cap probing", "Neither the agent nor a merchant can decrypt the caps, but both can infer them by paying: each receipt is the amount or 0. A binary search needs about log2(range) attempts (an internal security review recovered an exact cap in 27 payments over 3 periods). maxPaymentsPerPeriod bounds the rate, not the total; every successful probe moves real funds, and a merchant's successes cost it a delivery. Keep the allowlist on and the count low, watch spending, pause or revoke. Tripwire (setTripwire, off by default): the first payment in a period that a cap refuses sets an encrypted flag that makes every later payment of the period move 0; nothing public tells a locked period from a refusal, so a prober gets one useful refusal per period (in the Probe Lab scenario: 11 periods instead of 3, or a wrong answer for a prober that does not know). The owner and viewers can decrypt the flag as an alarm; the agent never can. Cost: an honest over-cap payment also locks the period, and rearmTripwire is public."],
   ["Agent key compromise", "Loss is bounded by the per-payment cap, the period budget and maxPaymentsPerPeriod until the owner pauses or revokes."],
   ["Operator power", "On this legacy ERC-7984 token an operator can move ANY amount until its expiry, and Stipend is that operator: a bug in Stipend is a bug with the owner's whole balance. Mitigations: a small non-upgradeable contract with tests, a short expiry, a dedicated spending wallet. Revoking an allowance does not remove the operator (other allowances need it); remove it explicitly with setOperator(stipend, 0)."],
   ["Owner balance short", "The token moves 0, the merchant decrypts 0 and does not deliver, and the owner sees it when decrypting spending."],
@@ -199,7 +199,9 @@ const { id } = await owner.createAllowance({
   agent, perTxCap: toBaseUnits("5"), periodCap: toBaseUnits("12"),
   periodSeconds: 86400, expiresAt: now + 2 * 86400, maxPaymentsPerPeriod: 10,
 });
-const { perTxCap, spentInPeriod } = await owner.decryptAllowance(id); // owner and viewers only`}</Code>
+await owner.setTripwire(id, true);                            // optional: lock a period after its first refusal
+const { perTxCap, spentInPeriod, tripwire } = await owner.decryptAllowance(id); // owner and viewers only
+if (tripwire?.tripped) await owner.pause(id);                 // a refusal you did not expect: someone may be probing`}</Code>
             <Code label="Agent (Node)">{`import { createStipendAgent, toBaseUnits } from "@stipend/sdk";
 import { createNodeFhe } from "@stipend/sdk/node";
 

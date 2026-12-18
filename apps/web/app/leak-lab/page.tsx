@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LeakLab } from "@/components/leak-lab/leak-lab";
+import { ProbeLab } from "@/components/leak-lab/probe-lab";
 import { Eyebrow } from "@/components/ui";
 import { RECORDED_RUN } from "@/lib/leak-lab/recorded-run";
 
@@ -21,6 +22,9 @@ export default function LeakLabPage() {
       </p>
       <div className="mt-8">
         <LeakLab recorded={RECORDED_RUN} />
+      </div>
+      <div className="mt-16 border-t border-line pt-12">
+        <ProbeLab />
       </div>
     </div>
   );

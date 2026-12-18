@@ -1,90 +1,118 @@
 {
-  "at": "2026-12-17T08:26:17.883Z",
+  "at": "2026-12-18T15:57:41.126Z",
   "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
-  "allowanceId": 7,
-  "agent": "0x880CC8da2e74F5E277BCcd0f1347ECe6F7256704",
+  "allowanceId": 3,
+  "agent": "0xDE809F2DC46ba4bf977677449003705dE9dC2A07",
   "faucet": "cooldown",
   "steps": [
     {
       "step": "landing renders",
-      "ms": 1441
+      "ms": 1426
     },
     {
       "step": "docs render",
-      "ms": 1544
+      "ms": 1637
     },
     {
       "step": "connect wallet",
-      "ms": 94
+      "ms": 120
     },
     {
       "step": "faucet (or cooldown shown)",
-      "ms": 825,
+      "ms": 209,
       "note": "cooldown"
     },
     {
       "step": "authorize Stipend as operator (3 days)",
-      "ms": 49
+      "ms": 815
     },
     {
       "step": "create allowance (encrypt caps + tx)",
-      "ms": 22202,
-      "note": "allowance 7"
+      "ms": 17206,
+      "note": "allowance 3"
     },
     {
       "step": "agent: in-cap purchase delivered",
-      "ms": 16521
+      "ms": 17263
     },
     {
       "step": "agent: over-cap purchase refused (contract moved 0)",
-      "ms": 14579
+      "ms": 14681
     },
     {
       "step": "agent: decrypting its own caps is refused",
-      "ms": 4904
+      "ms": 2851
     },
     {
       "step": "agent: decrypts its own receipts (1.50 and 0)",
-      "ms": 5403
+      "ms": 5380
     },
     {
       "step": "owner: decrypt caps and spending",
-      "ms": 4870
+      "ms": 6368
+    },
+    {
+      "step": "owner: values cleared by navigation are explained; decrypting again needs no new permit",
+      "ms": 952
     },
     {
       "step": "owner: payment history, receipts decrypted",
-      "ms": 4487
+      "ms": 5283
     },
     {
       "step": "merchant view shows the receipt",
-      "ms": 6930
+      "ms": 3855
+    },
+    {
+      "step": "owner: turn the tripwire on",
+      "ms": 176
+    },
+    {
+      "step": "agent: an over-cap purchase trips it, then a within-cap purchase is locked (moves 0)",
+      "ms": 29424
+    },
+    {
+      "step": "owner: decrypts the tripwire as tripped; spending unchanged",
+      "ms": 6791
+    },
+    {
+      "step": "owner: re-arms it and decrypts it as armed",
+      "ms": 11269
     }
   ],
   "ownerTxs": [
-    "0xe911a00fa443aaf28e49e558c4c54f7861fe75ca4ea1fb9ee779852f158cb476",
-    "0x215f04dd0475ee62d48e82707fbe6618c847c5c0513935ede377bda3099a19fe"
+    "0x1d4be47b1ee907b9931d67ed0df4f2ad8ff6c7ed26fb6216bc1b2109c71dc2b1",
+    "0x9f2c72a78e5bba11e8fe01f286b2f10029d963fdd2a4a2b3b2fcf5f73ccddb5d",
+    "0x838f2fcd2c67b7d0f11d68b42ffb0714061abd5d3f9e122d8323616aaf152424",
+    "0xc71f91ac642557390c9ca7d6a9edf85e6f806cefe7ad46fa07e3255169d1b495"
   ],
   "agentTxs": {
-    "inCap": "0xb1906abf8a9abb230d37174830c6e9c285833bb164d121e13082f02ef07f44ff",
-    "overCap": "0xc8e113a6f7311e7f8afe09b32385aa187e0700193e1455f7e5b924eb32693607"
+    "inCap": "0x8a6503e3cad2c7e866a69e80e6026dc5e6a1bc57e4be0dfc0cf1ba1ff4dcf781",
+    "overCap": "0xa97527532b70624b183d3e0cb2f2d4c3f5453bcfc14269135da17f0c10d2c90a",
+    "trips": "0x08f9e8a838625c1d99a8044b348e51081bf984b41682781d175c2afd05058757",
+    "locked": "0xfb988fde3f4e56542ea3594962d6ae5bc1e293874220ac31fe2444c13e68abee"
   },
-  "sweepTx": "0x4940537a76f13a7ae56a97f99f9a72f68607328dfc768b5e828932c0f3df4b7f",
+  "sweepTx": "0x27afb24e2f132382e1e484eea1dd92f28199521ee80f782603861b331f3ab54a",
   "tbnb": {
-    "ownerBefore": "0.0916081709",
-    "ownerAfter": "0.09130777106",
-    "spent": "0.00030039984",
+    "ownerBefore": "0.06355684454",
+    "ownerAfter": "0.06298226666",
+    "spent": "0.00057457788",
     "forwardedToAgent": "0.0005"
   },
   "walletMethods": {
     "wallet_requestPermissions": 1,
     "eth_requestAccounts": 1,
-    "eth_chainId": 4,
-    "eth_accounts": 1,
-    "eth_sendTransaction": 2,
+    "eth_chainId": 7,
+    "eth_accounts": 2,
+    "eth_sendTransaction": 4,
     "eth_signTypedData_v4": 2
   },
   "walletErrors": [],
   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
+    "Failed to load resource: the server responded with a status of 402 (Payment Required)",
     "Failed to load resource: the server responded with a status of 402 (Payment Required)",
     "Failed to load resource: the server responded with a status of 402 (Payment Required)",
     "Failed to load resource: the server responded with a status of 402 (Payment Required)"

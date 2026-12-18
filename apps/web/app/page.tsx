@@ -149,7 +149,12 @@ quote   = max(listPrice, ceiling * 0.9)`}
               <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
                 The agent cannot decrypt its caps, but every receipt it decrypts is the amount or 0, so each payment answers one comparison. A
                 binary search needs about log₂(range) attempts. <code className="font-mono text-[12px]">maxPaymentsPerPeriod</code> limits the
-                rate, not the total, and every successful probe moves real funds. Keep the allowlist on and the count low.
+                rate, not the total, and every successful probe moves real funds. Keep the allowlist on and the count low, or turn on the{" "}
+                <strong>tripwire</strong>: the first refusal in a period locks the rest of it under FHE, so a search gets one answer per period
+                and the owner gets an encrypted alarm.{" "}
+                <a href="/leak-lab#probe-lab" className="text-seal-ink underline decoration-seal/40 underline-offset-4">
+                  Probe Lab
+                </a>
               </p>
             </Card>
             <Card className="p-5">

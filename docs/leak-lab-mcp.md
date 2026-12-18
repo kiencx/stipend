@@ -41,6 +41,8 @@ not exercised (as in the contract smoke run, [`deployment.md`](deployment.md)); 
 
 ### The recorded run (17 Dec 2026, 09:21 UTC, 57 s)
 
+On 18 Dec 2026 the app's recording was replaced by a run on Stipend v3 (2026-12-18 16:03 UTC, allowance #5, 63 s; same code, same outcome, links in `apps/web/lib/leak-lab/recorded-run.json`), so that "Ask the bot now" reads the current contract. The table below is the v2 run shown in the demo video.
+
 `apps/web/lib/leak-lab/recorded-run.json`, written by `e2e/leak-lab-live.spec.ts` with `LEAK_LAB_RECORD=1` from the page's own
 run data (no secrets). Throwaway owner `0x3390fCcB481D5753A6726680FDCd3c4757F4f386`, agent
 `0x32A64707223bC35B6c989ED0A0e4387cDA12effb`, seller `0x21789dc925Fb23f42998aBA55848F1a9B8b064f3`, allowance **#10**.

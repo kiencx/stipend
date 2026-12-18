@@ -27,7 +27,14 @@ type Tab = "overview" | "payments" | "settings";
  *  `undefined`: this account is not on the handle's ACL (not shared with it). */
 interface Plain extends Record<keyof AllowanceRow["handles"], bigint | undefined> {
   handles: AllowanceRow["handles"];
+  /** The tripwire state decrypted with the values, when it was on: its handle and the boolean (`undefined`: not
+   *  shared with this account). */
+  armed?: { handle: Hex; value: bigint | undefined };
 }
+
+const ZERO_HANDLE = `0x${"00".repeat(32)}`;
+/** The tripwire state is worth decrypting: it is on and has a handle. */
+const tripwireOn = (row: AllowanceRow) => row.tripwire.enabled && row.tripwire.armed.toLowerCase() !== ZERO_HANDLE;
 
 const statusTone = (key: StatusKey) => (key === "active" ? "moss" : key === "paused" ? "brass" : "seal");
 
@@ -147,7 +154,7 @@ function Overview({
   ];
   const sealState = (k: keyof AllowanceRow["handles"]): SealState =>
     plain && plain.handles[k] === row.handles[k] ? (plain[k] === undefined ? "denied" : "revealed") : run.busy ? "decrypting" : "sealed";
-  const stale = plain && fields.some((f) => plain.handles[f.key] !== row.handles[f.key]);
+  const stale = plain && (fields.some((f) => plain.handles[f.key] !== row.handles[f.key]) || (plain.armed !== undefined && plain.armed.handle !== row.tripwire.armed));
   // Survives navigation between pages (not a reload, not a wallet change that dropped the permit), so the card can
   // explain why the values are gone.
   const flagKey = `allowance:${row.id}`;
@@ -166,6 +173,9 @@ function Overview({
           <Fact label="Period resets">{ended ? <span className="text-muted">Never ({ended.toLowerCase()})</span> : relativeTime(periodEndsAt, now)}</Fact>
           <Fact label="Expires">{formatDate(row.expiry)}</Fact>
           <Fact label="Merchant allowlist">{row.allowlistEnabled ? "On" : "Off (any merchant)"}</Fact>
+          <Fact label="Tripwire">
+            <span data-testid="tripwire-public">{row.tripwire.enabled ? "On (whether it tripped is encrypted)" : "Off"}</span>
+          </Fact>
           <Fact label="Viewers">{row.viewers.length === 0 ? "None" : row.viewers.map((v) => <AddressLink key={v} address={v} />)}</Fact>
           <Fact label="Owner">
             <AddressLink address={row.owner} />
@@ -196,7 +206,36 @@ function Overview({
               </dd>
             </div>
           ))}
+          {tripwireOn(row) && (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-[13px] text-ink-2">
+                Tripwire this period
+                {plain?.armed && row.periodElapsed && <span className="block text-[11px] text-muted">last period; re-arms at the next payment</span>}
+              </dt>
+              <dd data-testid="value-tripwire">
+                {plain?.armed && plain.armed.handle === row.tripwire.armed && plain.armed.value !== undefined ? (
+                  plain.armed.value === 0n ? (
+                    <Badge tone="seal">Tripped · payments locked</Badge>
+                  ) : (
+                    <Badge tone="moss">Armed</Badge>
+                  )
+                ) : (
+                  <SealedValue
+                    handle={row.tripwire.armed}
+                    state={plain?.armed && plain.armed.handle === row.tripwire.armed ? "denied" : run.busy ? "decrypting" : "sealed"}
+                    deniedLabel="not shared"
+                  />
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
+        {plain?.armed?.value === 0n && plain.armed.handle === row.tripwire.armed && !row.periodElapsed && (
+          <p className="mt-2 text-[12px] text-seal-ink" data-testid="tripwire-tripped-note">
+            A payment this period was over a cap, so every later payment this period moves 0. If you did not expect that, someone may be
+            probing your caps: check the Payments tab, and pause or revoke. Otherwise re-arm it in Settings or wait for the next period.
+          </p>
+        )}
         {row.handles.spentInPeriod.toLowerCase() === row.handles.lifetimeSpent.toLowerCase() && (
           <p className="mt-2 text-[12px] text-muted" data-testid="same-handle-note">
             &quot;Spent this period&quot; and &quot;Spent in total&quot; show the same handle: until the period first rolls over both are the
@@ -215,12 +254,23 @@ function Overview({
                 const fhe = await ownerFhe(walletClient);
                 const decrypt = (hs: Hex[]) => fhe.decryptUint64(hs.map((handle) => ({ handle, contractAddress: ADDRESSES.stipend })));
                 if (role === "owner") {
-                  const { getEncryptedState, deployment } = await import("@stipend/sdk");
-                  // Fresh handles, not the cached row: spending changes with every payment.
-                  const handles = await getEncryptedState(publicClient(), deployment, row.id);
+                  const { getEncryptedState, getTripwireState, deployment } = await import("@stipend/sdk");
+                  // Fresh handles, not the cached row: spending and the tripwire change with every payment.
+                  const [handles, trip] = await Promise.all([getEncryptedState(publicClient(), deployment, row.id), getTripwireState(publicClient(), deployment, row.id)]);
                   void qc.invalidateQueries({ queryKey: ["allowances", account] });
-                  const values = await withDecryptSteps(ctl, account, () => decrypt([handles.perTxCap, handles.periodCap, handles.spentInPeriod, handles.lifetimeSpent]));
-                  setPlain({ handles, perTxCap: values[0]!, periodCap: values[1]!, spentInPeriod: values[2]!, lifetimeSpent: values[3]! });
+                  const withTrip = trip.enabled && trip.armed.toLowerCase() !== ZERO_HANDLE;
+                  // One request: one permit covers the caps, the spending and the tripwire.
+                  const values = await withDecryptSteps(ctl, account, () =>
+                    decrypt([handles.perTxCap, handles.periodCap, handles.spentInPeriod, handles.lifetimeSpent, ...(withTrip ? [trip.armed] : [])]),
+                  );
+                  setPlain({
+                    handles,
+                    perTxCap: values[0]!,
+                    periodCap: values[1]!,
+                    spentInPeriod: values[2]!,
+                    lifetimeSpent: values[3]!,
+                    ...(withTrip ? { armed: { handle: trip.armed, value: values[4] } } : {}),
+                  });
                   markDecrypted(account, flagKey);
                   return;
                 }
@@ -228,8 +278,12 @@ function Overview({
                 const fresh = await getAllowanceRow(row.id);
                 qc.setQueryData<{ rows: AllowanceRow[]; truncated: boolean }>(["shared", account], (d) => d && { ...d, rows: d.rows.map((r) => (r.id === fresh.id ? fresh : r)) });
                 // A value whose handle is not on this wallet's access list shows "not shared" instead of failing the rest.
-                const values = await withDecryptSteps(ctl, account, () => decryptGranted(fresh.handles, decrypt));
-                setPlain({ handles: fresh.handles, ...values });
+                const withTrip = tripwireOn(fresh);
+                const granted = await withDecryptSteps(ctl, account, () =>
+                  decryptGranted({ ...fresh.handles, ...(withTrip ? { armed: fresh.tripwire.armed } : {}) } as Record<string, Hex>, decrypt),
+                );
+                const values = { perTxCap: granted.perTxCap, periodCap: granted.periodCap, spentInPeriod: granted.spentInPeriod, lifetimeSpent: granted.lifetimeSpent };
+                setPlain({ handles: fresh.handles, ...values, ...(withTrip ? { armed: { handle: fresh.tripwire.armed, value: granted.armed } } : {}) });
                 const denied = fields.filter((f) => values[f.key] === undefined).length;
                 if (denied < fields.length) markDecrypted(account, flagKey);
                 if (denied > 0) {
@@ -240,7 +294,7 @@ function Overview({
               })
             }
           >
-            {(plain && !stale) || decryptedBefore ? "Decrypt again" : "Decrypt caps and spending"}
+            {(plain && !stale) || decryptedBefore ? "Decrypt again" : tripwireOn(row) ? "Decrypt caps, spending and tripwire" : "Decrypt caps and spending"}
           </Button>
           {plain && (
             <Button variant="ghost" size="sm" onClick={() => setPlain(undefined)}>
@@ -360,6 +414,8 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
   const viewerRun = useRunner();
   const merchantRun = useRunner();
   const revokeRun = useRunner();
+  const tripRun = useRunner();
+  const [tripAction, setTripAction] = useState<"toggle" | "rearm">();
   const [caps, setCaps] = useState({ perTx: "", period: "" });
   const [viewer, setViewer] = useState("");
   const [merchant, setMerchant] = useState("");
@@ -449,6 +505,64 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
           {row.paused ? "Resume payments" : "Pause payments"}
         </Button>
         <RunSteps steps={stateRun.steps} error={stateRun.error} />
+      </section>
+
+      <section aria-labelledby={`tripwire-${row.id}`} className="rounded-xl border border-line p-4" data-testid="tripwire-settings">
+        <h4 id={`tripwire-${row.id}`} className="font-semibold">
+          Tripwire (against cap probing)
+        </h4>
+        <p className="mt-1 text-[13px] text-muted">
+          Each receipt is the amount or 0, so an agent or a seller can find a cap by binary search. With the tripwire on, the first payment
+          in a period that a cap refuses locks the rest of the period: later payments move 0, and nobody but you and your viewers can tell a
+          locked period from an ordinary refusal. Trade-off: an honest over-cap payment also locks the period.{" "}
+          <a className="text-seal-ink underline decoration-seal/40 underline-offset-4" href="/leak-lab#probe-lab">
+            See the probe it stops
+          </a>
+          .
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Badge tone={row.tripwire.enabled ? "moss" : "neutral"}>{row.tripwire.enabled ? "Tripwire on" : "Tripwire off"}</Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={tripRun.busy}
+            busy={tripRun.busy && tripAction === "toggle"}
+            onClick={() => {
+              setTripAction("toggle");
+              void tripRun.run(async (ctl) => {
+                const o = await ownerClient(walletClient, ctl, row.tripwire.enabled ? "tripwire off" : "tripwire on");
+                await o.setTripwire(row.id, !row.tripwire.enabled);
+                await refresh();
+              });
+            }}
+          >
+            {row.tripwire.enabled ? "Turn off" : "Turn on"}
+          </Button>
+          {row.tripwire.enabled && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={tripRun.busy}
+              busy={tripRun.busy && tripAction === "rearm"}
+              onClick={() => {
+                setTripAction("rearm");
+                void tripRun.run(async (ctl) => {
+                  const o = await ownerClient(walletClient, ctl, "tripwire re-arm");
+                  await o.rearmTripwire(row.id);
+                  await refresh();
+                });
+              }}
+            >
+              Re-arm for this period
+            </Button>
+          )}
+        </div>
+        {row.tripwire.enabled && (
+          <p className="mt-2 text-[12px] text-muted">
+            Re-arming is a public transaction: an agent watching the chain may guess the tripwire had tripped. A new period re-arms it on its own.
+          </p>
+        )}
+        <RunSteps steps={tripRun.steps} error={tripRun.error} />
       </section>
 
       <section aria-labelledby={`viewers-${row.id}`} className="rounded-xl border border-line p-4">

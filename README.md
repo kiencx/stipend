@@ -115,7 +115,7 @@ receipts on purpose.
 
 **Limits, stated plainly.** The agent (or a merchant raising its quotes) can still *infer* a cap by paying: each receipt is
 the amount or 0, so a binary search needs about log2(range) attempts. `maxPaymentsPerPeriod` bounds the rate, not the total,
-and every successful probe moves real funds. Keep the allowlist on and the count low. Because the legacy token's operator is
+and every successful probe moves real funds. Keep the allowlist on and the count low. The owner can turn on the **tripwire**: the first payment in a period that a cap refuses locks the rest of the period under FHE (later receipts are 0 too, and nothing public tells a locked period from a refusal), so a prober gets one refusal per period. In the same search that recovers a cap in 3 periods without it, a prober that knows about the tripwire needs 11, one that does not settles on a wrong cap, and the owner can decrypt the tripped state as an alarm. Trade-off: an honest over-cap payment also locks the period, so it is off by default. See the Probe Lab on `/leak-lab`. Because the legacy token's operator is
 all-or-nothing, a bug in Stipend would be a bug with the owner's whole balance: keep the authorization short and use a
 dedicated spending wallet. Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
 Threat model: [`docs/threat-model.md`](docs/threat-model.md). Findings of the internal security reviews, each with its fix
@@ -151,7 +151,8 @@ and test: [`docs/security-review.md`](docs/security-review.md).
 
 | Contract | Address (BscScan, source verified) | Source (Sourcify) |
 |---|---|---|
-| Stipend (v2, non-upgradeable, no admin) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
+| Stipend (v3, non-upgradeable, no admin) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) | [Sourcify](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) |
+| Stipend v2 (superseded by v3, which adds the tripwire) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
 | StipendFaucet (test cUSDC, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [Sourcify](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) |
 | cUSDCMock (ERC-7984, Zama test token) | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) | not ours |
 

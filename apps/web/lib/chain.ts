@@ -40,6 +40,8 @@ export interface AllowanceRow {
   readonly periodElapsed: boolean;
   readonly handles: { perTxCap: Hex; periodCap: Hex; spentInPeriod: Hex; lifetimeSpent: Hex };
   readonly viewers: readonly Address[];
+  /** `Stipend.getTripwireState`: on/off is public, `armed` is an encrypted boolean (zero handle if never turned on). */
+  readonly tripwire: { readonly enabled: boolean; readonly armed: Hex };
 }
 
 const BATCH = 120;
@@ -105,13 +107,15 @@ async function loadRows(matches: { id: bigint; info: Record<string, unknown> }[]
     contracts: matches.flatMap((m) => [
       { address: deployment.stipend, abi: stipendAbi, functionName: "getEncryptedState", args: [m.id] } as const,
       { address: deployment.stipend, abi: stipendAbi, functionName: "getViewers", args: [m.id] } as const,
+      { address: deployment.stipend, abi: stipendAbi, functionName: "getTripwireState", args: [m.id] } as const,
     ]),
     allowFailure: false,
   });
   return matches
     .map((m, k) => {
-      const [perTxCap, periodCap, spentInPeriod, lifetimeSpent] = extra[2 * k] as readonly [Hex, Hex, Hex, Hex];
-      const viewers = extra[2 * k + 1] as readonly Address[];
+      const [perTxCap, periodCap, spentInPeriod, lifetimeSpent] = extra[3 * k] as readonly [Hex, Hex, Hex, Hex];
+      const viewers = extra[3 * k + 1] as readonly Address[];
+      const [tripwireEnabled, armed] = extra[3 * k + 2] as readonly [boolean, Hex];
       const i = m.info as unknown as {
         owner: Address; agent: Address; periodStart: number; expiry: number; periodLength: number; maxPaymentsPerPeriod: number;
         paymentsInPeriod: number; paused: boolean; revoked: boolean; allowlistEnabled: boolean; periodElapsed: boolean;
@@ -131,6 +135,7 @@ async function loadRows(matches: { id: bigint; info: Record<string, unknown> }[]
         periodElapsed: i.periodElapsed,
         handles: { perTxCap, periodCap, spentInPeriod, lifetimeSpent },
         viewers,
+        tripwire: { enabled: tripwireEnabled, armed },
       };
     })
     .sort((a, b) => (a.id > b.id ? -1 : 1));
