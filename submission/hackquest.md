@@ -63,6 +63,10 @@ Same 4.00 item, same seller bot, same 50.00 budget: the public allowance paid 45
 Also enforced in public: a maximum number of payment attempts per period (refused attempts count), an optional merchant
 allowlist, expiry, pause, irreversible revoke, single use of each invoice, and up to three viewers (auditors).
 
+Viewers have their own read-only view: a wallet the owner adds as a viewer connects to the web app, sees the allowances
+shared with it under "Shared with me", and decrypts the caps and spending totals with its own signature. It sends no
+transaction and has no way to change, pause or spend from the allowance.
+
 ### What is encrypted, and who can decrypt it
 
 | Data | Owner | Agent | Merchant | Viewer | Outsider |
@@ -99,7 +103,8 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
   handle-collision issue described below);
 - `Stipend.sol` and a testnet faucet, deployed and verified on Sourcify;
 - `@stipend/sdk` with an end-to-end run on testnet;
-- the web app with the Leak Lab, the owner console, an in-browser demo agent and a demo merchant;
+- the web app with the Leak Lab, the owner console, a read-only view for viewers (auditors), an in-browser demo agent
+  and a demo merchant;
 - `@stipend/mcp`;
 - internal security reviews (each finding with its fix or mitigation and a test, in `docs/security-review.md`), CI, and the
   documentation.
