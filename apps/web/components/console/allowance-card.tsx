@@ -230,7 +230,7 @@ function Overview({
             </div>
           )}
         </dl>
-        {plain?.armed?.value === 0n && plain.armed.handle === row.tripwire.armed && !row.periodElapsed && (
+        {row.tripwire.enabled && plain?.armed?.value === 0n && plain.armed.handle === row.tripwire.armed && !row.periodElapsed && (
           <p className="mt-2 text-[12px] text-seal-ink" data-testid="tripwire-tripped-note">
             A payment this period was over a cap, so every later payment this period moves 0. If you did not expect that, someone may be
             probing your caps: check the Payments tab, and pause or revoke. Otherwise re-arm it in Settings or wait for the next period.
@@ -512,11 +512,13 @@ function Settings({ row, owner, walletClient }: { row: AllowanceRow; owner: Addr
           Tripwire (against cap probing)
         </h4>
         <p className="mt-1 text-[13px] text-muted">
-          Each receipt is the amount or 0, so an agent or a seller can find a cap by binary search. With the tripwire on, the first payment
-          in a period that a cap refuses locks the rest of the period: later payments move 0, and nobody but you and your viewers can tell a
-          locked period from an ordinary refusal. Trade-off: an honest over-cap payment also locks the period.{" "}
+          Each receipt is the amount or 0, so an agent or a seller can find a cap by searching. With the tripwire on, the first payment in
+          a period that a cap refuses locks the rest of the period: later payments move 0. A prober then gets one refusal per period, so a
+          search takes about log<sub>rate+1</sub>(range) periods instead of a few (8 instead of 3 at 10 payments per period). It slows
+          probing and warns you, since only you and your viewers can see that it tripped; it does not prevent it. It works best with a low
+          payments-per-period limit and the merchant allowlist on. Trade-off: an honest over-cap payment also locks the period.{" "}
           <a className="text-seal-ink underline decoration-seal/40 underline-offset-4" href="/leak-lab#probe-lab">
-            See the probe it stops
+            See the probes
           </a>
           .
         </p>

@@ -165,7 +165,7 @@ export async function decryptWithRetry(
       return items.map((it) => {
         const v = res[it.handle] ?? res[it.handle.toLowerCase()];
         if (v === undefined || v === null) throw new DecryptionError("relayer returned no value for a handle", { retryable: false });
-        return BigInt(v as bigint | string | number);
+        return toBigIntValue(v);
       });
     } catch (e) {
       if (e instanceof ZamaNotEntitledError || isNotEntitled(e)) throw new NotEntitledError(account, { cause: e });
@@ -178,6 +178,22 @@ export async function decryptWithRetry(
       await sleep(delay, opts.signal);
     }
   }
+}
+
+/** A relayer value as a bigint. The relayer returns booleans for an `ebool` (the tripwire state): true / "true" -> 1n,
+ *  false / "false" -> 0n, explicitly, as `BigInt("true")` would throw (and be retried as if it were a network error). */
+function toBigIntValue(v: unknown): bigint {
+  if (v === true || v === "true") return 1n;
+  if (v === false || v === "false") return 0n;
+  if (typeof v === "bigint") return v;
+  if (typeof v === "number" || typeof v === "string") {
+    try {
+      return BigInt(v);
+    } catch (e) {
+      throw new DecryptionError(`relayer returned a value that is not a number: ${String(v)}`, { retryable: false, cause: e });
+    }
+  }
+  throw new DecryptionError(`relayer returned a value of type ${typeof v}`, { retryable: false });
 }
 
 /** `p`, or a retryable {@link DecryptionError} once `deadline` (epoch ms) passes. */

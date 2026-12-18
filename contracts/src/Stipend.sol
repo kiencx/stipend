@@ -331,10 +331,16 @@ contract Stipend is ZamaBscConfig {
     ///         its amount. The lock is encrypted. The agent and merchants see the same zero receipts they would see
     ///         for any refusal, so they cannot tell a locked period from a payment over the cap. Only the owner and
     ///         viewers can decrypt the state (`getTripwireState`). A new period re-arms it.
-    /// @dev Defence against cap probing (docs/security-review.md, R3): without it, a binary search over the caps
-    ///      gets up to `maxPaymentsPerPeriod` answers per period; with it, at most one refusal per period, so finding
-    ///      a cap takes about log2(range) PERIODS. The cost: an honest payment over the cap also locks the period.
-    ///      Whether the tripwire is on is public; whether it has tripped is not. Turning it on arms it.
+    /// @dev Slows cap probing (docs/security-review.md, R3); it does not prevent it. Without it, a search over the
+    ///      caps gets up to `maxPaymentsPerPeriod` answers per period; with it, at most one refusal per period. A
+    ///      prober that pays rising amounts and stops at its first refusal still learns about
+    ///      log2(maxPaymentsPerPeriod + 1) bits per period, so finding a cap takes about
+    ///      log_(maxPaymentsPerPeriod + 1)(range) PERIODS (test_probe_*: 8 periods at 10 payments per period, against
+    ///      3 without the tripwire), and the owner can see that it tripped. Strongest with a low
+    ///      `maxPaymentsPerPeriod` and the allowlist on. The cost: an honest payment over the cap also locks the
+    ///      period. Whether the tripwire is on is public, so an agent that knows it is on knows after its first refusal
+    ///      that the rest of the period is locked; whether and when it tripped is hidden from merchants and third
+    ///      parties. Turning it on arms it.
     function setTripwire(uint256 id, bool enabled) external {
         Allowance storage a = _ownedActive(id);
         a.tripwire = enabled;
@@ -469,7 +475,8 @@ contract Stipend is ZamaBscConfig {
 
     /// @notice Whether the tripwire is on (public) and its encrypted state: true while armed, false once a payment in
     ///         the current period was refused by a cap. Decrypt with THIS contract as the decryption context; only
-    ///         the owner and viewers can. The handle is zero while the tripwire has never been turned on. While
+    ///         the owner and viewers can. The handle is zero while the tripwire has never been turned on. After it is
+    ///         turned off, the handle stays non-zero but stale: it is not updated while `enabled` is false. While
     ///         `periodElapsed`, it still describes the previous period.
     function getTripwireState(uint256 id) external view returns (bool enabled, ebool armed) {
         Allowance storage a = _existing(id);

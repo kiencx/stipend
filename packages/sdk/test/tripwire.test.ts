@@ -1,3 +1,4 @@
+import { ContractFunctionExecutionError, ContractFunctionZeroDataError } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { describe, expect, it } from "vitest";
 import type { DecryptItem, FheClient } from "../src/fhe.js";
@@ -6,7 +7,7 @@ import { D, OWNER, AGENT, randomHandle } from "./helpers.js";
 
 const ZERO = `0x${"00".repeat(32)}` as Hex;
 
-function fakes(tripwire: { enabled: boolean; armed: Hex }, clear: Record<Hex, bigint>) {
+function fakes(tripwire: { enabled: boolean; armed: Hex } | Error, clear: Record<Hex, bigint>) {
   const handles = { perTxCap: randomHandle(), periodCap: randomHandle(), spentInPeriod: randomHandle(), lifetimeSpent: randomHandle() };
   const seen: DecryptItem[][] = [];
   const publicClient = {
@@ -27,7 +28,10 @@ function fakes(tripwire: { enabled: boolean; armed: Hex }, clear: Record<Hex, bi
         };
       }
       if (functionName === "getEncryptedState") return [handles.perTxCap, handles.periodCap, handles.spentInPeriod, handles.lifetimeSpent];
-      if (functionName === "getTripwireState") return [tripwire.enabled, tripwire.armed];
+      if (functionName === "getTripwireState") {
+        if (tripwire instanceof Error) throw tripwire;
+        return [tripwire.enabled, tripwire.armed];
+      }
       throw new Error(`not mocked: ${functionName}`);
     },
   } as unknown as PublicClient;
@@ -83,5 +87,23 @@ describe("tripwire in the SDK", () => {
       expect(r.tripwire).toBeUndefined();
       expect(seen[0]).toHaveLength(4);
     }
+  });
+
+  it("reads an older deployment without getTripwireState as having no tripwire", async () => {
+    // What viem throws when the function does not exist: the call returns no data.
+    const missing = new ContractFunctionExecutionError(new ContractFunctionZeroDataError({ functionName: "getTripwireState" }), {
+      abi: [],
+      functionName: "getTripwireState",
+    });
+    const { publicClient, fhe, seen } = fakes(missing, {});
+    const r = await decryptAllowanceWith(fhe, publicClient, D, 1n);
+    expect(r.tripwire).toBeUndefined();
+    expect(r.perTxCap).toBe(5_000_000n);
+    expect(seen[0]).toHaveLength(4);
+  });
+
+  it("still fails on a network error reading the tripwire", async () => {
+    const { publicClient, fhe } = fakes(new Error("fetch failed"), {});
+    await expect(decryptAllowanceWith(fhe, publicClient, D, 1n)).rejects.toThrow("fetch failed");
   });
 });

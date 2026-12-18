@@ -226,8 +226,14 @@ contract StipendForkTest is TestFhevm {
         stipend.setTripwire(id, true);
         emit log_named_uint("setTripwire(true): HCU tx", lastHCU().transaction);
         _measure("pay() tripwire, first payment, fresh merchant", id, 10e6);
-        _measure("pay() tripwire, steady state", id, 10e6);
-        _measure("pay() tripwire, refused (trips)", id, 60e6);
+        FhevmHCUMeter memory paid = _measure("pay() tripwire, steady state", id, 10e6);
+        FhevmHCUMeter memory refused = _measure("pay() tripwire, refused (trips)", id, 60e6);
+        FhevmHCUMeter memory locked = _measure("pay() tripwire, locked (within the caps)", id, 10e6);
+        // The same FHE work whatever the outcome: nothing in the HCU tells a paid, refused or locked payment apart.
+        assertEq(refused.transaction, paid.transaction, "HCU tx: refused == paid");
+        assertEq(locked.transaction, paid.transaction, "HCU tx: locked == paid");
+        assertEq(refused.maxHandle, paid.maxHandle, "HCU depth: refused == paid");
+        assertEq(locked.maxHandle, paid.maxHandle, "HCU depth: locked == paid");
         vm.warp(block.timestamp + DAY);
         _measure("pay() tripwire, with period rollover", id, 10e6);
         assertTrue(decrypt(_armedOf(id), address(stipend), ownerKey), "re-armed by the rollover");
@@ -237,13 +243,13 @@ contract StipendForkTest is TestFhevm {
         (, armed) = stipend.getTripwireState(id);
     }
 
-    function _measure(string memory label, uint256 id, uint64 amount) internal {
+    function _measure(string memory label, uint256 id, uint64 amount) internal returns (FhevmHCUMeter memory m) {
         (externalEuint64 h, bytes memory proof) = encryptUint64(amount, address(stipend), agent);
         resetHCU();
         vm.prank(agent);
         stipend.pay(id, merchant, h, proof, keccak256(abi.encode(label, ++nonce)));
         uint256 gas = vm.lastCallGas().gasTotalUsed;
-        FhevmHCUMeter memory m = lastHCU();
+        m = lastHCU();
         emit log_named_uint(string.concat(label, ": HCU tx"), m.transaction);
         emit log_named_uint(string.concat(label, ": HCU depth"), m.maxHandle);
         emit log_named_uint(string.concat(label, ": gas (cleartext host code, not real)"), gas);

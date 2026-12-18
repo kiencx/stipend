@@ -19,7 +19,8 @@ import {Stipend} from "../../src/Stipend.sol";
 ///         I5  each transferred is either 0 or exactly the requested amount, and is the requested amount iff
 ///             amount <= perTxCap, amount <= room and amount <= owner balance;
 ///         I6  the agent is never allowed (persistently or transiently) on either cap.
-///         With the tripwire on (`testFuzz_randomSequenceTripwire`, which also re-arms at random), additionally:
+///         With the tripwire on (`testFuzz_randomSequenceTripwire`, which also re-arms it and turns it off and on at
+///         random; turning it on re-arms it, and while it is off nothing locks), additionally:
 ///         I5' a payment moves its amount iff the tripwire is armed AND it is within the caps AND the balance; a
 ///             refusal by a cap (not by the balance) disarms it until the next period or a re-arm;
 ///         I7  the owner's decryption of the tripwire state matches the model, and the agent is never allowed on it.
@@ -107,10 +108,19 @@ contract StipendFuzzTest is StipendTestBase {
         }
 
         for (uint256 step = 0; step < 14; step++) {
-            uint256 op = _rand(tripwire ? 11 : 10);
+            uint256 op = _rand(tripwire ? 12 : 10);
             if (op == 10) {
+                // Re-arm (allowed while paused too: it only needs a non-revoked allowance), or turn it back on.
                 vm.prank(owner);
-                stipend.rearmTripwire(g.id); // allowed while paused too: it only needs a non-revoked allowance
+                if (g.tripwire) stipend.rearmTripwire(g.id);
+                else stipend.setTripwire(g.id, true);
+                g.tripwire = true;
+                g.armed = true;
+            } else if (op == 11) {
+                // Toggle. Turning it on re-arms it; while it is off nothing locks (the stale state is ignored).
+                vm.prank(owner);
+                stipend.setTripwire(g.id, !g.tripwire);
+                g.tripwire = !g.tripwire;
                 g.armed = true;
             } else if (op < 6) {
                 _stepPay(g);
@@ -188,9 +198,12 @@ contract StipendFuzzTest is StipendTestBase {
         assertEq(plaintextOf(lifetime), g.totalTransferred, "I3 lifetime");
         assertFalse(IACL(acl).isAllowed(euint64.unwrap(perTx), agent), "I6 perTx");
         assertFalse(IACL(acl).isAllowed(euint64.unwrap(period), agent), "I6 period");
+        (bool enabled, ebool armed) = stipend.getTripwireState(g.id);
+        assertEq(enabled, g.tripwire, "I7 enabled");
         if (g.tripwire) {
-            (, ebool armed) = stipend.getTripwireState(g.id);
             if (!stipend.getAllowance(g.id).periodElapsed) assertEq(plaintextOf(armed), g.armed, "I7 model");
+        }
+        if (ebool.unwrap(armed) != bytes32(0)) {
             assertFalse(IACL(acl).isAllowed(ebool.unwrap(armed), agent), "I7 agent");
         }
     }

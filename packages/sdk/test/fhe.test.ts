@@ -25,6 +25,24 @@ describe("decryptWithRetry", () => {
     expect(await decryptWithRetry(AGENT.address, items, s.fn, fast)).toEqual([25n]);
   });
 
+  it("maps ebool results (booleans or their strings) to 1n / 0n, without retrying", async () => {
+    const H2 = `0x${"CD".repeat(32)}` as const;
+    const H3 = `0x${"EF".repeat(32)}` as const;
+    const H4 = `0x${"12".repeat(32)}` as const;
+    const four: DecryptItem[] = [H, H2, H3, H4].map((handle) => ({ handle, contractAddress: D.token }));
+    const s = scripted([() => ({ [H]: true, [H2]: false, [H3]: "true", [H4]: "false" })]);
+    expect(await decryptWithRetry(AGENT.address, four, s.fn, fast)).toEqual([1n, 0n, 1n, 0n]);
+    expect(s.calls()).toBe(1);
+  });
+
+  it("refuses a value that is not a number at once, not as a retryable network error", async () => {
+    const s = scripted([() => ({ [H]: "yes" })]);
+    const e = await decryptWithRetry(AGENT.address, items, s.fn, fast).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DecryptionError);
+    expect((e as DecryptionError).retryable).toBe(false);
+    expect(s.calls()).toBe(1);
+  });
+
   it("maps the Zama NotEntitledError to NotEntitledError at once (no retry)", async () => {
     const s = scripted([
       () => {

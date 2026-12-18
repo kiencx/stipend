@@ -49,7 +49,16 @@ The headline property is the first row: **the agent cannot decrypt its caps.** I
 
 `setTripwire(id, true)` stores an encrypted boolean `armed` (seeded as `eq(periodCap, periodCap)`, which only holders of `periodCap` can have computed). In `pay`, while the tripwire is on, `ok = armed AND withinCaps` and the new `armed` is that `ok`: the first payment in a period that a cap refuses keeps `armed` false, and every later payment of the period moves an encrypted zero whatever its amount. A rollover re-seeds it; `rearmTripwire` re-arms it within a period. `armed` is granted to the owner and viewers like the caps (decrypt with Stipend as the context) and never to the agent, the merchant or the token. The stored handle changes on every payment whatever the outcome, and a refused payment costs the same HCU as a paid one, so neither the handle nor the cost tells a tripped wire apart. What is public: whether the tripwire is on, and any `rearmTripwire` call.
 
-Effect, in the scenario of `test/unit/StipendTripwire.t.sol` (`test_probe_*`: per-payment cap 37.421337 known to be below 100.00, 10 payments per period): without the tripwire a binary search recovers the cap in 27 payments over 3 periods; with it, a prober that knows needs 11 periods, and one that does not reads the locked zeros as refusals and ends on 0.097655. It slows the search to about one refusal per period and gives the owner an alarm; it does not make probing impossible. Cost: an honest payment over a cap also locks the period (off by default).
+Effect, in the scenario of `test/unit/StipendTripwire.t.sol` (`test_probe_*`: per-payment cap 37.421337 known to be below 100.00, 10 payments per period; found, periods, payments and total moved are pinned with `assertEq` on the real contract, and the web Probe Lab replays the same algorithms with the same numbers):
+
+| Prober | Answer | Periods | Payments | Moved to the merchant |
+|---|---|---|---|---|
+| No tripwire, binary search | 37.421337 (exact) | 3 | 27 | 611.88 |
+| Tripwire, binary search that reads every 0 as "over the cap" | 0.097655 (wrong) | 3 | 27 | 1.56 |
+| Tripwire, binary search that waits for the next period after a 0 | exact | 11 | 27 | 611.88 |
+| Tripwire, ascending: each period pays `lo + (hi - lo) * k / (rate + 1)`, k = 1..rate, stops at the first 0 | exact | 8 | 40 | 1,138.21 |
+
+The tripwire leaves one refusal per period, but a prober that spends it well learns about log2(rate + 1) bits per period, so a search takes about log_(rate+1)(range) periods (4 at 100 payments per period). It is a speed bump plus an owner alarm, strongest with a low `maxPaymentsPerPeriod` and the allowlist on; it does not prevent inference. Whether it is on is public, so an agent that knows it is on knows after its first 0 that the rest of the period is locked; whether and when it tripped is hidden from merchants and third parties. Cost: an honest payment over a cap also locks the period (off by default). After `setTripwire(id, false)` the `armed` handle stays non-zero but stale.
 
 Tests: `test/unit/StipendACL.t.sol` (`test_agentNeverGetsCaps_acrossLifecycle`, `test_matrix_*`), `test/fork/StipendFork.t.sol` (`test_fork_fullFlowAndWhoDecryptsWhat`), and the live run. On chain the agent's decryption request was refused by `@fhevm/sdk`'s check against the real ACL (`AclUserDecryptionError`) before it reached the relayer; a refusal by the KMS itself was not exercised (`docs/deployment.md`).
 
@@ -111,13 +120,13 @@ Other choices worth a reviewer's attention:
 
 ## Cost
 
-Measured by the real `HCULimit` on chain 97 and in `test_fork_hcuAndGas` (limits: 20,000,000 HCU per transaction, 5,000,000 depth):
+Measured by the real `HCULimit` on chain 97 and in `test_fork_hcuAndGas` (limits: 20,000,000 HCU per transaction, 5,000,000 depth). The tripwire rows come from the fork test `test_fork_hcuAndGas_tripwire` (the real `HCULimit` bytecode on a fork of chain 97), not from a chain measurement; that test asserts a paid, a refused and a locked payment cost the same HCU:
 
 | Call | HCU | HCU depth (forge) |
 |---|---|---|
 | `pay` | 1,669,064 | 979,000 |
 | `pay` with period rollover | 1,831,064 | 1,141,000 |
-| `pay`, tripwire on (paid or refused alike) | 1,694,064 | 1,004,000 |
+| `pay`, tripwire on (paid, refused or locked alike) | 1,694,064 | 1,004,000 |
 | `pay`, tripwire on, with period rollover | 1,976,064 | 1,166,000 |
 | `setTripwire(true)` / `rearmTripwire` | 120,000 | |
 | `createAllowance` | 162,000 | |

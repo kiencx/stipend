@@ -30,6 +30,8 @@ Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
 `pnpm --filter @stipend/merchant-demo e2e:tripwire` (script `apps/merchant-demo/e2e/tripwire.ts`, results in `apps/merchant-demo/results/tripwire-live.json`, `"failures": []`, exit 0), 18 Dec 2026 15:52–15:53 UTC, allowance #2 of v3, caps 5.00 per payment and 12.00 per day. Decryptions went through the real relayer and KMS.
 
+Gas is `gasUsed` from the transaction receipts (`cast receipt <hash>`), not from the results JSON.
+
 | Step | Transaction | Gas | Receipt (agent and merchant decrypt) |
 |---|---|---|---|
 | `createAllowance` | [0xdc179bf5…](https://testnet.bscscan.com/tx/0xdc179bf51997cc30b5bf0b3c58f10bc674ceeec4a6a852966da40d21890f5157) | | |

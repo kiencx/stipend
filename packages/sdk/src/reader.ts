@@ -1,4 +1,4 @@
-import { parseEventLogs } from "viem";
+import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, ExecutionRevertedError, parseEventLogs } from "viem";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import type { StipendDeployment } from "./chain.js";
 import type { DecryptOptions, FheClient } from "./fhe.js";
@@ -106,6 +106,14 @@ export async function getTripwireState(publicClient: PublicClient, d: StipendDep
   return { enabled, armed };
 }
 
+/** The call reached the contract and reverted (or returned nothing), as opposed to a network or RPC failure. */
+function isRevert(e: unknown): boolean {
+  return (
+    e instanceof BaseError &&
+    e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError || x instanceof ExecutionRevertedError) !== null
+  );
+}
+
 /** Decrypts caps and spending with Stipend as the decryption context. Only the owner and the viewers can; the agent
  *  gets {@link NotEntitledError}. */
 export async function decryptAllowanceWith(
@@ -118,9 +126,13 @@ export async function decryptAllowanceWith(
   const [info, s, t] = await Promise.all([
     getAllowance(publicClient, d, id),
     getEncryptedState(publicClient, d, id),
-    getTripwireState(publicClient, d, id),
+    // A deployment older than v3 has no `getTripwireState`: the call reverts, and the allowance has no tripwire.
+    getTripwireState(publicClient, d, id).catch((e: unknown) => {
+      if (isRevert(e)) return undefined;
+      throw e;
+    }),
   ]);
-  const withTripwire = t.enabled && t.armed.toLowerCase() !== ZERO_HANDLE;
+  const withTripwire = t !== undefined && t.enabled && t.armed.toLowerCase() !== ZERO_HANDLE;
   const handles = [s.perTxCap, s.periodCap, s.spentInPeriod, s.lifetimeSpent, ...(withTripwire ? [t.armed] : [])];
   // One request, so one decryption permit covers the caps, the spending and the tripwire.
   const v = await fhe.decryptUint64(

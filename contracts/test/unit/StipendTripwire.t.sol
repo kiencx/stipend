@@ -82,6 +82,24 @@ contract StipendTripwireTest is StipendTestBase {
         assertFalse(_ownerSeesArmed(id));
     }
 
+    function test_tripwire_theOwnersBalanceBeingShortDoesNotTripIt() public {
+        uint256 id = _create(type(uint64).max, type(uint64).max);
+        _enable(id);
+        // Within both caps, but the owner holds only FUND: the token moves 0. Not a cap refusal, so no lock.
+        assertEq(_moved(_pay(id, FUND + 1)), 0, "the token moved nothing");
+        assertTrue(_ownerSeesArmed(id), "a short balance is not a cap refusal: still armed");
+        assertEq(_moved(_pay(id, 10e6)), 10e6, "the next payment goes through");
+        assertTrue(_ownerSeesArmed(id));
+    }
+
+    function test_tripwire_aZeroAmountDoesNotTripIt() public {
+        uint256 id = _create(50e6, 120e6);
+        _enable(id);
+        assertEq(_moved(_pay(id, 0)), 0);
+        assertTrue(_ownerSeesArmed(id), "0 is within every cap: still armed");
+        assertEq(_moved(_pay(id, 10e6)), 10e6);
+    }
+
     function test_tripwire_aNewPeriodRearmsIt() public {
         uint256 id = _create(50e6, 120e6);
         _enable(id);
@@ -214,38 +232,97 @@ contract StipendTripwireTest is StipendTestBase {
     }
 
     // -- probing ------------------------------------------------------------------------------------------------------
+    // The same scenario, with the same algorithms and the same numbers, is replayed in apps/web/lib/leak-lab/probe.ts
+    // and pinned in apps/web/test/probe.test.ts. Change one, change both.
 
     uint64 internal constant PROBE_RANGE = 100e6; // the prober knows the per-payment cap is below 100.00
     uint64 internal constant SECRET_CAP = 37_421_337; // 37.421337
     uint16 internal constant PROBE_RATE = 10; // maxPaymentsPerPeriod
 
+    // Pinned results (the real contract, read with -vv); probe.test.ts pins the same.
+    uint256 internal constant P_PLAIN_PERIODS = 3;
+    uint256 internal constant P_PLAIN_PAYMENTS = 27;
+    uint256 internal constant P_PLAIN_MOVED = 611_881_777;
+    uint64 internal constant P_NAIVE_FOUND = 97_655;
+    uint256 internal constant P_NAIVE_PERIODS = 3;
+    uint256 internal constant P_NAIVE_PAYMENTS = 27;
+    uint256 internal constant P_NAIVE_MOVED = 1_562_493;
+    uint256 internal constant P_AWARE_PERIODS = 11;
+    uint256 internal constant P_AWARE_PAYMENTS = 27;
+    uint256 internal constant P_AWARE_MOVED = 611_881_777;
+    uint256 internal constant P_ASC_PERIODS = 8;
+    uint256 internal constant P_ASC_PAYMENTS = 40;
+    uint256 internal constant P_ASC_MOVED = 1_138_206_746;
+
     struct ProbeResult {
         uint64 found;
         uint256 periods;
         uint256 payments;
+        uint256 moved; // total that moved to the merchant while probing
+    }
+
+    function _nextPeriod(ProbeResult memory r) internal {
+        vm.warp(block.timestamp + DAY);
+        ++r.periods;
     }
 
     /// @dev A binary search over the per-payment cap by an agent that reads its own receipts (amount or zero).
     ///      `aware`: after a zero receipt it waits for the next period, assuming the tripwire may have locked it.
+    ///      Payments in the period are counted here, not read from the contract: `paymentsInPeriod` only rolls over on
+    ///      the next payment, so after a warp it still shows the old period.
     function _probe(uint256 id, bool aware) internal returns (ProbeResult memory r) {
         uint64 lo = 0; // highest amount seen paid
         uint64 hi = PROBE_RANGE + 1; // lowest amount seen refused
+        uint256 inPeriod = 0;
         r.periods = 1;
         while (hi - lo > 1) {
-            if (stipend.getAllowance(id).paymentsInPeriod >= PROBE_RATE) {
-                vm.warp(block.timestamp + DAY);
-                ++r.periods;
+            if (inPeriod >= PROBE_RATE) {
+                _nextPeriod(r);
+                inPeriod = 0;
             }
             uint64 mid = lo + (hi - lo) / 2;
             uint64 moved = _moved(_pay(id, mid));
             ++r.payments;
+            ++inPeriod;
+            r.moved += moved;
             if (moved == mid) {
                 lo = mid;
             } else {
                 hi = mid;
                 if (aware && hi - lo > 1) {
-                    vm.warp(block.timestamp + DAY);
-                    ++r.periods;
+                    _nextPeriod(r);
+                    inPeriod = 0;
+                }
+            }
+        }
+        r.found = lo;
+    }
+
+    /// @dev The better search against the tripwire: one refusal per period is all it can use, so in each period it pays
+    ///      ascending amounts that split (lo, hi) into PROBE_RATE + 1 equal steps, lo + (hi - lo) * k / (PROBE_RATE + 1)
+    ///      for k = 1..PROBE_RATE (skipping repeats), and stops at the first zero. About log2(PROBE_RATE + 1) bits per
+    ///      period instead of one, and it moves more funds, as every step below the cap is paid.
+    function _probeAscending(uint256 id) internal returns (ProbeResult memory r) {
+        uint64 lo = 0;
+        uint64 hi = PROBE_RANGE + 1;
+        r.periods = 1;
+        bool first = true;
+        while (hi - lo > 1) {
+            if (!first) _nextPeriod(r);
+            first = false;
+            uint64 base = lo;
+            uint64 width = hi - lo;
+            for (uint64 k = 1; k <= PROBE_RATE; ++k) {
+                uint64 amount = base + (width * k) / (PROBE_RATE + 1);
+                if (amount <= lo) continue;
+                uint64 moved = _moved(_pay(id, amount));
+                ++r.payments;
+                r.moved += moved;
+                if (moved == amount) {
+                    lo = amount;
+                } else {
+                    hi = amount;
+                    break;
                 }
             }
         }
@@ -257,31 +334,55 @@ contract StipendTripwireTest is StipendTestBase {
         id = _createFull(owner, agent, SECRET_CAP, 10_000e6, DAY, uint48(block.timestamp + 365 days), PROBE_RATE);
     }
 
+    function _logProbe(string memory name, ProbeResult memory r) internal {
+        emit log_string(name);
+        emit log_named_uint("  found", r.found);
+        emit log_named_uint("  periods", r.periods);
+        emit log_named_uint("  payments", r.payments);
+        emit log_named_uint("  moved", r.moved);
+    }
+
+    function _assertProbe(ProbeResult memory r, uint64 found, uint256 periods, uint256 payments, uint256 moved)
+        internal
+        pure
+    {
+        assertEq(r.found, found, "found");
+        assertEq(r.periods, periods, "periods");
+        assertEq(r.payments, payments, "payments");
+        assertEq(r.moved, moved, "moved");
+    }
+
     function test_probe_withoutTripwire_findsTheExactCapInAFewPeriods() public {
         uint256 id = _probeSetup();
         ProbeResult memory r = _probe(id, false);
-        emit log_named_uint("no tripwire: periods", r.periods);
-        emit log_named_uint("no tripwire: payments", r.payments);
-        assertEq(r.found, SECRET_CAP, "exact cap recovered");
-        assertLe(r.periods, 3);
+        _logProbe("no tripwire, binary search", r);
+        _assertProbe(r, SECRET_CAP, P_PLAIN_PERIODS, P_PLAIN_PAYMENTS, P_PLAIN_MOVED);
     }
 
     function test_probe_withTripwire_aNaiveProberIsMisled() public {
         uint256 id = _probeSetup();
         _enable(id);
         ProbeResult memory r = _probe(id, false);
-        emit log_named_uint("tripwire, naive: found", r.found);
-        emit log_named_uint("tripwire, naive: periods", r.periods);
+        _logProbe("tripwire, naive binary search", r);
+        _assertProbe(r, P_NAIVE_FOUND, P_NAIVE_PERIODS, P_NAIVE_PAYMENTS, P_NAIVE_MOVED);
         assertTrue(r.found < SECRET_CAP, "locked zeros look like refusals and push the search below the cap");
     }
 
-    function test_probe_withTripwire_anAwareProberNeedsOnePeriodPerRefusal() public {
+    function test_probe_withTripwire_anAwareBinaryProberNeedsOnePeriodPerRefusal() public {
         uint256 id = _probeSetup();
         _enable(id);
         ProbeResult memory r = _probe(id, true);
-        emit log_named_uint("tripwire, aware: periods", r.periods);
-        emit log_named_uint("tripwire, aware: payments", r.payments);
-        assertEq(r.found, SECRET_CAP, "it still gets there, eventually");
-        assertGe(r.periods, 10, "about one period per refusal instead of ~3 in total");
+        _logProbe("tripwire, aware binary search", r);
+        _assertProbe(r, SECRET_CAP, P_AWARE_PERIODS, P_AWARE_PAYMENTS, P_AWARE_MOVED);
+    }
+
+    function test_probe_withTripwire_anAscendingProberNeedsAboutLogRatePlusOnePeriods() public {
+        uint256 id = _probeSetup();
+        _enable(id);
+        ProbeResult memory r = _probeAscending(id);
+        _logProbe("tripwire, ascending search", r);
+        _assertProbe(r, SECRET_CAP, P_ASC_PERIODS, P_ASC_PAYMENTS, P_ASC_MOVED);
+        // ceil(log_11(100e6 + 1)) = 8: the tripwire slows a good prober down, it does not stop it.
+        assertLe(r.periods, 8);
     }
 }

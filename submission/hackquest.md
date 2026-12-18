@@ -136,8 +136,10 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
 - The agent, or a merchant raising its quotes, can infer the caps by paying: each receipt is the amount or 0, so a binary
   search takes about log2(range) attempts. The per-period payment limit bounds the rate, not the total, and every
   successful probe moves funds. The opt-in tripwire slows this down: the first refusal in a period locks the rest of
-  the period under FHE, so the same search takes 11 periods instead of 3, and the owner can decrypt the tripped flag
-  as an alarm. It slows probing; it does not prevent it.
+  the period under FHE, so a prober gets one refusal per period. A binary search then takes 11 periods instead of 3;
+  a better prober pays rising amounts and stops at its first 0, and needs 8 (about log_(rate+1)(range) periods). The
+  owner can decrypt the tripped flag as an alarm. A speed bump, best with a low payment limit and the allowlist on;
+  it does not prevent probing.
 - On this test token an operator can move any amount until its expiry. A bug in Stipend would be a bug with the owner's
   whole balance: keep the authorization short and use a dedicated spending wallet.
 - Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
@@ -183,9 +185,9 @@ hash). The verification commands are in `docs/deployment.md`.
 - **CI** (GitHub Actions, https://github.com/kiencx/stipend/actions): typecheck, lint, unit tests, web build, contract
   unit suites, and the full contract suite with fork tests against chain 97, on every push to `main`. Green on the latest
   commit of `main` (see the Actions page).
-- **Contracts:** 109 tests in the full suite (87 unit, ACL, security and fuzz tests with a mock FHEVM, plus fork tests
-  against the real cUSDCMock bytecode on chain 97).
-- **TypeScript:** 204 unit tests (SDK 129, web app 52, MCP server 23).
+- **Contracts:** 128 tests in the full suite (105 unit, ACL, security, tripwire and fuzz tests with a mock FHEVM, plus
+  23 fork tests against the real cUSDCMock bytecode on chain 97).
+- **TypeScript:** 238 unit tests (SDK 137, web app 78, MCP server 23).
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).
