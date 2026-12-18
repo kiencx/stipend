@@ -1,0 +1,161 @@
+{
+  "startedAt": "2026-12-18T15:51:59.997Z",
+  "rpc": "https://bsc-testnet-rpc.publicnode.com",
+  "deployment": {
+    "chainId": 97,
+    "stipend": "0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA",
+    "stipendFaucet": "0x441Aa472d14aa169CA8ec39aacbe7e60175431bf",
+    "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "underlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+    "stipendDeployBlock": "149220180",
+    "faucetAmount": "100000000"
+  },
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "agent": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "merchant": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3"
+  },
+  "steps": [
+    {
+      "step": "warm up 3 FHE clients",
+      "ms": 5277
+    },
+    {
+      "step": "owner.createAllowance (perTx 5, period 12/day, 10 payments/day)",
+      "ms": 7142,
+      "result": {
+        "id": "2",
+        "txHash": "0xdc179bf51997cc30b5bf0b3c58f10bc674ceeec4a6a852966da40d21890f5157",
+        "blockNumber": "149220713"
+      }
+    },
+    {
+      "step": "owner.setTripwire(true)",
+      "ms": 5322,
+      "result": {
+        "txHash": "0x7928fcfecb3a79bdcd8585f55db5a869af23ba4082b3c7f21c0a81173c7ba8b3",
+        "blockNumber": "149220716"
+      }
+    },
+    {
+      "step": "agent.pay 1.50 (within the caps, armed)",
+      "ms": 11259,
+      "result": {
+        "txHash": "0x5e4d5c540341472cee979f0a1e8e800cd3e31f06ad0c557cfda41ae56962ffd3",
+        "transferred": "0x90f1e2eb253d317e959ee533e89a14e9c6e1d308daff00000000000000610500"
+      }
+    },
+    {
+      "step": "receipt of 1.50 (within the caps, armed)",
+      "agentSees": "1500000",
+      "merchantSees": "1500000"
+    },
+    {
+      "step": "agent.pay 8.00 (over the per-payment cap: trips the wire)",
+      "ms": 6347,
+      "result": {
+        "txHash": "0xfd30577df7e9d9f0764f5913d600c346482b31f84961f9e948c36ef3c6e97e4c",
+        "transferred": "0xc33b0050140f8eeda0dc78b2ec5c74d2d22c6a8056ff00000000000000610500"
+      }
+    },
+    {
+      "step": "receipt of 8.00 (over the per-payment cap: trips the wire)",
+      "agentSees": "0",
+      "merchantSees": "0"
+    },
+    {
+      "step": "agent.pay 1.50 (within the caps, but the period is locked)",
+      "ms": 10484,
+      "result": {
+        "txHash": "0xfc9ac3b2eef3ca103f5da0d60cc578d835897927b6da357e2e65c24c3d761bd1",
+        "transferred": "0x16f5e04651539477f755508d46c492fc569ff894c2ff00000000000000610500"
+      }
+    },
+    {
+      "step": "receipt of 1.50 (within the caps, but the period is locked)",
+      "agentSees": "0",
+      "merchantSees": "0"
+    },
+    {
+      "step": "owner.decryptAllowance (caps, spending and tripwire in one request)",
+      "ms": 5779,
+      "result": {
+        "perTxCap": "5000000",
+        "periodCap": "12000000",
+        "spentInPeriod": "1500000",
+        "tripwire": {
+          "tripped": true
+        }
+      }
+    },
+    {
+      "step": "agent decrypts the tripwire state (must be refused)",
+      "result": "NotEntitledError"
+    },
+    {
+      "step": "merchant decrypts the tripwire state (must be refused)",
+      "result": "NotEntitledError"
+    },
+    {
+      "step": "owner.rearmTripwire",
+      "ms": 1762,
+      "result": {
+        "txHash": "0x8631d9d2d2f04f0be8548ceeea2647e5cae50c53d5da946d5369b574aaf46b73",
+        "blockNumber": "149220838"
+      }
+    },
+    {
+      "step": "agent.pay 1.50 after the re-arm",
+      "ms": 9239,
+      "result": {
+        "txHash": "0x9089ca26cddfc3637fbc1683397a85a5c9ec1b2383f9391685029367233e009f",
+        "transferred": "0xd9a373802c22c7611c9652b2e2f984348031313f68ff00000000000000610500"
+      }
+    },
+    {
+      "step": "receipt of 1.50 after the re-arm",
+      "agentSees": "1500000",
+      "merchantSees": "1500000"
+    },
+    {
+      "step": "owner.decryptAllowance after the re-arm",
+      "ms": 3500,
+      "result": {
+        "spentInPeriod": "3000000",
+        "tripwire": {
+          "tripped": false
+        }
+      }
+    },
+    {
+      "step": "owner.revoke (cleanup; operator kept)",
+      "ms": 1429,
+      "result": {
+        "txHash": "0xa3ce867c930ef798ab678bef8088aedef71a1c4648c6383f4ee1018438cb43ef",
+        "blockNumber": "149220876"
+      }
+    }
+  ],
+  "txs": {
+    "createAllowance": "0xdc179bf51997cc30b5bf0b3c58f10bc674ceeec4a6a852966da40d21890f5157",
+    "setTripwire": "0x7928fcfecb3a79bdcd8585f55db5a869af23ba4082b3c7f21c0a81173c7ba8b3",
+    "payArmed": "0x5e4d5c540341472cee979f0a1e8e800cd3e31f06ad0c557cfda41ae56962ffd3",
+    "payOverCap": "0xfd30577df7e9d9f0764f5913d600c346482b31f84961f9e948c36ef3c6e97e4c",
+    "payLocked": "0xfc9ac3b2eef3ca103f5da0d60cc578d835897927b6da357e2e65c24c3d761bd1",
+    "rearm": "0x8631d9d2d2f04f0be8548ceeea2647e5cae50c53d5da946d5369b574aaf46b73",
+    "payRearmed": "0x9089ca26cddfc3637fbc1683397a85a5c9ec1b2383f9391685029367233e009f",
+    "revoke": "0xa3ce867c930ef798ab678bef8088aedef71a1c4648c6383f4ee1018438cb43ef"
+  },
+  "failures": [],
+  "balancesBefore": {
+    "owner": "0.0646739127",
+    "agent": "0.003786603"
+  },
+  "allowanceId": "2",
+  "trippedHandle": "0x96f4154ca8de6189efa2a7b885405dfd4a07103d81ff00000000000000610000",
+  "balancesAfter": {
+    "owner": "0.06355684454",
+    "agent": "0.00431568124"
+  },
+  "finishedAt": "2026-12-18T15:53:27.749Z"
+}

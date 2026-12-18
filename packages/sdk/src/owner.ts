@@ -8,10 +8,11 @@ import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "./generated/
 import {
   decryptAllowanceWith,
   getAllowance,
+  getTripwireState,
   listAllowanceIdsOf,
   listPaymentsFrom,
 } from "./reader.js";
-import type { AllowanceInfo, DecryptedAllowance, LogRange, PaymentRecord } from "./reader.js";
+import type { AllowanceInfo, DecryptedAllowance, LogRange, PaymentRecord, TripwireState } from "./reader.js";
 import { accountOf, sendContract } from "./tx.js";
 import type { Writer } from "./tx.js";
 
@@ -84,6 +85,17 @@ export interface StipendOwner {
   removeViewer(id: bigint, viewer: Address): Promise<TxResult>;
   setMerchants(id: bigint, entries: readonly MerchantEntry[]): Promise<TxResult>;
   setAllowlistEnabled(id: bigint, enabled: boolean): Promise<TxResult>;
+  /**
+   * Turns the tripwire on or off (turning it on arms it). While on, the first payment in a period that a cap refuses
+   * locks the rest of that period: later payments move an encrypted zero. Neither the agent nor merchants can tell a
+   * locked period from a refusal; only the owner and viewers can decrypt the state. Defence against cap probing, at the
+   * cost that an honest over-cap payment also locks the period.
+   */
+  setTripwire(id: bigint, enabled: boolean): Promise<TxResult>;
+  /** Re-arms a tripped tripwire for the rest of the current period. Public: an agent may guess it had tripped. */
+  rearmTripwire(id: bigint): Promise<TxResult>;
+  /** Whether the tripwire is on, and its encrypted state (decrypted by {@link StipendOwner.decryptAllowance}). */
+  getTripwireState(id: bigint): Promise<TripwireState>;
   getAllowance(id: bigint): Promise<AllowanceInfo>;
   /** Caps and spending, decrypted with Stipend as the context. */
   decryptAllowance(id: bigint, options?: DecryptOptions): Promise<DecryptedAllowance>;
@@ -208,6 +220,9 @@ export function createStipendOwner(options: StipendOwnerOptions): StipendOwner {
     setMerchants: (id, entries) =>
       tx("setMerchants", [id, entries.map((e) => e.merchant), entries.map((e) => e.allowed)]),
     setAllowlistEnabled: (id, enabled) => tx("setAllowlistEnabled", [id, enabled]),
+    setTripwire: (id, enabled) => tx("setTripwire", [id, enabled]),
+    rearmTripwire: (id) => tx("rearmTripwire", [id]),
+    getTripwireState: (id) => getTripwireState(publicClient, d, id),
 
     getAllowance: (id) => getAllowance(publicClient, d, id),
     decryptAllowance: (id, o) => decryptAllowanceWith(fhe, publicClient, d, id, o),

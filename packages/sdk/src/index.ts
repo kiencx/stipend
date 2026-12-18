@@ -54,7 +54,7 @@ export { createSignedInvoiceCodec, SIGNED_INVOICE_VERSION } from "./signed-invoi
 export type { SignedInvoiceCodec, SignedInvoiceContext, SignedInvoiceTerms } from "./signed-invoice.js";
 export { MemoryInvoiceStore } from "./store.js";
 export type { InvoicePatch, InvoiceRecord, InvoiceState, InvoiceStore } from "./store.js";
-export { decryptAllowanceWith, getAllowance, getEncryptedState, listAllowanceIdsOf, listPaymentsFrom } from "./reader.js";
-export type { AllowanceInfo, DecryptedAllowance, EncryptedAllowanceState, LogRange, PaymentRecord } from "./reader.js";
+export { decryptAllowanceWith, getAllowance, getEncryptedState, getTripwireState, listAllowanceIdsOf, listPaymentsFrom } from "./reader.js";
+export type { AllowanceInfo, DecryptedAllowance, EncryptedAllowanceState, LogRange, PaymentRecord, TripwireState } from "./reader.js";
 export { fromBaseUnits, toBaseUnits } from "./units.js";
 export { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "./generated/abis.js";

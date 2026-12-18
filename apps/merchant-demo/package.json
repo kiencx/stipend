@@ -7,7 +7,8 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "e2e:testnet": "tsx e2e/testnet.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e:tripwire": "tsx e2e/tripwire.ts"
   },
   "dependencies": {
     "@stipend/sdk": "workspace:*",

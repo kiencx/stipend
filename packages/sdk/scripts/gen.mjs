@@ -50,7 +50,7 @@ const deployment = {
 };
 for (const [k, v] of Object.entries(deployment)) if (v === undefined) throw new Error(`deployments/97.json lacks ${k}`);
 let deployments = header("contracts/deployments/97.json");
-deployments += `\n/** Stipend v2 on BNB Smart Chain testnet. Superseded deployments are deliberately not exported. */\n`;
+deployments += `\n/** Stipend v3 on BNB Smart Chain testnet. Superseded deployments are deliberately not exported. */\n`;
 deployments += `export const bscTestnetDeployment = {\n`;
 deployments += `  chainId: ${deployment.chainId},\n`;
 deployments += `  stipend: "${deployment.stipend}",\n`;

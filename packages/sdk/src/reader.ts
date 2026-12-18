@@ -29,12 +29,23 @@ export interface EncryptedAllowanceState {
   readonly lifetimeSpent: Hex;
 }
 
+/** The tripwire (`Stipend.setTripwire`): whether it is on is public; whether it has tripped is encrypted. */
+export interface TripwireState {
+  readonly enabled: boolean;
+  /** Encrypted: true while armed, false once a payment in the current period was refused by a cap. The zero handle
+   *  while the tripwire has never been turned on. Decrypt with Stipend as the context (owner and viewers only). */
+  readonly armed: Hex;
+}
+
 /** Decrypted caps and spending. Keep in memory only. */
 export interface DecryptedAllowance {
   readonly perTxCap: bigint;
   readonly periodCap: bigint;
   readonly spentInPeriod: bigint;
   readonly lifetimeSpent: bigint;
+  /** The tripwire, when it is on: `tripped` is true once a payment in the period was refused by a cap and every later
+   *  payment of the period moves zero (see `info.periodElapsed`: it may describe the last period). */
+  readonly tripwire?: { readonly tripped: boolean };
   /** Public fields at the time of reading (see `periodElapsed`: `spentInPeriod` may describe the last period). */
   readonly info: AllowanceInfo;
 }
@@ -83,6 +94,18 @@ export async function getEncryptedState(
   return { perTxCap, periodCap, spentInPeriod, lifetimeSpent };
 }
 
+const ZERO_HANDLE = `0x${"00".repeat(32)}` as Hex;
+
+export async function getTripwireState(publicClient: PublicClient, d: StipendDeployment, id: bigint): Promise<TripwireState> {
+  const [enabled, armed] = await publicClient.readContract({
+    address: d.stipend,
+    abi: stipendAbi,
+    functionName: "getTripwireState",
+    args: [id],
+  });
+  return { enabled, armed };
+}
+
 /** Decrypts caps and spending with Stipend as the decryption context. Only the owner and the viewers can; the agent
  *  gets {@link NotEntitledError}. */
 export async function decryptAllowanceWith(
@@ -92,13 +115,26 @@ export async function decryptAllowanceWith(
   id: bigint,
   options?: DecryptOptions,
 ): Promise<DecryptedAllowance> {
-  const [info, s] = await Promise.all([getAllowance(publicClient, d, id), getEncryptedState(publicClient, d, id)]);
-  const handles = [s.perTxCap, s.periodCap, s.spentInPeriod, s.lifetimeSpent];
+  const [info, s, t] = await Promise.all([
+    getAllowance(publicClient, d, id),
+    getEncryptedState(publicClient, d, id),
+    getTripwireState(publicClient, d, id),
+  ]);
+  const withTripwire = t.enabled && t.armed.toLowerCase() !== ZERO_HANDLE;
+  const handles = [s.perTxCap, s.periodCap, s.spentInPeriod, s.lifetimeSpent, ...(withTripwire ? [t.armed] : [])];
+  // One request, so one decryption permit covers the caps, the spending and the tripwire.
   const v = await fhe.decryptUint64(
     handles.map((handle) => ({ handle, contractAddress: d.stipend })),
     options,
   );
-  return { perTxCap: v[0]!, periodCap: v[1]!, spentInPeriod: v[2]!, lifetimeSpent: v[3]!, info };
+  return {
+    perTxCap: v[0]!,
+    periodCap: v[1]!,
+    spentInPeriod: v[2]!,
+    lifetimeSpent: v[3]!,
+    ...(withTripwire ? { tripwire: { tripped: v[4] === 0n } } : {}),
+    info,
+  };
 }
 
 export interface LogRange {
