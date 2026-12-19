@@ -90,6 +90,15 @@ contract MockConfidentialToken is ZamaBscConfig {
         FHE.allowTransient(transferred, msg.sender);
     }
 
+    /// @dev ERC7984 0.5.3 `confidentialTransfer(address,euint64)` (selector 0x5bebed7e on the deployed token):
+    ///      the caller must be allowed on `amount`; then `_update(msg.sender, to, amount)`. Used by StipendRFQ.
+    function confidentialTransfer(address to, euint64 amount) external returns (euint64 transferred) {
+        require(FHE.isAllowed(amount, msg.sender), ERC7984UnauthorizedUseOfEncryptedAmount(amount, msg.sender));
+        require(to != address(0), ERC7984InvalidReceiver(address(0)));
+        transferred = _update(msg.sender, to, amount);
+        FHE.allowTransient(transferred, msg.sender);
+    }
+
     function _update(address from, address to, euint64 amount) private returns (euint64 transferred) {
         ebool success;
         if (from == address(0)) {
