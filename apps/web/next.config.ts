@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/merchant/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
     "/api/leak-lab/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
+    // The page renders the ledger on the server, which may decrypt a new receipt.
+    "/merchant": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
   },
   poweredByHeader: false,
   reactStrictMode: true,

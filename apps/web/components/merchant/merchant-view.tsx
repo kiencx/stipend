@@ -19,7 +19,8 @@ async function fetchLedger(): Promise<Ledger> {
 
 const hasPending = (l: Ledger | undefined) => !!l && [...l.entries, ...l.earlier].some((e) => e.amount === null);
 
-export function MerchantView() {
+/** `initial`: the ledger the server rendered into the page, when it was ready in time. */
+export function MerchantView({ initial }: { initial?: Ledger | undefined }) {
   const catalog = useCatalog();
   // Poll while the server is still decrypting receipts, backing off (lib/http.ts: 3, 4, 6, 10, 20 s), then every 30 s:
   // one visitor stays well under the site's limit of 30 API requests per minute.
@@ -31,6 +32,7 @@ export function MerchantView() {
       pendingPolls.current = hasPending(l) ? pendingPolls.current + 1 : 0;
       return l;
     },
+    initialData: initial && { ...initial, earlier: initial.earlier ?? [] },
     refetchInterval: (q) => ledgerPollDelay(Math.max(0, pendingPolls.current - 1), hasPending(q.state.data)),
   });
   const l = ledger.data;

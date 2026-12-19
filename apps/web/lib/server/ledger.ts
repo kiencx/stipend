@@ -89,6 +89,7 @@ const state = globalThis as unknown as {
   __stipendOpenChunk?: { start: bigint; scannedTo: bigint; logs: PaymentLog[] };
   __stipendSeed?: { toBlock: bigint; logs: PaymentLog[] } | null;
   __stipendLedgerInflight?: Promise<{ ledger: Ledger; background: Promise<unknown> | undefined }>;
+  __stipendLastLedger?: { at: number; ledger: Ledger };
   __stipendDecryptInflight?: Promise<{ ms: number | null; error: string | null }>;
 };
 const blockTimes = (state.__stipendBlockTimes ??= new Map());
@@ -385,8 +386,25 @@ export function sharedDecrypt(
 /** Concurrent requests share one scan. `background` is a decryption still running after the answer: the caller keeps
  *  the process alive until it settles (Next.js `after`). */
 export function getLedger(): Promise<{ ledger: Ledger; background: Promise<unknown> | undefined }> {
-  state.__stipendLedgerInflight ??= build().finally(() => {
-    state.__stipendLedgerInflight = undefined;
-  });
+  state.__stipendLedgerInflight ??= build()
+    .then((r) => {
+      state.__stipendLastLedger = { at: Date.now(), ledger: r.ledger };
+      return r;
+    })
+    .finally(() => {
+      state.__stipendLedgerInflight = undefined;
+    });
   return state.__stipendLedgerInflight;
+}
+
+/** How old a complete ledger the page may reuse: page views are not rate limited like the API, so they must not each
+ *  read the chain. The same age the edge cache allows the API's answer. */
+const PAGE_REUSE_MS = 5_000;
+
+/** For the page's server render: a complete ledger built less than PAGE_REUSE_MS ago, else a fresh build. */
+export function getLedgerForPage(now = Date.now()): Promise<{ ledger: Ledger; background: Promise<unknown> | undefined }> {
+  const last = state.__stipendLastLedger;
+  const complete = last && [...last.ledger.entries, ...last.ledger.earlier].every((e) => e.amount !== null);
+  if (last && complete && now - last.at < PAGE_REUSE_MS) return Promise.resolve({ ledger: last.ledger, background: undefined });
+  return getLedger();
 }

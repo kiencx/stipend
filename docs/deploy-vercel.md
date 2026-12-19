@@ -68,7 +68,9 @@ chunks are kept in Next's data cache, shared by every instance), and finds amoun
 (the payment gate stores each receipt it verifies) in the same cache. Only a receipt no instance has decrypted yet needs
 the relayer: the request waits at most 1 s for it, the rest of the decryption finishes in the background (Next.js
 `after`) and the page picks the amounts up on its next poll. The data cache holds only public log data and the
-merchant's own receipt amounts, never a key, an invoice secret or a cap.
+merchant's own receipt amounts, never a key, an invoice secret or a cap. The `/merchant` page renders the ledger into
+its HTML when it is ready within 1.5 s (reusing a complete one built in the last 5 s, so page views do not each read the
+chain), and otherwise fetches it from the API as before. The API answers with `Server-Timing: ledger;dur=…`.
 That background call has a hard deadline of 45 s (`DECRYPT_DEADLINE_MS`: the relayer request is aborted and the shared
 slot freed), so a stuck relayer can neither hold the function to its 60 s limit nor make later requests wait on it. Every
 other decryption (payment gates 30 s, seller bot 15 s, browser) is bounded the same way: the SDK's `timeoutMs` is a hard
