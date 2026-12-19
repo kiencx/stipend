@@ -252,7 +252,7 @@ async function main() {
     { name: "C", pricing: SP, quotes: [300n, 350n, 290n], winner: 2, paid: 0n },
   ].map((p) => ({ ...p, quotes: p.quotes.map((q) => (q * U) / 100n), paid: (p.paid * U) / 100n }));
   const head = await pub.getBlock();
-  const deadline = head.timestamp + 300n;
+  const deadline = head.timestamp + 180n;
   results.deadline = deadline;
   for (const p of plan) {
     const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), p.pricing, keccak256(toHex(`spec ${p.name}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);

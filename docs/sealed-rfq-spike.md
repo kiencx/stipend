@@ -60,7 +60,7 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
 | Owner | `received`, winner flags, Stipend's caps, spending and tripwire (existing views) | Who won and the amount paid. With second pricing, the amount paid is one losing seller's exact quote. Whether the tripwire tripped. | The other quotes, and p1 under second pricing |
 | Stipend viewers | `received` (Stipend grants receipts to viewers) | The amount paid | Who won, any quote |
 | Operator (the AI agent's key) and the MCP layer | **nothing** | Only the public metadata below. It does not even learn whether the purchase was paid or refused, so it cannot probe the caps through the RFQ. | Quotes, winner, amount, refusal |
-| Public | nothing | The seller list, deadline, pricing mode, `specHash`, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to RFQ escrow), and one `ConfidentialTransfer` from the escrow to each seller that quoted. HCU and gas are identical whoever wins and whether the payment was refused (unit test `test_hcu_isTheSameWhoeverWinsAndWhetherRefused`; live: settlements B and C cost the same 2,372,866 gas and 5,012,196 HCU). | Quotes, winner, amount, refusal |
+| Public | nothing | The seller list, deadline, pricing mode, `specHash`, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to RFQ escrow), and one `ConfidentialTransfer` from the escrow to each seller that quoted. HCU and gas are identical whoever wins and whether the payment was refused (unit test `test_hcu_isTheSameWhoeverWinsAndWhetherRefused`; live: settlements B and C, with different winners, cost the same 2,372,866 gas and 5,012,196 HCU in both runs). | Quotes, winner, amount, refusal |
 | Token owner (upgradeable proxy) / token observers | Handles the token holds: `received`, payouts, balances | The amount and who was paid, if it upgrades the token or adds observers (none today) | Quotes (the token never holds them) |
 
 ACL facts, checked on chain after the live run: no quote is held by the owner, the operator, another seller or
@@ -71,17 +71,18 @@ seller 1's quote, on the winner's payout and on `received`.
 
 ## Live run, chain 97 (19 Dec 2026)
 
-RFQ contract `0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7` (not verified on BscScan), Stipend v3 allowance **10**
-(per-payment cap 5.00, period cap 20.00, 10 payments per period, **tripwire on**). Owner = deployer, operator =
-SPIKE_AGENT, sellers = SPIKE_MERCHANT plus two throwaway keys (funded with 0.0015 tBNB each; their keys were never
-written to the repository).
+Final run (the bytecode of this branch's last contract commit): RFQ contract
+`0x66c03CE1967d4F919acE735757a189d5645f3Eb2` (not verified on BscScan), Stipend v3 allowance **11** (per-payment cap
+5.00, period cap 20.00, 10 payments per period, **tripwire on**). Owner = deployer, operator = SPIKE_AGENT,
+sellers = SPIKE_MERCHANT plus two throwaway keys (funded with 0.0015 tBNB each; their keys were never written to the
+repository). Full log: `scripts/results/rfq-live.json`.
 
 | RFQ | Pricing | Quotes (seller 0 / 1 / 2) | Expected | Decrypted by the sellers | Settle tx |
 |---|---|---|---|---|---|
-| A | second | 3.10 / 2.40 / 2.75 | seller 1 paid 2.75 | 0 / 2.75 / 0 | `0xd614c5d7e4ce5fd2844ad0326e94b6468a47dcc885b0181462458be7c3c694a3` |
-| D | first | 1.90 / 2.60 / 2.20 | seller 0 paid 1.90 | 1.90 / 0 / 0 | `0x57ff0316491a85a5e9e063f2ce52e9289ab0f7bf84022398c4df80da3207a436` |
-| B | second | 7.00 / 6.50 / 8.00 | all over the cap, everyone gets 0, the tripwire trips | 0 / 0 / 0 | `0x679508d16fae029a5f9e84e1544b44eb3977ca57344d71223b332c3ce2babaea` |
-| C | second | 3.00 / 3.50 / 2.90 | within the caps but the period is locked, everyone gets 0 | 0 / 0 / 0 | `0xb67ded2bf4dbd43b6665a051884bcc877a6f6f5cde5d3a299d059b4e9ff31019` |
+| A | second | 3.10 / 2.40 / 2.75 | seller 1 paid 2.75 | 0 / 2.75 / 0 | `0x9e0b7e3ebb8943d09a7fbe0c2b8d5aaa5e9b718579fc364cbb933e21c2e518bf` |
+| D | first | 1.90 / 2.60 / 2.20 | seller 0 paid 1.90 | 1.90 / 0 / 0 | `0x7b6fc333fb688799e5a2f146f72d6f75fa54f693f58a61c2cd0109e4f058795a` |
+| B | second | 7.00 / 6.50 / 8.00 | all over the cap, everyone gets 0, the tripwire trips | 0 / 0 / 0 | `0xf4815ca56718feaadaeb29c8a95ff0d69c8d0c24862e2d5b9d78e94296c3309c` |
+| C | second | 3.00 / 3.50 / 2.90 | within the caps but the period is locked, everyone gets 0 | 0 / 0 / 0 | `0x7e3f862acc2dcbe62c94c2c8955813d9032fa83e2fb6f824de44bd747a7641a7` |
 
 The owner decrypted: escrow receipts 2.75 / 1.90 / 0 / 0. Winner flags: exactly the expected seller for each RFQ,
 including B and C, where the flag is set but the payout is 0. Through Stipend's existing views: `spentInPeriod` =
@@ -89,13 +90,20 @@ including B and C, where the flag is set but the payout is 0. Through Stipend's 
 exactly one Stipend `Payment`, whose merchant is the escrow, and three forwards out of the escrow. Each seller also
 decrypted its own quotes (positive control).
 
-Other transactions: deploy `0x0950ded2e6dfceab7a0dc1fba912458135b32991f439156bfc8b33fa5a687419`,
-createAllowance `0x2b3903304a9d5414f8abbd619c54576dacef37497ac31340c864dc85a1e2a629`, setTripwire
-`0x56248039d6625b799b98a051a8004c79801a53e5b122c8fcb0fa3f571401f2dc`, bindAllowance
-`0x33205e351896bd8aca71b3e1c6754588ee42bb24eab45ed420104fc77328f550`, setSellers
-`0xac0436eb6890e77beca712b4fb28f8f921a97f35cd05d2a544a4594ef3c8d6c2`. All 4 `openRfq` and 12 `submitQuote` hashes are in
-`scripts/results/rfq-live.json`. Total cost: about 0.0044 tBNB from the owner (most of it is the seller funding
-and the deployment) and 0.0010 tBNB from the operator.
+Other transactions: deploy `0x0637c7e29561ab685b209031236f1405499a68ff64b877fec928b5e18560f6e4`,
+createAllowance `0x943556d1b9bacaedbeb697586d5b2c8d78a4c091dd8a1fdb423018fc78dd8bcd`, setTripwire
+`0x27de026fc9b4785b486669ace9f9ffdca8315c580590016795cf33577127b3dc`, bindAllowance
+`0x1a6c31376c52d53fb5f2b7d50cbe786ed19092450d662114c8db0566bdc4b880`, setSellers
+`0x11fd6866b7b6e499575e1a456be2d1754b36f41ab4e2d9625129a3ec6068ff8e`. All 4 `openRfq` and 12 `submitQuote` hashes are in
+`scripts/results/rfq-live.json`. Cost of the run: 0.00036 tBNB from the owner, 0.0010 tBNB from the operator and
+0.00013 tBNB per seller.
+
+An earlier identical run (RFQ contract `0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7`, allowance 10) used the bytecode
+from before `openRfq` started refusing the owner and the operator as sellers. It also passed every check, with the
+same values and costs. Its settle transactions: A `0xd614c5d7e4ce5fd2844ad0326e94b6468a47dcc885b0181462458be7c3c694a3`,
+D `0x57ff0316491a85a5e9e063f2ce52e9289ab0f7bf84022398c4df80da3207a436`, B
+`0x679508d16fae029a5f9e84e1544b44eb3977ca57344d71223b332c3ce2babaea`, C
+`0xb67ded2bf4dbd43b6665a051884bcc877a6f6f5cde5d3a299d059b4e9ff31019`.
 
 ## HCU and gas
 
@@ -105,15 +113,15 @@ after each transaction; it covers everything in that block, so it is an upper bo
 
 | Call | HCU per tx | HCU depth | Gas (live) |
 |---|---|---|---|
-| `openRfq` (3 sellers) | 0 | 0 | 207,619 |
+| `openRfq` (3 sellers) | 0 | 0 | 209,548 |
 | `submitQuote` | 0 | 0 | 320,689 to 325,511 |
 | `settle`, 3 sellers, second price | 4,987,196 (fork) | 2,056,000 | |
 | `settle`, 3 sellers, first price | 4,551,196 (fork) | 1,839,000 | |
-| `settle`, 3 sellers, second price, tripwire on | 5,012,196 (fork, and live for B and C) | 2,081,000 | 2,372,866 (B, C); 2,449,069 (A, first receipts of three fresh seller balances) |
+| `settle`, 3 sellers, second price, tripwire on | 5,012,196 (fork, and live for B and C) | 2,081,000 | 2,372,866 (B, C); 2,398,267 (A, first receipt of a fresh escrow); 2,449,069 (first run, fresh escrow and sellers) |
 | `settle`, 3 sellers, first price, tripwire on | 4,576,196 (live, D) | | 2,337,611 |
 | `settle`, 3 sellers, second price, Stipend period rollover | 5,149,196 (fork) | 2,056,000 | |
 | `settle`, 2 sellers, second / first price | 3,318,162 / 3,319,162 (fork) | 1,565,000 | |
-| `bindAllowance` / `setSellers` (3) / deploy | 0 | | 55,320 / 95,674 / 2,578,338 |
+| `bindAllowance` / `setSellers` (3) / deploy | 0 | | 55,320 / 95,674 / 2,629,604 |
 
 The worst case measured is 5.15M per transaction (26% of the limit) and 2.08M of depth (42%). The depth is dominated by
 Stipend's `pay` (about 1.0M) plus the escrow balance, which is updated in sequence by each forward. Going from 2 to
