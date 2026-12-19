@@ -165,3 +165,13 @@ specs (10 of 11). The live Leak Lab run completed every step (45.00 paid on the 
 leftover gas swept back) but its last check, the funder's tBNB spent below 0.0006, failed: another process sent three
 transactions from the same testnet key during the run. The run's own cost was 0.00045 tBNB (0.0008 sent, 0.00035 swept
 back).
+
+**`/merchant` speed (cold starts measured on production, from a client in Asia; the functions run in iad1).** Before:
+the first ledger answer came 6.8 s after the request with all 12 amounts still "Decrypting…", and the table settled at
+14.3 s (reviewers saw 10 to 45 s). After (seed, shared data cache, ledger rendered into the HTML, Zama SDK loaded only
+to decrypt): on the first request to a new deployment the receipts were in the page's HTML, all amounts included, 1.6 s
+after the request on a pre-warmed instance and 2.5 s on a fully cold one (platform cold start 0.38 s, function 1.19 s
+of which 0.48 s building the ledger); 0.6 to 0.9 s warm. The cold ledger API answers in 0.7 to 0.9 s with no row
+pending. The shared cache was checked across deployments: after the live runs above, the first ledger request of the
+next deployment showed the new receipts of allowances #8 and #9 (not in the seed) already decrypted. The page logs one
+timing line per render (`GET /merchant ledger rendered after … ms (instance up … ms)`), with no amount or address.
