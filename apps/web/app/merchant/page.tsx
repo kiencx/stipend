@@ -19,7 +19,10 @@ async function initialLedger(): Promise<Ledger | undefined> {
   try {
     const build = getLedgerForPage();
     after(() => build.then((r) => r.background).catch(() => undefined));
+    const t0 = performance.now();
     const r = await Promise.race([build, new Promise<undefined>((resolve) => setTimeout(resolve, RENDER_WAIT_MS))]);
+    // Timing only (no amounts): how long the render waited, and the instance's age (start-up time on a cold start).
+    console.info(`GET /merchant ledger ${r ? "rendered" : "deferred"} after ${Math.round(performance.now() - t0)} ms (instance up ${Math.round(process.uptime() * 1000)} ms)`);
     return r?.ledger;
   } catch {
     return undefined; // e.g. merchant not configured: the client shows the API's answer
