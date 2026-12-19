@@ -8,7 +8,8 @@
     "start": "tsx src/main.ts",
     "e2e:testnet": "tsx e2e/testnet.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "e2e:tripwire": "tsx e2e/tripwire.ts"
+    "e2e:tripwire": "tsx e2e/tripwire.ts",
+    "e2e:agent-mcp": "tsx e2e/agent-mcp.ts"
   },
   "dependencies": {
     "@stipend/sdk": "workspace:*",

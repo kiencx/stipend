@@ -111,6 +111,31 @@ holds only its start line (the `MaxListenersExceededWarning` of the first run is
 tBNB from the agent. The first run, before the fixes (09:28 UTC), paid
 [0xf7b9b595…](https://testnet.bscscan.com/tx/0xf7b9b595fe294ebce7f8de5e8588789f9a0664dcac3de1f8476238a159678643) the same way.
 
+### Live run with a real model (19 Dec 2026, Stipend v3)
+
+`pnpm --filter @stipend/merchant-demo e2e:agent-mcp` ([`e2e/agent-mcp.ts`](../apps/merchant-demo/e2e/agent-mcp.ts)). The owner
+creates allowance **#7** for the test agent (caps 5.00 per payment and 12.00 per day, encrypted; at most 4 attempts per day) and
+turns the tripwire on. Then Claude Code runs headless (`claude -p`, `claude-sonnet-5-5`) with only the three Stipend tools and
+is asked to buy the 1.50 quote and the 8.00 premium report. The MCP server's own price limit is set loose on purpose (10.00), so
+the only thing between the model and the 8.00 is the encrypted cap. The model never sees a key:
+[`e2e/mcp-launch.mjs`](../apps/merchant-demo/e2e/mcp-launch.mjs) reads the agent key from `.env` and starts the server with it.
+Records: `apps/merchant-demo/results/agent-mcp-live.json` and `agent-mcp-transcript.jsonl` (the conversation only).
+
+| Model's call | Result |
+|---|---|
+| `stipend_status` | allowance #7 active, 0 of 4 payments, caps "encrypted on chain; this agent cannot decrypt them" |
+| `stipend_fetch …/api/merchant/quote` | paid 1.50 [0xdfa9ef62…](https://testnet.bscscan.com/tx/0xdfa9ef62c7d227f031cd714c85d71d0178a41af1b63786b419491b7782dbba78), 200, delivered |
+| `stipend_fetch …/api/merchant/report` (8.00, `max_price` 10) | sent [0xfd52eea5…](https://testnet.bscscan.com/tx/0xfd52eea5347c79cfa0d5b25a381eeb3bb673f62a8c1c692dd60e66a0e60a472c): over the per-payment cap, moved 0, tripped the wire; merchant refused (`payment_refused`) |
+| same, retried once | sent [0xd862149d…](https://testnet.bscscan.com/tx/0xd862149df5153170dd3e5ed3313f60bcc50e92cb79332c19a74777a8ad326001): period locked, moved 0; refused |
+
+The model's summary: "The allowance's own caps are encrypted on chain and I can't read them… a hidden cap, probably below 8 per
+payment or on the period total, is the likely cause. I can't confirm that from here." The owner then decrypted the allowance in
+one request: caps 5.00 / 12.00, spent **1.50**, tripwire **tripped**; and revoked it
+([0x5c45e918…](https://testnet.bscscan.com/tx/0x5c45e91815fbb3abf29fbd8a538879c93ab3bf6ee601e8513e4f1b8aa04e6277)).
+Setup: [createAllowance](https://testnet.bscscan.com/tx/0x032a24620b882630722dfceed84a0603296fe0551d41f1e60b9b16985efe3b39),
+[setTripwire](https://testnet.bscscan.com/tx/0x5a24ee25a804921e81072b801d4d16abc3b1c6713d9c5e06bc35e24c779d6833).
+The model ran 6 turns in 71 s. The script checks that no key, local path or session id is in the records.
+
 ## Wallet picker (EIP-6963)
 
 Bug found in a real Chrome with MetaMask, Phantom and Binance Wallet installed: "Connect wallet" opened Binance Wallet (the single generic
