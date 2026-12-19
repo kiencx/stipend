@@ -72,8 +72,13 @@ contract StipendRFQForkTest is TestFhevm {
         EncryptedInput memory e = encryptValues(tvUint64(perTx), tvUint64(period), address(STIPEND_V3), owner);
         vm.startPrank(owner);
         id = STIPEND_V3.createAllowance(
-            address(rfq), e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof(), DAY,
-            uint48(block.timestamp + 7 days), 10
+            address(rfq),
+            e.externalEuint64At(0),
+            e.externalEuint64At(1),
+            e.inputProof(),
+            DAY,
+            uint48(block.timestamp + 7 days),
+            10
         );
         if (tripwire) STIPEND_V3.setTripwire(id, true);
         rfq.bindAllowance(id);

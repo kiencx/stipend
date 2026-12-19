@@ -6,6 +6,7 @@ Encrypted spending allowances for AI agents, on BNB Smart Chain testnet (chain 9
 |---|---|
 | `src/Stipend.sol` | The policy contract. Non-custodial operator of the owner's confidential token. No proxy, no global admin. |
 | `src/StipendFaucet.sol` | Testnet helper: one transaction mints USDCMock, approves and wraps it into the caller's cUSDCMock balance, once per address per 24 h. |
+| `src/StipendRFQ.sol` | **Spike (branch `spike/sealed-rfq`), not part of the v3 deployment.** Sealed-bid RFQ that is the agent of one Stipend allowance: sellers quote encrypted, one `settle` pays once through Stipend into escrow and forwards `isWinner ? received : 0` to every seller. See `docs/sealed-rfq-spike.md`. |
 | `src/interfaces/IERC7984Legacy.sol` | Minimal interface matching the selectors of the cUSDCMock deployed on chain 97. |
 | `script/DeployStipend.s.sol` | Deploys both contracts and writes `deployments/97.json`. |
 | `test/spike/SpikePay.sol`, `test/spike/HandleProbe.sol` | Contracts of the initial feasibility spike, kept for the record (`docs/fhevm-spike.md`). Not part of the deployment. |

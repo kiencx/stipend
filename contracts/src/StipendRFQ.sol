@@ -195,6 +195,8 @@ contract StipendRFQ is ZamaBscConfig {
         if (n < MIN_SELLERS || n > MAX_SELLERS) revert InvalidSellerCount(n);
         if (deadline <= block.timestamp) revert InvalidDeadline(deadline);
         for (uint256 i = 0; i < n; ++i) {
+            // The owner and the operator never quote: a payout would give the operator (the AI agent) a signal.
+            if (sellers[i] == owner || sellers[i] == operator) revert InvalidSeller(sellers[i]);
             if (!approvedSeller[sellers[i]]) revert SellerNotApproved(sellers[i]);
             for (uint256 j = 0; j < i; ++j) {
                 if (sellers[j] == sellers[i]) revert DuplicateSeller(sellers[i]);

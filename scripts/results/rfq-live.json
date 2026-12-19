@@ -1,0 +1,685 @@
+{
+  "target": "live chain 97",
+  "rpc": "https://<redacted>",
+  "startedAt": "2026-12-19T17:05:56.082Z",
+  "addresses": {
+    "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+    "operator": "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79",
+    "sellers": [
+      "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+      "0x842f26C6897C48B7c805d66c6102896a4925d04C",
+      "0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa"
+    ],
+    "stipend": "0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA",
+    "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "ACL": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36",
+    "rfq": "0xd70bd2feeadd8f7b70efb22ea8ddf46c36a757e7"
+  },
+  "steps": [
+    {
+      "step": "fund seller 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 0.0015 tBNB",
+      "tx": "0xcdf8e03b87d0f0d73cfcbbe2509c2c4b3ec7114e46ada8bddd2f7002fe9270b5",
+      "block": "149422184",
+      "gasUsed": "21000",
+      "feeTBNB": "0.0000021",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "fund seller 0x842f26C6897C48B7c805d66c6102896a4925d04C 0.0015 tBNB",
+      "tx": "0xd786fbe34b583a29bb165e0e83f151c19de29a5fb8bfd4549611ad5fde84d6e4",
+      "block": "149422197",
+      "gasUsed": "21000",
+      "feeTBNB": "0.0000021",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "fund seller 0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa 0.0015 tBNB",
+      "tx": "0x620c58a30254e03bb7d04be3ecdcb4f96d11cccd5e5b57202e472435f9142e25",
+      "block": "149422203",
+      "gasUsed": "21000",
+      "feeTBNB": "0.0000021",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "deploy StipendRFQ",
+      "tx": "0x0950ded2e6dfceab7a0dc1fba912458135b32991f439156bfc8b33fa5a687419",
+      "block": "149422217",
+      "gasUsed": "2578338",
+      "feeTBNB": "0.0002578338",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "faucet.claim skipped (claimed in the last 24 h)"
+    },
+    {
+      "step": "Stipend v3 is already the owner's token operator"
+    },
+    {
+      "step": "Stipend.createAllowance(agent = RFQ, perTx 5, period 20, 10/period)",
+      "tx": "0x2b3903304a9d5414f8abbd619c54576dacef37497ac31340c864dc85a1e2a629",
+      "block": "149422264",
+      "gasUsed": "613637",
+      "feeTBNB": "0.0000613637",
+      "hcuMeteredInBlock": "162000"
+    },
+    {
+      "step": "Stipend.setTripwire(id, true)",
+      "tx": "0x56248039d6625b799b98a051a8004c79801a53e5b122c8fcb0fa3f571401f2dc",
+      "block": "149422276",
+      "gasUsed": "171390",
+      "feeTBNB": "0.000017139",
+      "hcuMeteredInBlock": "120000"
+    },
+    {
+      "step": "RFQ.bindAllowance(id)",
+      "tx": "0x33205e351896bd8aca71b3e1c6754588ee42bb24eab45ed420104fc77328f550",
+      "block": "149422289",
+      "gasUsed": "55320",
+      "feeTBNB": "0.000005532",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "RFQ.setSellers(3 sellers)",
+      "tx": "0xac0436eb6890e77beca712b4fb28f8f921a97f35cd05d2a544a4594ef3c8d6c2",
+      "block": "149422301",
+      "gasUsed": "95674",
+      "feeTBNB": "0.0000095674",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "operator: openRfq A (second price)",
+      "tx": "0xbacd1553ee3216459bc59d68e1ca2dcf300539f1127b8cf98a9bf86abc49cbc7",
+      "block": "149422313",
+      "gasUsed": "207619",
+      "feeTBNB": "0.0000207619",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "operator: openRfq D (first price)",
+      "tx": "0x568b978f2f116633c0975e025d1877ce172ac2a51addbe7e55aff4daef5220fe",
+      "block": "149422326",
+      "gasUsed": "207631",
+      "feeTBNB": "0.0000207631",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "operator: openRfq B (second price)",
+      "tx": "0x5196735b0826684807121b2c102bdb4bc91429f3c6b86e3a5ba8f5723db0ef43",
+      "block": "149422341",
+      "gasUsed": "207619",
+      "feeTBNB": "0.0000207619",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "operator: openRfq C (second price)",
+      "tx": "0x370de60fd858a85888582763effaf9afd8e1bfb3b700a880935f23f389e1f6aa",
+      "block": "149422354",
+      "gasUsed": "207619",
+      "feeTBNB": "0.0000207619",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 1: submitQuote A",
+      "tx": "0x73bee123e9784cb1bc65df33b8334fc0bf769d165194d893c0efece2a6dede87",
+      "block": "149422382",
+      "gasUsed": "323106",
+      "feeTBNB": "0.0000323106",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 0: submitQuote A",
+      "tx": "0xfd39b0547cc4624ac702d0aaaf838e72f69348dcea51535676ab16e2c5904114",
+      "block": "149422381",
+      "gasUsed": "320713",
+      "feeTBNB": "0.0000320713",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 2: submitQuote A",
+      "tx": "0x7df4d64731a3efc9a1b8c97a70248238e53943d9f58814152daeb5f5a37ef693",
+      "block": "149422386",
+      "gasUsed": "325511",
+      "feeTBNB": "0.00001627555",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 1: submitQuote D",
+      "tx": "0xb3b6c656aa2b33c34f6439d3d94dac02a5e95605c9c073cc998b1ba4e3c7a911",
+      "block": "149422402",
+      "gasUsed": "323118",
+      "feeTBNB": "0.0000323118",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 0: submitQuote D",
+      "tx": "0x99a4e2ae59d10e1fe4b79adbac41c342346ad501adeb17cdb4aba443827781ef",
+      "block": "149422404",
+      "gasUsed": "320725",
+      "feeTBNB": "0.0000320725",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 2: submitQuote D",
+      "tx": "0xdadf81a8875296a58c3008f32b02dfbbe94a5db5572e7f171966deebbb8b1a84",
+      "block": "149422404",
+      "gasUsed": "325487",
+      "feeTBNB": "0.0000325487",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 1: submitQuote B",
+      "tx": "0x975cb563ff894337f90f564a02168099d6acfb482d359d56544e196d1120b9d0",
+      "block": "149422426",
+      "gasUsed": "323094",
+      "feeTBNB": "0.0000323094",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 0: submitQuote B",
+      "tx": "0x6e88c42b8ef397d1e033cb0eec3627a2f7924d7b1027d250caeab3a8df2b0abc",
+      "block": "149422426",
+      "gasUsed": "320725",
+      "feeTBNB": "0.0000320725",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 2: submitQuote B",
+      "tx": "0xba8d990094ec8b16ca868efc1270c90b73f2a93b33d6e2ae7d00a14a05643d58",
+      "block": "149422427",
+      "gasUsed": "325499",
+      "feeTBNB": "0.0000325499",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 1: submitQuote C",
+      "tx": "0x65c105c0371b432041260991798954ed63f1fe0341b33062151e3757c2813b44",
+      "block": "149422446",
+      "gasUsed": "323094",
+      "feeTBNB": "0.0000323094",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 0: submitQuote C",
+      "tx": "0x4260b049806d58b2d78ed5f92ec39401bf1456d2c5c247a7d1e6e849105ba658",
+      "block": "149422446",
+      "gasUsed": "320689",
+      "feeTBNB": "0.0000320689",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "seller 2: submitQuote C",
+      "tx": "0x64bddc44c5cd62a7c05691e06e63baa8a284f1723dd83e6604eb97a1c56b88a8",
+      "block": "149422449",
+      "gasUsed": "325511",
+      "feeTBNB": "0.0000325511",
+      "hcuMeteredInBlock": "0"
+    },
+    {
+      "step": "operator: settle A",
+      "tx": "0xd614c5d7e4ce5fd2844ad0326e94b6468a47dcc885b0181462458be7c3c694a3",
+      "block": "149422990",
+      "gasUsed": "2449069",
+      "feeTBNB": "0.0002449069",
+      "hcuMeteredInBlock": "5012292"
+    },
+    {
+      "step": "operator: settle D",
+      "tx": "0x57ff0316491a85a5e9e063f2ce52e9289ab0f7bf84022398c4df80da3207a436",
+      "block": "149423004",
+      "gasUsed": "2337611",
+      "feeTBNB": "0.0002337611",
+      "hcuMeteredInBlock": "4576196"
+    },
+    {
+      "step": "operator: settle B",
+      "tx": "0x679508d16fae029a5f9e84e1544b44eb3977ca57344d71223b332c3ce2babaea",
+      "block": "149423017",
+      "gasUsed": "2372866",
+      "feeTBNB": "0.0002372866",
+      "hcuMeteredInBlock": "5012196"
+    },
+    {
+      "step": "operator: settle C",
+      "tx": "0xb67ded2bf4dbd43b6665a051884bcc877a6f6f5cde5d3a299d059b4e9ff31019",
+      "block": "149423032",
+      "gasUsed": "2372866",
+      "feeTBNB": "0.0002372866",
+      "hcuMeteredInBlock": "5012196"
+    }
+  ],
+  "checks": {
+    "hcuAllowlistActivated": false,
+    "paymentsInPeriod": 4,
+    "acl": {
+      "sellerOnOwnQuote": true,
+      "ownerOnQuote": false,
+      "operatorOnQuote": false,
+      "otherSellerOnQuote": false,
+      "stipendOnQuote": false,
+      "operatorOnReceived": false,
+      "ownerOnReceived": true,
+      "ownerOnWinnerFlag": true,
+      "sellerOnWinnerFlag": false,
+      "loserOnWinnersPayout": false
+    },
+    "refused: operator (AI agent key) on a quote": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79 is not entitled to decrypt encrypted value 0xc5ba5108e6b22ddb78ebd8ef0a67e13060a1cd4ec60000000000000000610500 on contract 0xD70Bd2FEeADd8F7B70EFB22EA"
+    },
+    "refused: operator on the escrow receipt": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79 is not entitled to decrypt encrypted value 0x3bd0afcd8edc9562258d5ed27dc0333e461c04f698ff00000000000000610500 on contract 0xbD875FBC6048461f703691793"
+    },
+    "refused: owner on a quote": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x358aC78450594066376737E1bad32a22e772aB5B is not entitled to decrypt encrypted value 0xc5ba5108e6b22ddb78ebd8ef0a67e13060a1cd4ec60000000000000000610500 on contract 0xD70Bd2FEeADd8F7B70EFB22EA"
+    },
+    "refused: seller 0 on seller 1's quote": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 is not entitled to decrypt encrypted value 0xc5ba5108e6b22ddb78ebd8ef0a67e13060a1cd4ec60000000000000000610500 on contract 0xD70Bd2FEeADd8F7B70EFB22EA"
+    },
+    "refused: seller 0 on the winner's payout": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 is not entitled to decrypt encrypted value 0x2dce99702b73c20400a1a8cccf3ceb365900d1af12ff00000000000000610500 on contract 0xbD875FBC6048461f703691793"
+    },
+    "refused: seller 0 on the escrow receipt": {
+      "REFUSED": true,
+      "error": "NotEntitledError: Account 0x21789dc925Fb23f42998aBA55848F1a9B8b064f3 is not entitled to decrypt encrypted value 0x3bd0afcd8edc9562258d5ed27dc0333e461c04f698ff00000000000000610500 on contract 0xbD875FBC6048461f703691793"
+    }
+  },
+  "failures": [],
+  "balancesBefore": {
+    "owner": "0.05929685702",
+    "operator": "0.00496249028",
+    "sellers": [
+      "0",
+      "0",
+      "0"
+    ]
+  },
+  "ownerBalanceBefore": "245479997",
+  "allowanceId": "10",
+  "deadline": "1797700315",
+  "decryption": {
+    "sellers": [
+      {
+        "attempts": 1,
+        "values": [
+          {
+            "label": "A payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "A own quote",
+            "value": "3100000",
+            "expected": "3100000",
+            "ok": true
+          },
+          {
+            "label": "D payout",
+            "value": "1900000",
+            "expected": "1900000",
+            "ok": true
+          },
+          {
+            "label": "D own quote",
+            "value": "1900000",
+            "expected": "1900000",
+            "ok": true
+          },
+          {
+            "label": "B payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "B own quote",
+            "value": "7000000",
+            "expected": "7000000",
+            "ok": true
+          },
+          {
+            "label": "C payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "C own quote",
+            "value": "3000000",
+            "expected": "3000000",
+            "ok": true
+          }
+        ]
+      },
+      {
+        "attempts": 1,
+        "values": [
+          {
+            "label": "A payout",
+            "value": "2750000",
+            "expected": "2750000",
+            "ok": true
+          },
+          {
+            "label": "A own quote",
+            "value": "2400000",
+            "expected": "2400000",
+            "ok": true
+          },
+          {
+            "label": "D payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "D own quote",
+            "value": "2600000",
+            "expected": "2600000",
+            "ok": true
+          },
+          {
+            "label": "B payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "B own quote",
+            "value": "6500000",
+            "expected": "6500000",
+            "ok": true
+          },
+          {
+            "label": "C payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "C own quote",
+            "value": "3500000",
+            "expected": "3500000",
+            "ok": true
+          }
+        ]
+      },
+      {
+        "attempts": 1,
+        "values": [
+          {
+            "label": "A payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "A own quote",
+            "value": "2750000",
+            "expected": "2750000",
+            "ok": true
+          },
+          {
+            "label": "D payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "D own quote",
+            "value": "2200000",
+            "expected": "2200000",
+            "ok": true
+          },
+          {
+            "label": "B payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "B own quote",
+            "value": "8000000",
+            "expected": "8000000",
+            "ok": true
+          },
+          {
+            "label": "C payout",
+            "value": "0",
+            "expected": "0",
+            "ok": true
+          },
+          {
+            "label": "C own quote",
+            "value": "2900000",
+            "expected": "2900000",
+            "ok": true
+          }
+        ]
+      }
+    ],
+    "owner": {
+      "attempts": 1,
+      "values": [
+        {
+          "label": "Stipend spentInPeriod",
+          "value": "4650000",
+          "expected": "4650000",
+          "ok": true
+        },
+        {
+          "label": "Stipend lifetimeSpent",
+          "value": "4650000",
+          "expected": "4650000",
+          "ok": true
+        },
+        {
+          "label": "Stipend tripwire armed",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "A escrow receipt",
+          "value": "2750000",
+          "expected": "2750000",
+          "ok": true
+        },
+        {
+          "label": "A winner flag 0",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "A winner flag 1",
+          "value": true,
+          "expected": true,
+          "ok": true
+        },
+        {
+          "label": "A winner flag 2",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "D escrow receipt",
+          "value": "1900000",
+          "expected": "1900000",
+          "ok": true
+        },
+        {
+          "label": "D winner flag 0",
+          "value": true,
+          "expected": true,
+          "ok": true
+        },
+        {
+          "label": "D winner flag 1",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "D winner flag 2",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "B escrow receipt",
+          "value": "0",
+          "expected": "0",
+          "ok": true
+        },
+        {
+          "label": "B winner flag 0",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "B winner flag 1",
+          "value": true,
+          "expected": true,
+          "ok": true
+        },
+        {
+          "label": "B winner flag 2",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "C escrow receipt",
+          "value": "0",
+          "expected": "0",
+          "ok": true
+        },
+        {
+          "label": "C winner flag 0",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "C winner flag 1",
+          "value": false,
+          "expected": false,
+          "ok": true
+        },
+        {
+          "label": "C winner flag 2",
+          "value": true,
+          "expected": true,
+          "ok": true
+        }
+      ]
+    }
+  },
+  "rfqs": [
+    {
+      "name": "A",
+      "rfqId": "1",
+      "pricing": "second",
+      "quotes": [
+        "3100000",
+        "2400000",
+        "2750000"
+      ],
+      "winner": 1,
+      "paid": "2750000",
+      "settleTx": "0xd614c5d7e4ce5fd2844ad0326e94b6468a47dcc885b0181462458be7c3c694a3",
+      "public": {
+        "stipendPayments": 1,
+        "paymentMerchant": "0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7",
+        "transfersFromEscrow": [
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0x842f26C6897C48B7c805d66c6102896a4925d04C",
+          "0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa"
+        ]
+      }
+    },
+    {
+      "name": "D",
+      "rfqId": "2",
+      "pricing": "first",
+      "quotes": [
+        "1900000",
+        "2600000",
+        "2200000"
+      ],
+      "winner": 0,
+      "paid": "1900000",
+      "settleTx": "0x57ff0316491a85a5e9e063f2ce52e9289ab0f7bf84022398c4df80da3207a436",
+      "public": {
+        "stipendPayments": 1,
+        "paymentMerchant": "0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7",
+        "transfersFromEscrow": [
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0x842f26C6897C48B7c805d66c6102896a4925d04C",
+          "0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa"
+        ]
+      }
+    },
+    {
+      "name": "B",
+      "rfqId": "3",
+      "pricing": "second",
+      "quotes": [
+        "7000000",
+        "6500000",
+        "8000000"
+      ],
+      "winner": 1,
+      "paid": "0",
+      "settleTx": "0x679508d16fae029a5f9e84e1544b44eb3977ca57344d71223b332c3ce2babaea",
+      "public": {
+        "stipendPayments": 1,
+        "paymentMerchant": "0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7",
+        "transfersFromEscrow": [
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0x842f26C6897C48B7c805d66c6102896a4925d04C",
+          "0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa"
+        ]
+      }
+    },
+    {
+      "name": "C",
+      "rfqId": "4",
+      "pricing": "second",
+      "quotes": [
+        "3000000",
+        "3500000",
+        "2900000"
+      ],
+      "winner": 2,
+      "paid": "0",
+      "settleTx": "0xb67ded2bf4dbd43b6665a051884bcc877a6f6f5cde5d3a299d059b4e9ff31019",
+      "public": {
+        "stipendPayments": 1,
+        "paymentMerchant": "0xD70Bd2FEeADd8F7B70EFB22EA8dDf46C36A757e7",
+        "transfersFromEscrow": [
+          "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "0x842f26C6897C48B7c805d66c6102896a4925d04C",
+          "0x723fa562bFb26c1d3b58Fa08F6099F3a309eD1aa"
+        ]
+      }
+    }
+  ],
+  "balancesAfter": {
+    "owner": "0.05491919692",
+    "operator": "0.00392620028",
+    "sellers": [
+      "0.0013717148",
+      "0.0013707588",
+      "0.00138607475"
+    ]
+  },
+  "finishedAt": "2026-12-19T17:12:52.321Z"
+}

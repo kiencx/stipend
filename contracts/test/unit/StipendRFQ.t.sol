@@ -327,8 +327,7 @@ contract StipendRFQTest is StipendTestBase {
         uint64 price = second ? sorted[1] : sorted[0];
         uint64 paid = price <= cap ? price : 0;
 
-        uint256 rfqId =
-            _run(second ? StipendRFQ.Pricing.SecondPrice : StipendRFQ.Pricing.FirstPrice, _q3(q0, q1, q2));
+        uint256 rfqId = _run(second ? StipendRFQ.Pricing.SecondPrice : StipendRFQ.Pricing.FirstPrice, _q3(q0, q1, q2));
         _assertOutcome(rfqId, int256(w), paid, 0);
     }
 
@@ -426,6 +425,20 @@ contract StipendRFQTest is StipendTestBase {
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.InvalidDeadline.selector, uint48(block.timestamp)));
         rfq.openRfq(_sellers(2), uint48(block.timestamp), StipendRFQ.Pricing.FirstPrice, 0);
         vm.stopPrank();
+
+        // The operator (and the owner) can never be invited, even if the owner approved them.
+        address[] memory self = new address[](2);
+        (self[0], self[1]) = (operator, owner);
+        vm.prank(owner);
+        rfq.setSellers(self, true);
+        (two[0], two[1]) = (s[0], operator);
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.InvalidSeller.selector, operator));
+        rfq.openRfq(two, uint48(block.timestamp + 1), StipendRFQ.Pricing.FirstPrice, 0);
+        (two[0], two[1]) = (owner, s[0]);
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.InvalidSeller.selector, owner));
+        rfq.openRfq(two, uint48(block.timestamp + 1), StipendRFQ.Pricing.FirstPrice, 0);
 
         vm.prank(owner); // the owner may open too
         rfq.openRfq(_sellers(2), uint48(block.timestamp + 1), StipendRFQ.Pricing.FirstPrice, 0);
@@ -529,8 +542,7 @@ contract StipendRFQTest is StipendTestBase {
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.AllowanceMismatch.selector, other));
         rfq.bindAllowance(other);
         _fund(outsider, 10e6);
-        uint256 foreign =
-            _createFull(outsider, address(rfq), 1e6, 1e6, DAY, uint48(block.timestamp + 1 days), 1);
+        uint256 foreign = _createFull(outsider, address(rfq), 1e6, 1e6, DAY, uint48(block.timestamp + 1 days), 1);
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.AllowanceMismatch.selector, foreign));
         rfq.bindAllowance(foreign);
