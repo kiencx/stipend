@@ -1,9 +1,17 @@
 // The demo merchant's books: Payment events to the merchant (public, from the chain) and their amounts, decrypted
-// here with the merchant's own key (token context). Server only. Decrypted amounts are kept in this process's memory
-// (handle -> value; a handle never changes value) and are never logged.
+// here with the merchant's own key (token context). Server only. Decrypted amounts are never logged.
 //
 // The window covers about the last day. When it holds few payments (a quiet demo), a few pinned earlier receipts are
-// added, read from their transactions and decrypted the same way, so the page never looks empty.
+// added, so the page never looks empty.
+//
+// Cold starts are cheap because almost everything here is immutable:
+// - ledger-seed.json (scripts/seed-ledger.mjs) holds the payments up to a finalized block, with their timestamps and the
+//   amounts of the receipts this page shows; nothing before its last block is scanned or decrypted again;
+// - later blocks are read in fixed 9,000-block chunks; a chunk well below the head is closed, and its logs (with block
+//   timestamps) are kept in this process and in the shared data cache (persist.ts), so a cold instance reads them
+//   instead of calling eth_getLogs; only the open chunk at the head is scanned on each request;
+// - decrypted amounts are shared the same way (merchant.ts): the payment gate stores each receipt it decrypts, so the
+//   ledger rarely needs a relayer call at all.
 import "server-only";
 import { parseEventLogs } from "viem";
 import type { Hex, Log } from "viem";
@@ -11,33 +19,41 @@ import { deployment, stipendAbi, toBaseUnits } from "@stipend/sdk";
 import { ADDRESSES } from "../config";
 import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";
-import { amountCache as amounts, getMerchant } from "./merchant";
+import { amountCache as amounts, getMerchant, recallAmounts } from "./merchant";
+import { cachedForever } from "./persist";
+import seedFile from "./ledger-seed.json";
 import type { Ledger, LedgerEntry } from "../server-types";
 
 /** How far back the ledger looks. Default ~200k blocks (about 25 h at 0.45 s per block). */
 const WINDOW_BLOCKS = BigInt(process.env.LEDGER_WINDOW_BLOCKS || 200_000);
 /** The public RPC refuses eth_getLogs ranges above 10k blocks. */
-const CHUNK = 9_000n;
-const CONCURRENCY = 4;
-/** Receipts shown, newest first. */
-const SHOWN = 12;
+export const CHUNK = 9_000n;
+/** Chunks read in parallel on a cold start (most come from the data cache). */
+const CONCURRENCY = 8;
+/** A chunk is closed (immutable, cached) once its last block is this far below the head: about 90 s, far past the
+ *  chain's finality. */
+export const FINAL_MARGIN = 200n;
+/** Receipts shown, newest first. Also in scripts/seed-ledger.mjs. */
+export const SHOWN = 12;
 /** New receipts decrypted per request, in ONE relayer call (a few seconds, about the same for 1 or 16 handles). The
  *  rest are returned as pending and the page polls, so a cold load never approaches the function time limit. */
 const DECRYPT_PER_REQUEST = 16;
-/** How long a request waits for a cold decryption before answering with the rows still pending. */
-const WAIT_FOR_DECRYPT_MS = 2_500;
+/** How long a request waits for a relayer decryption before answering with the rows still pending. Short: a first
+ *  answer with the rows matters more, and the page polls for the amounts. */
+const WAIT_FOR_DECRYPT_MS = 1_000;
 /** Below this many receipts in the window, the pinned earlier receipts are shown too. */
 const PINNED_BELOW = 4;
 
-/** Earlier payments to the demo merchant, recorded on BscScan: the Leak Lab's recorded Stipend payment (4.00) and the
- *  end-to-end run against the production deployment (1.50 delivered, 8.00 refused). */
+/** Earlier payments to the demo merchant on the current deployment (v3), recorded on BscScan: the Leak Lab's recorded
+ *  Stipend payment (4.00) and the end-to-end run against the production deployment (1.50 delivered, 8.00 refused).
+ *  Also in scripts/seed-ledger.mjs; the seed holds them (test/ledger-seed.test.ts). */
 export const PINNED_TXS: readonly Hex[] = [
-  "0x9aa14e8fb800ff9e824d061bc06164528371dba07b5f4b8438f083d1bbc77ebc",
-  "0xa92b4d3c89274c3656dcc34785f6fe021300983b7d5b4ba5f5f633ab8eccc750",
-  "0x768512ce9ed338ba464b9875ee90978b2e907d62e67b6e1c0be9229425d5bfd7",
+  "0x423fcb6233aa9926905d258d13ce8c8dbef3962beda386108c63f508793ff31d",
+  "0x43abca082cc87f0f45441bcdc6766698084e7d6bdf73a7c16371929180ea9b43",
+  "0x59665fc77c9635ef58a40aec964f229ef94460cb78c9a07911ef3046caec980b",
 ];
 
-interface PaymentLog {
+export interface PaymentLog {
   id: bigint;
   invoiceId: Hex;
   transferred: Hex;
@@ -46,73 +62,199 @@ interface PaymentLog {
   logIndex: number;
 }
 
+/** A log as stored in the data cache (JSON) and in the seed. */
+interface StoredLog {
+  id: string;
+  invoiceId: Hex;
+  transferred: Hex;
+  txHash: Hex;
+  blockNumber: string;
+  logIndex: number;
+  timestamp: number;
+}
+
+/** scripts/seed-ledger.mjs's output. */
+export interface LedgerSeed {
+  chainId: number;
+  stipend: string;
+  payTo: string;
+  fromBlock: string;
+  toBlock: string;
+  payments: { allowanceId: string; invoiceId: string; handle: string; txHash: string; blockNumber: string; logIndex: number; timestamp: number; amount?: string }[];
+}
+
 const state = globalThis as unknown as {
-  __stipendLedger?: { scannedTo: bigint; from: bigint; logs: PaymentLog[] };
   __stipendBlockTimes?: Map<string, number>;
+  __stipendChunks?: Map<string, PaymentLog[]>;
+  __stipendOpenChunk?: { start: bigint; scannedTo: bigint; logs: PaymentLog[] };
+  __stipendSeed?: { toBlock: bigint; logs: PaymentLog[] } | null;
   __stipendLedgerInflight?: Promise<{ ledger: Ledger; background: Promise<unknown> | undefined }>;
-  __stipendPinned?: PaymentLog[];
   __stipendDecryptInflight?: Promise<{ ms: number | null; error: string | null }>;
 };
 const blockTimes = (state.__stipendBlockTimes ??= new Map());
+/** Closed chunks read by this process, by first block. */
+const chunks = (state.__stipendChunks ??= new Map());
 
 const paymentEvent = stipendAbi.find((x) => x.type === "event" && x.name === "Payment")!;
 
-async function scanRange(from: bigint, to: bigint): Promise<PaymentLog[]> {
-  const { logsClient: publicClient, merchant } = getMerchant();
-  const ranges: [bigint, bigint][] = [];
-  for (let a = from; a <= to; a += CHUNK) ranges.push([a, a + CHUNK - 1n > to ? to : a + CHUNK - 1n]);
-  const out: PaymentLog[] = [];
-  for (let i = 0; i < ranges.length; i += CONCURRENCY) {
-    const batch = await Promise.all(
-      ranges.slice(i, i + CONCURRENCY).map(([a, b]) =>
-        publicClient.getLogs({
-          address: ADDRESSES.stipend,
-          event: paymentEvent as never,
-          args: { merchant: merchant.payTo } as never,
-          fromBlock: a,
-          toBlock: b,
-        }) as Promise<Log[]>,
-      ),
-    );
-    for (const logs of batch) {
-      for (const l of parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs })) {
-        out.push({
-          id: l.args.id,
-          invoiceId: l.args.invoiceId,
-          transferred: l.args.transferred,
-          txHash: l.transactionHash,
-          blockNumber: l.blockNumber,
-          logIndex: l.logIndex,
-        });
-      }
-    }
+/**
+ * The seed's payments if it was made for this deployment and this merchant (else null: everything is read from the
+ * chain). Loads its block timestamps and decrypted amounts into this process's caches.
+ */
+export function loadSeed(seed: LedgerSeed, payTo: string): { toBlock: bigint; logs: PaymentLog[] } | null {
+  if (
+    seed.chainId !== deployment.chainId ||
+    seed.stipend.toLowerCase() !== deployment.stipend.toLowerCase() ||
+    seed.payTo.toLowerCase() !== payTo.toLowerCase() ||
+    BigInt(seed.fromBlock) > deployment.stipendDeployBlock
+  ) {
+    return null;
+  }
+  const logs = seed.payments.map((p): PaymentLog => {
+    blockTimes.set(p.blockNumber, p.timestamp);
+    if (p.amount !== undefined) amounts.set(p.handle.toLowerCase(), BigInt(p.amount));
+    return { id: BigInt(p.allowanceId), invoiceId: p.invoiceId as Hex, transferred: p.handle as Hex, txHash: p.txHash as Hex, blockNumber: BigInt(p.blockNumber), logIndex: p.logIndex };
+  });
+  return { toBlock: BigInt(seed.toBlock), logs };
+}
+
+function seeded(payTo: string): { toBlock: bigint; logs: PaymentLog[] } | null {
+  if (state.__stipendSeed === undefined) state.__stipendSeed = loadSeed(seedFile as LedgerSeed, payTo);
+  return state.__stipendSeed;
+}
+
+/** The fixed chunks (aligned on `base`) that cover blocks `from`..`head`. A chunk ending FINAL_MARGIN or more below
+ *  the head is closed; the others end at the head and are read live. */
+export function chunkPlan(base: bigint, from: bigint, head: bigint): { start: bigint; end: bigint; closed: boolean }[] {
+  if (from < base) from = base;
+  if (from > head) return [];
+  const out: { start: bigint; end: bigint; closed: boolean }[] = [];
+  for (let k = (from - base) / CHUNK; base + k * CHUNK <= head; k++) {
+    const start = base + k * CHUNK;
+    const last = start + CHUNK - 1n;
+    const closed = last + FINAL_MARGIN <= head;
+    out.push({ start, end: closed || last < head ? last : head, closed });
   }
   return out;
 }
 
-async function refreshLogs(): Promise<{ from: bigint; to: bigint; logs: PaymentLog[] }> {
-  const { publicClient } = getMerchant();
-  const head = await publicClient.getBlockNumber({ cacheTime: 0 });
-  const windowStart = head > WINDOW_BLOCKS ? head - WINDOW_BLOCKS : 0n;
-  const deployBlock = deployment.stipendDeployBlock;
-  const from = windowStart > deployBlock ? windowStart : deployBlock;
-  const prev = state.__stipendLedger;
-  let logs: PaymentLog[];
-  if (prev && prev.scannedTo >= from) {
-    logs = [...prev.logs.filter((l) => l.blockNumber >= from), ...(head > prev.scannedTo ? await scanRange(prev.scannedTo + 1n, head) : [])];
-  } else {
-    logs = await scanRange(from, head);
-  }
-  state.__stipendLedger = { scannedTo: head, from, logs };
-  return { from, to: head, logs };
+/** Payment logs to the merchant in one range of at most CHUNK blocks (one eth_getLogs call). */
+async function scan(from: bigint, to: bigint): Promise<PaymentLog[]> {
+  const { logsClient, merchant } = getMerchant();
+  const logs = (await logsClient.getLogs({
+    address: ADDRESSES.stipend,
+    event: paymentEvent as never,
+    args: { merchant: merchant.payTo } as never,
+    fromBlock: from,
+    toBlock: to,
+  })) as Log[];
+  return parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs }).map((l) => ({
+    id: l.args.id,
+    invoiceId: l.args.invoiceId,
+    transferred: l.args.transferred,
+    txHash: l.transactionHash,
+    blockNumber: l.blockNumber,
+    logIndex: l.logIndex,
+  }));
 }
 
-/** The pinned earlier payments (read once per process from their receipts). */
-async function pinnedLogs(): Promise<PaymentLog[]> {
-  if (state.__stipendPinned) return state.__stipendPinned;
-  const { publicClient, merchant } = getMerchant();
+async function blockTime(n: bigint): Promise<number | undefined> {
+  const k = n.toString();
+  if (!blockTimes.has(k)) {
+    try {
+      const b = await getMerchant().publicClient.getBlock({ blockNumber: n });
+      blockTimes.set(k, Number(b.timestamp));
+    } catch {
+      // timestamp stays unknown
+    }
+  }
+  return blockTimes.get(k);
+}
+
+/** A closed chunk: this process's copy, else the shared data cache, else the chain (then stored in both). */
+async function closedChunk(start: bigint, end: bigint): Promise<PaymentLog[]> {
+  const mem = chunks.get(start.toString());
+  if (mem) return mem;
+  const { merchant } = getMerchant();
+  let logs: PaymentLog[];
+  try {
+    const stored = await cachedForever(
+      ["ledger-chunk-v1", String(deployment.chainId), ADDRESSES.stipend.toLowerCase(), merchant.payTo.toLowerCase(), start.toString(), end.toString()],
+      async (): Promise<StoredLog[]> => {
+        const found = await scan(start, end);
+        const times = await Promise.all(found.map((l) => blockTime(l.blockNumber)));
+        if (times.some((t) => t === undefined)) throw new Error("block timestamp unavailable"); // store only complete chunks
+        return found.map((l, i) => ({ ...l, id: l.id.toString(), blockNumber: l.blockNumber.toString(), timestamp: times[i]! }));
+      },
+    );
+    logs = stored.map((l) => {
+      blockTimes.set(l.blockNumber, l.timestamp);
+      return { id: BigInt(l.id), invoiceId: l.invoiceId, transferred: l.transferred, txHash: l.txHash, blockNumber: BigInt(l.blockNumber), logIndex: l.logIndex };
+    });
+  } catch {
+    logs = await scan(start, end); // not cached: tried again on the next request
+    return logs;
+  }
+  chunks.set(start.toString(), logs);
+  return logs;
+}
+
+/** The open chunk at the head, scanned incrementally by this process. */
+async function openChunk(start: bigint, end: bigint): Promise<PaymentLog[]> {
+  const o = state.__stipendOpenChunk;
+  if (o && o.start === start) {
+    if (end > o.scannedTo) {
+      o.logs = [...o.logs, ...(await scan(o.scannedTo + 1n, end))];
+      o.scannedTo = end;
+    }
+    return o.logs.filter((l) => l.blockNumber <= end);
+  }
+  const logs = await scan(start, end);
+  state.__stipendOpenChunk = { start, scannedTo: end, logs };
+  return logs;
+}
+
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!);
+      }
+    }),
+  );
+  return out;
+}
+
+/** Payment logs in blocks `from`..`head`: the seed's, then the chunks after it. */
+async function windowLogs(from: bigint, head: bigint): Promise<PaymentLog[]> {
+  const { merchant } = getMerchant();
+  const seed = seeded(merchant.payTo);
+  const base = seed ? seed.toBlock + 1n : deployment.stipendDeployBlock;
+  const plan = chunkPlan(base, from, head);
+  const parts = await mapLimit(plan, CONCURRENCY, (c) => (c.closed ? closedChunk(c.start, c.end) : openChunk(c.start, c.end)));
+  const seen = new Set<string>();
   const out: PaymentLog[] = [];
-  for (const hash of PINNED_TXS) {
+  for (const l of [...(seed?.logs ?? []), ...parts.flat()]) {
+    const k = `${l.txHash.toLowerCase()}:${l.logIndex}`;
+    if (l.blockNumber < from || l.blockNumber > head || seen.has(k)) continue;
+    seen.add(k);
+    out.push(l);
+  }
+  return out;
+}
+
+/** The pinned earlier payments: from the seed, else read once per process from their receipts. */
+async function pinnedLogs(): Promise<PaymentLog[]> {
+  const { publicClient, merchant } = getMerchant();
+  const seed = seeded(merchant.payTo);
+  const pinned = new Set(PINNED_TXS.map((h) => h.toLowerCase()));
+  const fromSeed = (seed?.logs ?? []).filter((l) => pinned.has(l.txHash.toLowerCase()));
+  const have = new Set(fromSeed.map((l) => l.txHash.toLowerCase()));
+  const out = [...fromSeed];
+  for (const hash of PINNED_TXS.filter((h) => !have.has(h.toLowerCase()))) {
     try {
       const r = await publicClient.getTransactionReceipt({ hash });
       for (const l of parseEventLogs({ abi: stipendAbi, eventName: "Payment", logs: r.logs })) {
@@ -120,28 +262,39 @@ async function pinnedLogs(): Promise<PaymentLog[]> {
         out.push({ id: l.args.id, invoiceId: l.args.invoiceId, transferred: l.args.transferred, txHash: l.transactionHash, blockNumber: l.blockNumber, logIndex: l.logIndex });
       }
     } catch {
-      return out; // not cached: tried again on the next request
+      // shown without it this time
     }
   }
-  state.__stipendPinned = out;
   return out;
 }
 
+const newestFirst = (a: PaymentLog, b: PaymentLog) => (a.blockNumber === b.blockNumber ? b.logIndex - a.logIndex : a.blockNumber > b.blockNumber ? -1 : 1);
+
 async function build(): Promise<{ ledger: Ledger; background: Promise<unknown> | undefined }> {
   const { merchant, fhe, publicClient } = getMerchant();
-  const { from, to, logs } = await refreshLogs();
-  const newest = [...logs].sort((a, b) => (a.blockNumber === b.blockNumber ? b.logIndex - a.logIndex : a.blockNumber > b.blockNumber ? -1 : 1)).slice(0, SHOWN);
+  const head = await publicClient.getBlockNumber({ cacheTime: 0 });
+  const windowStart = head > WINDOW_BLOCKS ? head - WINDOW_BLOCKS : 0n;
+  const from = windowStart > deployment.stipendDeployBlock ? windowStart : deployment.stipendDeployBlock;
+  const [logs] = await Promise.all([windowLogs(from, head), blockTime(from)]);
+  const newest = [...logs].sort(newestFirst).slice(0, SHOWN);
   const inWindow = new Set(logs.map((l) => l.txHash.toLowerCase()));
   const earlierLogs = newest.length < PINNED_BELOW ? (await pinnedLogs()).filter((l) => !inWindow.has(l.txHash.toLowerCase())) : [];
+  const rows = [...newest, ...earlierLogs];
 
-  const missing = [...newest, ...earlierLogs].filter((l) => !amounts.has(l.transferred.toLowerCase())).slice(0, DECRYPT_PER_REQUEST);
+  // Amounts another instance already decrypted, and timestamps the seed and the chunks did not bring, in parallel.
+  await Promise.all([
+    recallAmounts(rows.filter((l) => !amounts.has(l.transferred.toLowerCase())).map((l) => l.transferred)),
+    ...[...new Set(rows.map((l) => l.blockNumber))].map((n) => blockTime(n)),
+  ]);
+
+  const missing = rows.filter((l) => !amounts.has(l.transferred.toLowerCase())).slice(0, DECRYPT_PER_REQUEST);
   let decryptMs: number | null = null;
   let decryptError: string | null = null;
   let background: Promise<unknown> | undefined;
   if (missing.length > 0) {
     // One relayer call for all of them (shared by concurrent requests). A cold one takes 10-20 s: answer after
     // WAIT_FOR_DECRYPT_MS with the rows still "decrypting" and let the call finish in the background (the route keeps
-    // the function alive with `after`); the page polls and gets the amounts from this process's cache.
+    // the function alive with `after`); the page polls and gets the amounts from the caches.
     const call = sharedDecrypt((signal) =>
       fhe.decryptUint64(
         missing.map((l) => ({ handle: l.transferred, contractAddress: ADDRESSES.token })),
@@ -156,19 +309,6 @@ async function build(): Promise<{ ledger: Ledger; background: Promise<unknown> |
       background = call;
     }
   }
-
-  await Promise.all(
-    [...new Set([...newest, ...earlierLogs].map((l) => l.blockNumber.toString()).concat(from.toString()))]
-      .filter((n) => !blockTimes.has(n))
-      .map(async (n) => {
-        try {
-          const b = await publicClient.getBlock({ blockNumber: BigInt(n) });
-          blockTimes.set(n, Number(b.timestamp));
-        } catch {
-          // timestamp stays unknown
-        }
-      }),
-  );
 
   const prices = [...PRODUCTS.map((p) => ({ title: p.title, units: toBaseUnits(p.price) })), { title: `Leak Lab: ${ITEM.title}`, units: ITEM.listPrice }];
   let revenue = 0n;
@@ -193,12 +333,12 @@ async function build(): Promise<{ ledger: Ledger; background: Promise<unknown> |
     revenue += BigInt(e.amount);
     if (e.status === "refused") refused++;
   }
-  const earlier = [...earlierLogs].sort((a, b) => (a.blockNumber === b.blockNumber ? b.logIndex - a.logIndex : a.blockNumber > b.blockNumber ? -1 : 1)).map(entry);
+  const earlier = [...earlierLogs].sort(newestFirst).map(entry);
 
   const ledger: Ledger = {
     payTo: merchant.payTo,
     fromBlock: from.toString(),
-    toBlock: to.toString(),
+    toBlock: head.toString(),
     fromTimestamp: blockTimes.get(from.toString()) ?? null,
     totalPayments: logs.length,
     shown: entries.length,

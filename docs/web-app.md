@@ -181,9 +181,10 @@ problems; each fix has a Playwright check against the local production build:
   connection is closed and the picker opens at once); while a wallet's approval window is open the picker says so. Wallet
   icons: any `data:image/…` URI a wallet announces is shown; without one, a neutral wallet glyph (no third-party logos are
   bundled). Only wallets that announce themselves through EIP-6963 are listed.
-- The merchant page answers with its rows after the chain scan (about 3 s locally) and fills in the amounts as the
-  server's decryption completes in the background; when the ledger window holds few payments, three pinned earlier
-  receipts are shown, decrypted the same way.
+- The merchant page answers with its rows after the chain scan and fills in the amounts as the server's decryption
+  completes in the background; when the ledger window holds few payments, three pinned earlier receipts are shown,
+  decrypted the same way. (Since 19 Dec 2026 a cold ledger request starts from a committed seed and a shared cache, see
+  `docs/deploy-vercel.md`, "Caching"; the pinned receipts are the v3 ones.)
 
 Run against the local production build: `app.spec.ts` (allowance #16; in-cap purchase
 [0x224989f1…](https://testnet.bscscan.com/tx/0x224989f16cb9bcf63b2b54dd1859ec5782a03dcc301873869d0fc925ca267999) delivered,

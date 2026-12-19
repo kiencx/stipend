@@ -61,8 +61,14 @@ global: the firewall rule is the real limit.
 
 **Caching.** `/api/merchant/ledger` answers `Cache-Control: public, s-maxage=5, stale-while-revalidate=5` once every
 receipt it shows is decrypted (and `no-store` while some are still decrypting); `/api/merchant/catalog` answers
-`public, max-age=300, s-maxage=300`. A cold ledger request answers after the chain scan and at most 2.5 s of decryption;
-the rest of the decryption finishes in the background (Next.js `after`) and the page picks the amounts up on its next poll.
+`public, max-age=300, s-maxage=300`. A cold ledger request starts from `apps/web/lib/server/ledger-seed.json` (payments
+up to a finalized block, with the amounts of the receipts the page shows; regenerate with `pnpm --filter @stipend/web
+seed:ledger`), reads later blocks in fixed 9,000-block chunks of which only the one at the head is scanned live (closed
+chunks are kept in Next's data cache, shared by every instance), and finds amounts that any instance already decrypted
+(the payment gate stores each receipt it verifies) in the same cache. Only a receipt no instance has decrypted yet needs
+the relayer: the request waits at most 1 s for it, the rest of the decryption finishes in the background (Next.js
+`after`) and the page picks the amounts up on its next poll. The data cache holds only public log data and the
+merchant's own receipt amounts, never a key, an invoice secret or a cap.
 That background call has a hard deadline of 45 s (`DECRYPT_DEADLINE_MS`: the relayer request is aborted and the shared
 slot freed), so a stuck relayer can neither hold the function to its 60 s limit nor make later requests wait on it. Every
 other decryption (payment gates 30 s, seller bot 15 s, browser) is bounded the same way: the SDK's `timeoutMs` is a hard

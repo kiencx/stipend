@@ -67,7 +67,7 @@ export function MerchantView() {
             Refresh
           </Button>
         </div>
-        {ledger.isPending && <p className="p-5 text-sm text-muted">Reading the merchant&apos;s payments from the chain on the server (a few seconds)… The amounts appear once the server has decrypted them with the merchant&apos;s key (10 to 20 s the first time).</p>}
+        {ledger.isPending && <p className="p-5 text-sm text-muted">Reading the merchant&apos;s payments on the server… Each amount is decrypted once with the merchant&apos;s key (a brand-new receipt can take 10 to 20 s) and kept, so the table usually appears complete.</p>}
         {ledger.isError && <p className="p-5 text-sm text-seal-ink">{(ledger.error as Error).message}</p>}
         {l?.decryptError && <p className="px-5 pt-4 text-[13px] text-brass">Some receipts could not be decrypted yet ({l.decryptError}); refresh in a moment.</p>}
         {l && l.entries.length === 0 && (

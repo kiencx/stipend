@@ -7,13 +7,14 @@
 // - ANYONE holding a valid proof (the buyer, or whoever it shares the proof with) can present it again until 10 min
 //   after the invoice expired and gets the SAME response again: `deliver` is a pure function of the verified payment
 //   (invoice id, tx, block), never of the clock. Every presentation re-verifies the payment on chain; the receipt's
-//   decrypted amount is cached in this process (handle -> amount, see `cachedFhe`), so a replay does not decrypt again.
+//   decrypted amount is cached (handle -> amount, see `cachedFhe`: this process, then the shared data cache), so a
+//   replay does not decrypt again, and the ledger on /merchant finds the amount without a relayer call.
 import "server-only";
 import { createHmac } from "node:crypto";
 import { createPublicClient, createWalletClient, isHex } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, createStipendMerchant, toBaseUnits } from "@stipend/sdk";
+import { bscTestnet, createStipendMerchant, deployment, toBaseUnits } from "@stipend/sdk";
 import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
 import { createNodeFhe } from "@stipend/sdk/node";
 import { RPC_URL } from "../endpoints";
@@ -21,6 +22,7 @@ import { chainTransport, logsTransport } from "../transport";
 import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";
 import type { ProductSlug } from "../products";
+import { CacheMiss, cachedForever } from "./persist";
 
 export class MerchantUnavailableError extends Error {}
 
@@ -55,18 +57,47 @@ function invoiceKey(merchantPrivateKey: Hex): Hex {
 const g = globalThis as unknown as { __stipendMerchant?: MerchantRuntime; __stipendAmounts?: Map<string, bigint> };
 
 /** Decrypted receipt amounts of this merchant, by handle (a handle never changes value). Shared by the payment gates
- *  and the ledger. Process memory only; never logged. */
+ *  and the ledger. This process's memory, backed by the shared data cache (`recallAmounts`); never logged. */
 export const amountCache: Map<string, bigint> = (g.__stipendAmounts ??= new Map());
 
-/** The merchant's FHE client with a decryption cache in front of it. Only successful decryptions are cached. */
-function cachedFhe(inner: FheClient): FheClient {
+/** One receipt amount through the shared data cache: stores this process's value when it has one, else reads the
+ *  stored one. Undefined when neither knows it. Failures of the cache are a miss, never an error. */
+async function syncAmount(handle: string): Promise<bigint | undefined> {
+  const h = handle.toLowerCase();
+  try {
+    const v = await cachedForever(["receipt-amount-v1", h], async () => {
+      const known = amountCache.get(h);
+      if (known === undefined) throw new CacheMiss();
+      return known.toString();
+    });
+    if (typeof v !== "string" || !/^[0-9]{1,20}$/.test(v)) return undefined;
+    const value = BigInt(v);
+    amountCache.set(h, value);
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fills `amountCache` from the shared data cache for these receipt handles (one parallel lookup each). */
+export async function recallAmounts(handles: readonly string[]): Promise<void> {
+  await Promise.all(handles.filter((h) => !amountCache.has(h.toLowerCase())).map(syncAmount));
+}
+
+/** The merchant's FHE client with a decryption cache in front of it. Only successful decryptions are cached, and only
+ *  receipts (token context) are shared beyond this process: a cap (Stipend context; the seller bot's refused attempt)
+ *  never is. */
+function cachedFhe(inner: FheClient, token: string): FheClient {
+  const isReceipt = (it: { contractAddress: string }) => it.contractAddress.toLowerCase() === token.toLowerCase();
   return {
     ...inner,
     async decryptUint64(items, options) {
+      await recallAmounts(items.filter(isReceipt).map((it) => it.handle));
       const missing = items.filter((it) => !amountCache.has(it.handle.toLowerCase()));
       if (missing.length > 0) {
         const values = await inner.decryptUint64(missing, options);
         missing.forEach((it, i) => amountCache.set(it.handle.toLowerCase(), values[i]!));
+        await Promise.all(missing.filter(isReceipt).map((it) => syncAmount(it.handle)));
       }
       return items.map((it) => amountCache.get(it.handle.toLowerCase())!);
     },
@@ -83,7 +114,7 @@ export function getMerchant(): MerchantRuntime {
   const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
   const logsClient = createPublicClient({ chain: bscTestnet, transport: logsTransport(primary) }) as PublicClient;
   const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
-  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: primary }));
+  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: primary }), deployment.token);
   const merchant = createStipendMerchant({
     publicClient,
     fhe,
