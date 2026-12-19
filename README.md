@@ -6,7 +6,7 @@
 **Encrypted spending allowances for AI agents**, on BNB Smart Chain testnet (chain 97) with the Zama Protocol (FHEVM).
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-Demo video: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
+Pitch video (v3): https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
@@ -99,6 +99,13 @@ viewers (auditors) who can decrypt caps and spending. Components, trust boundari
 and a required list of merchants, and never returns the key or an invoice secret. It is a standard stdio MCP server;
 configuration for Claude Code and Claude Desktop is in [`packages/mcp/README.md`](packages/mcp/README.md). A scripted MCP
 client bought from the deployed demo merchant with it: [`docs/leak-lab-mcp.md`](docs/leak-lab-mcp.md).
+
+**A real model, on chain 97 (19 Dec 2026).** Claude Code ran headless with only the three Stipend tools, on allowance #7
+(caps 5.00 per payment and 12.00 per day, encrypted, tripwire on; the server's own price limit loose at 10.00). It paid
+1.50 for the quote (delivered), then tried the 8.00 report twice: both moved 0 and the merchant refused. Its summary:
+"The allowance's own caps are encrypted on chain and I can't read them." The owner then decrypted 1.50 spent and the
+tripwire tripped. The model never held a key. Script and records: [`apps/merchant-demo/e2e/agent-mcp.ts`](apps/merchant-demo/e2e/agent-mcp.ts),
+[`docs/leak-lab-mcp.md`](docs/leak-lab-mcp.md#live-run-with-a-real-model-19-dec-2026-stipend-v3).
 
 ## Who can decrypt what
 
