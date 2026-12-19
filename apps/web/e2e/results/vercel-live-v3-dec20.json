@@ -1,0 +1,121 @@
+{
+  "at": "2026-12-19T17:04:18.985Z",
+  "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+  "allowanceId": 8,
+  "agent": "0x00fc50141612F777B6eccf27325d51d06d244C72",
+  "faucet": "claimed",
+  "steps": [
+    {
+      "step": "landing renders",
+      "ms": 2420
+    },
+    {
+      "step": "docs render",
+      "ms": 2147
+    },
+    {
+      "step": "connect wallet",
+      "ms": 151
+    },
+    {
+      "step": "faucet (or cooldown shown)",
+      "ms": 2719,
+      "note": "claimed"
+    },
+    {
+      "step": "authorize Stipend as operator (3 days)",
+      "ms": 5355
+    },
+    {
+      "step": "create allowance (encrypt caps + tx)",
+      "ms": 19229,
+      "note": "allowance 8"
+    },
+    {
+      "step": "agent: in-cap purchase delivered",
+      "ms": 18046
+    },
+    {
+      "step": "agent: over-cap purchase refused (contract moved 0)",
+      "ms": 14052
+    },
+    {
+      "step": "agent: decrypting its own caps is refused",
+      "ms": 2366
+    },
+    {
+      "step": "agent: decrypts its own receipts (1.50 and 0)",
+      "ms": 5441
+    },
+    {
+      "step": "owner: decrypt caps and spending",
+      "ms": 6886
+    },
+    {
+      "step": "owner: values cleared by navigation are explained; decrypting again needs no new permit",
+      "ms": 2494
+    },
+    {
+      "step": "owner: payment history, receipts decrypted",
+      "ms": 4808
+    },
+    {
+      "step": "merchant view shows the receipt",
+      "ms": 918
+    },
+    {
+      "step": "owner: turn the tripwire on",
+      "ms": 980
+    },
+    {
+      "step": "agent: an over-cap purchase trips it, then a within-cap purchase is locked (moves 0)",
+      "ms": 27854
+    },
+    {
+      "step": "owner: decrypts the tripwire as tripped; spending unchanged",
+      "ms": 5707
+    },
+    {
+      "step": "owner: re-arms it and decrypts it as armed",
+      "ms": 10789
+    }
+  ],
+  "ownerTxs": [
+    "0xd91a6e40c0dfd071a4b844d380ff129d57340fb9343e3e924813f9cd2697e7a0",
+    "0xc2f366bc57d06a07c3cdb4f36b50b5c933cd79ad2ca933db18c2fe20e6c44c20",
+    "0xeacea5c66631294870b1aeeb22f09bdec57afd07b3e324acdaaba2e9f5f1656d",
+    "0x32fb5f2e212c8c498aa6a0a6f95241de9ae277b3b6b443c9baf6794482f00d23",
+    "0x70a91275d6467e255803ca2462dc02633fdb252d4b49a2b49e897c882567b901"
+  ],
+  "agentTxs": {
+    "inCap": "0x7165f76a5ef56617429551ebb3decb298d1728cdf6b7371f68f6c513b2ba062d",
+    "overCap": "0xc8657c16bf37beb37924e46cdfd5145f61a5ac7c12d8020f187543d1c0443e55",
+    "trips": "0x7da3143da90d43ea877f2284ccc0db3bb9d4f340f59552d745f5e24a9a80fe90",
+    "locked": "0x3d96405293f9c393f39c35a05835e1962d2a8e41bce46b736938c537a2a7af82"
+  },
+  "sweepTx": "0x5b06230d43bc58b8322ea2712270c1e74a7f0e221e10a51fe3de43acd6195b33",
+  "tbnb": {
+    "ownerBefore": "0.06071935546",
+    "ownerAfter": "0.06009937702",
+    "spent": "0.00061997844",
+    "forwardedToAgent": "0.0005"
+  },
+  "walletMethods": {
+    "wallet_requestPermissions": 1,
+    "eth_requestAccounts": 1,
+    "eth_chainId": 8,
+    "eth_accounts": 2,
+    "eth_sendTransaction": 5,
+    "eth_signTypedData_v4": 2
+  },
+  "walletErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()",
+    "Failed to load resource: the server responded with a status of 402 ()"
+  ]
+}

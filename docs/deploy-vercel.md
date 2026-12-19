@@ -141,3 +141,27 @@ present, footer on v3 `0xBe82…fDeA`, `POST /api/leak-lab/seller` with `{"side"
 judge flow including the tripwire (turn on, over-cap trips it, a within-cap purchase is locked, owner decrypts "Tripped",
 re-arms, decrypts "Armed"), the 390 px layout and the recorded Leak Lab specs passed against the live URL; transactions
 in `apps/web/e2e/results/vercel-live-v3.json`.
+
+## Judging-period check (20 Dec 2026)
+
+**What the live demo depends on, and when it expires.** The public pages hold no long-lived allowance or operator
+approval: the owner console and the demo agent use the visitor's wallet and a throwaway agent key; the Leak Lab live run
+makes its own throwaway owner and agent (one-day operator approval, fresh faucet claim; the faucet mints, so it never runs
+dry); the Probe Lab is a pure simulation; "Ask the bot now" only reads the recorded run's accounts and allowance #5,
+which stay readable after its expiry. The only server-side state is the demo merchant's key (`MERCHANT_PRIVATE_KEY`): it
+signs decryption permits and needs no gas, no approval and no allowance. The scripted runs (`e2e:testnet`, `e2e:tripwire`,
+`e2e:agent-mcp`, the Playwright specs) create a fresh allowance and set the operator on every run. Nothing had to be
+renewed and no environment variable changed.
+
+**One real problem, fixed:** the merchant page's pinned "earlier receipts" pointed at v2 payments, which the ledger's
+address filter drops. Once the 25 h window emptied (about 20 Dec 2026, 11:00 UTC) the page would have shown no receipts at
+all. They are now the v3 ones: the Leak Lab recording (4.00) and the v3 production E2E (1.50 delivered, 8.00 refused).
+Checked with a 1,000-block window on a local production build: 0 rows in the window, the 3 earlier receipts below it.
+
+**Live runs against https://stipend-theta.vercel.app** (`E2E_BASE_URL=… pnpm --filter @stipend/web e2e`): the judge flow
+with the tripwire passed (allowance #8 of v3, faucet claimed, 1.50 delivered, 8.00 refused, tripped, locked, re-armed;
+`apps/web/e2e/results/vercel-live-v3-dec20.json`), and so did the demo-path, 390 px layout, recorded Leak Lab and wallet
+specs (10 of 11). The live Leak Lab run completed every step (45.00 paid on the public column, 4.00 through Stipend,
+leftover gas swept back) but its last check, the funder's tBNB spent below 0.0006, failed: another process sent three
+transactions from the same testnet key during the run. The run's own cost was 0.00045 tBNB (0.0008 sent, 0.00035 swept
+back).
