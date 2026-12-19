@@ -16,7 +16,6 @@ import type { Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, createStipendMerchant, deployment, toBaseUnits } from "@stipend/sdk";
 import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
 import { RPC_URL } from "../endpoints";
 import { chainTransport, logsTransport } from "../transport";
 import { ITEM } from "../leak-lab/rules";
@@ -104,6 +103,21 @@ function cachedFhe(inner: FheClient, token: string): FheClient {
   };
 }
 
+/** The merchant's FHE client, loaded on first use. The Zama SDK is the heaviest module of this runtime (about a second
+ *  of a cold start on the platform), and most requests never decrypt: the catalogue, 402 answers, and a ledger served
+ *  from its seed and caches. */
+function lazyNodeFhe(options: Parameters<typeof import("@stipend/sdk/node").createNodeFhe>[0]): FheClient {
+  let inner: Promise<FheClient> | undefined;
+  const load = () => (inner ??= import("@stipend/sdk/node").then((m) => m.createNodeFhe(options)));
+  return {
+    account: options.walletClient.account!.address,
+    warmUp: async () => (await load()).warmUp(),
+    encryptUint64: async (values, contractAddress) => (await load()).encryptUint64(values, contractAddress),
+    decryptUint64: async (items, opts) => (await load()).decryptUint64(items, opts),
+    dispose: () => void inner?.then((f) => f.dispose()),
+  };
+}
+
 export function getMerchant(): MerchantRuntime {
   if (g.__stipendMerchant) return g.__stipendMerchant;
   const key = merchantKey();
@@ -114,7 +128,7 @@ export function getMerchant(): MerchantRuntime {
   const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
   const logsClient = createPublicClient({ chain: bscTestnet, transport: logsTransport(primary) }) as PublicClient;
   const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
-  const fhe = cachedFhe(createNodeFhe({ publicClient, walletClient, rpcUrl: primary }), deployment.token);
+  const fhe = cachedFhe(lazyNodeFhe({ publicClient, walletClient, rpcUrl: primary }), deployment.token);
   const merchant = createStipendMerchant({
     publicClient,
     fhe,
