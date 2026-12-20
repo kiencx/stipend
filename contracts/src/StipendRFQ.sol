@@ -112,7 +112,8 @@ contract StipendRFQ is ZamaBscConfig {
     /// @notice Owner policy: whether the operator may open second-price RFQs (default false). The owner always may.
     bool public operatorMaySecondPrice;
     /// @notice Business-order idempotency: the RFQ currently holding an order reference (0 = free). A reference is
-    ///         freed when its RFQ is cancelled, or by the owner (`releaseOrder`) after a refused settlement.
+    ///         freed when its RFQ is cancelled, or by the owner (`releaseOrder(ref, rfqId)`, naming the holder) after
+    ///         a settlement the owner decrypted as refused.
     mapping(bytes32 orderRef => uint256 rfqId) public rfqOfOrder;
     mapping(uint256 rfqId => Request) private _requests;
     /// @dev Every quote handle ever accepted (M-03). The input proof binds a ciphertext to (this contract, seller)
@@ -194,6 +195,8 @@ contract StipendRFQ is ZamaBscConfig {
     error QuorumNotMet(uint256 rfqId, uint256 quoteCount, uint256 required);
     error DuplicateOrder(bytes32 orderRef, uint256 rfqId);
     error OrderNotHeld(bytes32 orderRef);
+    /// @notice `releaseOrder` named another RFQ than the one holding the reference now (a stale or mistaken release).
+    error StaleOrderRelease(bytes32 orderRef, uint256 heldBy, uint256 expectedRfqId);
     error NothingToRecover();
     error NotSettled(uint256 rfqId);
 
@@ -291,14 +294,24 @@ contract StipendRFQ is ZamaBscConfig {
     }
 
     /// @notice Free an order reference held by a SETTLED RFQ, so the same business order can be quoted again (an open
-    ///         RFQ frees its reference with `cancel`). Owner only: it is the one who can decrypt `received` and see
-    ///         that the settlement was refused (paid 0). `orderRef` guards an honest client against ACCIDENTAL
-    ///         duplicates; it does not bind a compromised operator, which can always pick another reference (or 0).
-    ///         Against that, the bounds are Stipend's caps, payment limit and tripwire.
-    function releaseOrder(bytes32 orderRef) external onlyOwner {
+    ///         RFQ frees its reference with `cancel`). Owner only: it is the one who can decrypt `received`.
+    ///         `expectedRfqId` must be the RFQ that holds the reference NOW (finding R2-M03): a stale release, decided
+    ///         for an older RFQ of the same order, can never free the reference of a newer RFQ (after a release and a
+    ///         re-quote), and a second release of the same decision reverts (`OrderNotHeld`).
+    ///         The contract does NOT verify that the settlement was refused: the payment amount is encrypted and no
+    ///         plaintext outcome is published. The owner must first decrypt `received` for `expectedRfqId` (0 means
+    ///         refused) and release only then. Releasing a paid order re-opens it to a second purchase: that is the
+    ///         owner's decision. `orderRef` guards an honest client against ACCIDENTAL duplicates; it does not bind a
+    ///         compromised operator, which can always pick another reference (or 0). Against that, the bounds are
+    ///         Stipend's caps, payment limit and tripwire.
+    function releaseOrder(bytes32 orderRef, uint256 expectedRfqId) external onlyOwner {
         uint256 rfqId = rfqOfOrder[orderRef];
         if (rfqId == 0) revert OrderNotHeld(orderRef);
-        if (_requests[rfqId].status != Status.Settled) revert NotSettled(rfqId);
+        if (rfqId != expectedRfqId) revert StaleOrderRelease(orderRef, rfqId, expectedRfqId);
+        Request storage r = _requests[rfqId];
+        // Defence in depth: the holder always records this reference (set together in openRfq).
+        if (r.orderRef != orderRef) revert StaleOrderRelease(orderRef, rfqId, expectedRfqId);
+        if (r.status != Status.Settled) revert NotSettled(rfqId);
         delete rfqOfOrder[orderRef];
         emit OrderReleased(orderRef, rfqId);
     }

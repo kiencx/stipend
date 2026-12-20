@@ -282,13 +282,13 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         assertEq(decrypt(received, address(token), ownerKey), 0, "refused");
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotOwner.selector, operator));
-        rfq.releaseOrder(ref);
+        rfq.releaseOrder(ref, id);
         vm.prank(owner);
-        rfq.releaseOrder(ref);
+        rfq.releaseOrder(ref, id);
         _openAs(operator, 2, FP, ref);
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.OrderNotHeld.selector, keccak256("never")));
-        rfq.releaseOrder(keccak256("never"));
+        rfq.releaseOrder(keccak256("never"), id);
     }
 
     /// @dev Intentional repeat purchases: the same specHash many times, without a reference or with distinct ones.
@@ -448,8 +448,190 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         uint256 id = _openAs(operator, 2, FP, ref);
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotSettled.selector, id));
-        rfq.releaseOrder(ref); // an open RFQ is released by cancel, never by releaseOrder
+        rfq.releaseOrder(ref, id); // an open RFQ is released by cancel, never by releaseOrder
         assertEq(rfq.rfqOfOrder(ref), id);
+    }
+
+    // =================================================================================================================
+    // Round 2, R2-M03: releaseOrder(orderRef, expectedRfqId) is bound to the RFQ holding the reference
+    // =================================================================================================================
+
+    /// @dev Open, quote and settle an RFQ for `ref` under the current caps; returns its id.
+    function _settledOrder(bytes32 ref) internal returns (uint256 id) {
+        id = _openAs(operator, 2, FP, ref);
+        _quote(id, 0, 5e6);
+        _quote(id, 1, 6e6);
+        _settle(id);
+    }
+
+    function test_R2M03_releaseRefusedOrderWithTheCorrectRfqId() public {
+        _updateCaps(allowanceId, 1e6, 200e6); // every quote is over the per-payment cap: refused
+        bytes32 ref = keccak256("r2-order-1");
+        uint256 id = _settledOrder(ref);
+        (, euint64 received,,) = _enc(id);
+        assertEq(decrypt(received, address(token), ownerKey), 0, "the owner decrypted: refused");
+        vm.expectEmit(address(rfq));
+        emit StipendRFQ.OrderReleased(ref, id);
+        vm.prank(owner);
+        rfq.releaseOrder(ref, id);
+        assertEq(rfq.rfqOfOrder(ref), 0);
+        assertEq(uint8(_status(id)), uint8(StipendRFQ.Status.Settled), "the RFQ itself is unchanged");
+    }
+
+    function test_R2M03_wrongRfqIdIsStale() public {
+        bytes32 ref = keccak256("r2-order-2");
+        uint256 other = _settledOrder(keccak256("r2-other"));
+        uint256 id = _settledOrder(ref);
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, id, other));
+        rfq.releaseOrder(ref, other); // a settled RFQ, but of another order
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, id, 0));
+        rfq.releaseOrder(ref, 0);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, id, id + 100));
+        rfq.releaseOrder(ref, id + 100); // a nonexistent RFQ id
+        vm.stopPrank();
+        assertEq(rfq.rfqOfOrder(ref), id, "still held");
+        assertEq(rfq.rfqOfOrder(keccak256("r2-other")), other, "the other order is untouched");
+    }
+
+    function test_R2M03_openOrderCannotBeReleased() public {
+        bytes32 ref = keccak256("r2-order-3");
+        uint256 id = _openAs(operator, 2, FP, ref);
+        _quote(id, 0, 5e6);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotSettled.selector, id));
+        rfq.releaseOrder(ref, id);
+        assertEq(rfq.rfqOfOrder(ref), id);
+    }
+
+    function test_R2M03_cancelledOrderIsAlreadyFree() public {
+        bytes32 ref = keccak256("r2-order-4");
+        uint256 id = _openAs(operator, 2, FP, ref);
+        vm.prank(operator);
+        rfq.cancel(id);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.OrderNotHeld.selector, ref));
+        rfq.releaseOrder(ref, id);
+        // Re-quoted: the cancelled RFQ's id is now stale for that reference.
+        uint256 again = _openAs(operator, 2, FP, ref);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, again, id));
+        rfq.releaseOrder(ref, id);
+    }
+
+    function test_R2M03_nonexistentOrder() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.OrderNotHeld.selector, keccak256("r2-never")));
+        rfq.releaseOrder(keccak256("r2-never"), 1);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.OrderNotHeld.selector, bytes32(0)));
+        rfq.releaseOrder(bytes32(0), 0); // the "no key" value is never held
+    }
+
+    function test_R2M03_onlyTheOwnerReleases() public {
+        bytes32 ref = keccak256("r2-order-5");
+        uint256 id = _settledOrder(ref);
+        address[4] memory notOwner = [operator, s[0], s[1], outsider];
+        for (uint256 i = 0; i < notOwner.length; ++i) {
+            vm.prank(notOwner[i]);
+            vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotOwner.selector, notOwner[i]));
+            rfq.releaseOrder(ref, id);
+        }
+        assertEq(rfq.rfqOfOrder(ref), id);
+    }
+
+    function test_R2M03_doubleReleaseReverts() public {
+        bytes32 ref = keccak256("r2-order-6");
+        uint256 id = _settledOrder(ref);
+        vm.startPrank(owner);
+        rfq.releaseOrder(ref, id);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.OrderNotHeld.selector, ref));
+        rfq.releaseOrder(ref, id);
+        vm.stopPrank();
+    }
+
+    /// @dev The finding: release -> re-quote -> settle -> a stale release of the OLD RFQ must not free the new one.
+    function test_R2M03_staleReleaseAfterRequoteAndSettle() public {
+        _updateCaps(allowanceId, 1e6, 200e6);
+        bytes32 ref = keccak256("r2-order-7");
+        uint256 first = _settledOrder(ref); // refused
+        vm.prank(owner);
+        rfq.releaseOrder(ref, first);
+        _updateCaps(allowanceId, 50e6, 200e6);
+        uint256 second = _settledOrder(ref); // paid
+        (, euint64 received,,) = _enc(second);
+        assertEq(decrypt(received, address(token), ownerKey), 5e6, "the re-quote was paid");
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, second, first));
+        rfq.releaseOrder(ref, first); // the stale (retried) release request
+        assertEq(rfq.rfqOfOrder(ref), second, "the paid order stays held");
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.DuplicateOrder.selector, ref, second));
+        rfq.openRfq(_sellers(2), uint48(block.timestamp + 1 hours), uint48(block.timestamp + 2 hours), FP, 0, ref);
+    }
+
+    function test_R2M03_releaseAfterReassignment_whileTheNewRfqIsOpen() public {
+        _updateCaps(allowanceId, 1e6, 200e6);
+        bytes32 ref = keccak256("r2-order-8");
+        uint256 first = _settledOrder(ref);
+        vm.prank(owner);
+        rfq.releaseOrder(ref, first);
+        uint256 second = _openAs(operator, 2, FP, ref);
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, second, first));
+        rfq.releaseOrder(ref, first);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotSettled.selector, second));
+        rfq.releaseOrder(ref, second);
+        vm.stopPrank();
+        assertEq(rfq.rfqOfOrder(ref), second);
+    }
+
+    function test_R2M03_duplicateWhileHeld_andSameSpecForDistinctOrders() public {
+        bytes32 ref = keccak256("r2-order-9");
+        uint256 id = _openAs(operator, 2, FP, ref);
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.DuplicateOrder.selector, ref, id));
+        rfq.openRfq(
+            _sellers(2),
+            uint48(block.timestamp + 1 hours),
+            uint48(block.timestamp + 2 hours),
+            FP,
+            keccak256("spec"),
+            ref
+        );
+        // The same specHash for two distinct legitimate orders, and for keyless repeat purchases.
+        uint256 a = _openAs(operator, 2, FP, keccak256("r2-order-9b"));
+        uint256 b = _openAs(operator, 2, FP, bytes32(0));
+        uint256 c = _openAs(operator, 2, FP, bytes32(0));
+        (,,,, bytes32 specA,) = rfq.getRfq(a);
+        (,,,, bytes32 specB,) = rfq.getRfq(b);
+        assertEq(specA, specB);
+        assertTrue(a != b && b != c);
+    }
+
+    /// @dev Releases never touch settlement: each RFQ has its own invoice, settles once, pays once.
+    function test_R2M03_invoiceUniqueness_noSameRfqDoublePayout() public {
+        _updateCaps(allowanceId, 1e6, 200e6);
+        bytes32 ref = keccak256("r2-order-10");
+        uint256 first = _settledOrder(ref);
+        vm.prank(owner);
+        rfq.releaseOrder(ref, first);
+        _updateCaps(allowanceId, 50e6, 200e6);
+        uint256 second = _settledOrder(ref);
+        assertTrue(rfq.invoiceIdOf(first) != rfq.invoiceIdOf(second), "one invoice per RFQ");
+        assertTrue(stipend.isInvoiceUsed(allowanceId, address(rfq), rfq.invoiceIdOf(first)));
+        assertTrue(stipend.isInvoiceUsed(allowanceId, address(rfq), rfq.invoiceIdOf(second)));
+        assertEq(stipend.getAllowance(allowanceId).paymentsInPeriod, 2, "one Stipend payment per RFQ");
+        uint64 s0 = _balance(s[0]);
+        vm.startPrank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotOpen.selector, first));
+        rfq.settle(first);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotOpen.selector, second));
+        rfq.settle(second);
+        vm.stopPrank();
+        assertEq(_balance(s[0]), s0, "no second payout");
+        assertEq(s0, 5e6, "paid exactly once, by the second RFQ");
+        assertEq(_balance(address(rfq)), 0);
     }
 
     function _openQuoted() internal returns (uint256 id) {
