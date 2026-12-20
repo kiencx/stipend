@@ -18,7 +18,9 @@ import {StipendRFQTestBase, IACLLike} from "./StipendRFQTestBase.sol";
 ///   I9  no accidental persistent ACL on quotes         I10 Stipend's caps hold (reference model)
 ///   I11 tripwire: a cap refusal locks the period       I12 a refused payment pays nobody (no delivery)
 ///   I13 Stipend's own accounting (spent, lifetime) matches the payments
-/// @dev A handler-based forge invariant run would need the encryption cheats inside the handler; driving the
+/// @dev Runs under the base suites' permissive policy (quorum 1, operator may use second price) so that every
+///      mode and k = 1 are exercised; the default policy is covered by StipendRFQEconomics.t.sol.
+///      A handler-based forge invariant run would need the encryption cheats inside the handler; driving the
 ///      sequence from the test contract itself keeps the real FHEVM cheats and gives the same coverage.
 contract StipendRFQInvariantsTest is StipendRFQTestBase {
     uint64 internal constant PER_TX = 30e6;
@@ -252,7 +254,7 @@ contract StipendRFQInvariantsTest is StipendRFQTestBase {
         Stipend.AllowanceInfo memory info = stipend.getAllowance(allowanceId);
         e.paymentsBefore = info.periodElapsed ? 0 : info.paymentsInPeriod;
         e.mustRevert = e.k == 0 || revokedQuoter || epoch != rfq.bindingEpoch() || boundId != allowanceId
-            || block.timestamp > settleBy || e.paymentsBefore >= info.maxPaymentsPerPeriod
+            || block.timestamp >= settleBy || e.paymentsBefore >= info.maxPaymentsPerPeriod
             || block.timestamp >= info.expiry;
         if (e.mustRevert) return e;
 

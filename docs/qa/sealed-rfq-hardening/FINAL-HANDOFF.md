@@ -2,7 +2,9 @@
 
 **Status: READY FOR TESTNET VALIDATION.**
 - No Critical or High finding remains.
-- Every local and fork check passes, and the reviews of every phase and of the final diff passed (see
+- Every local and fork check passes.
+- Every phase review passed after its fixes, and the final independent review of `d832ec1..764a715` returned PASS with
+  no Critical, High or Medium finding. Its Low and Info items are fixed in the last commit (see
   `INDEPENDENT-REVIEW.md`).
 - The label is not "ready for V4 integration" because the hardened bytecode has not been run on chain 97 yet. No new
   transaction was authorized for this work. A live run is the remaining gate.
@@ -94,6 +96,8 @@ These are also listed in `SECURITY-MODEL.md`, residual risks.
    about 330k, `submitQuote` about 360k, `settle` about 2.38M to 2.45M, before viewers).
 7. **The live runner's M-04 logic is tested by simulation and read-only chain checks,** not yet by a live run.
 8. **Lint and format.** Four pre-existing `forge fmt` diffs in files outside this work were left untouched.
+9. **Operator latitude.** There is no minimum quote window, and the seller order sets the tie priority. Both are
+   bounded by the quorum, the caps and seller vetting (`SECURITY-MODEL.md`, residual risk 9).
 
 ## Exact commands and results
 
@@ -137,7 +141,7 @@ Gas on the fork harness: `openRfq` +119,955; `submitQuote` +36,082; `settle` +41
 | 3 | PASS |
 | 4 | PASS (first review FAIL, one Medium: a duplicate transaction behind a lagging RPC) |
 | 5 | PASS (first review FAIL, depth projection and gas claims) |
-| Final review of `d832ec1..HEAD` | see `INDEPENDENT-REVIEW.md` |
+| Final review of the whole diff (new reviewer) | **PASS**; 4 Lows (stale docs and natspec) and 5 Infos, all addressed |
 
 ## Remaining steps toward Stipend V4
 

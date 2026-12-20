@@ -34,8 +34,8 @@
 // is not ours. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
 // instead of re-sending: inspect the hash, then re-run with the same --journal.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from "node:fs";
+import { dirname, join, resolve, relative, isAbsolute, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createPublicClient,
@@ -68,7 +68,13 @@ const arg = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] 
 const ENV_PATH = resolve(arg("--env", join(ROOT, ".env")));
 const SELLER_KEYS = arg("--seller-keys");
 if (!SELLER_KEYS) throw new Error("--seller-keys <file> is required (keep it outside the repository)");
-if (resolve(SELLER_KEYS).startsWith(ROOT)) throw new Error("--seller-keys must be outside the repository");
+// Outside the repository, after resolving symlinks (of the file if it exists, else of its directory).
+const insideRepo = (p) => {
+  const real = existsSync(p) ? realpathSync(p) : join(realpathSync(dirname(resolve(p))), basename(p));
+  const rel = relative(realpathSync(ROOT), real);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+if (insideRepo(SELLER_KEYS)) throw new Error("--seller-keys must be outside the repository");
 const DRY_RUN = args.includes("--dry-run");
 const KEEP_PERMISSIONS = args.includes("--keep-permissions");
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-");

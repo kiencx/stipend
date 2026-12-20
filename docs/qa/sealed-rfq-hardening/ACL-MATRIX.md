@@ -5,7 +5,8 @@ unchanged) and the cUSDCMock token (ERC-7984, OpenZeppelin Confidential Contract
 
 **Tests:** `contracts/test/unit/StipendRFQAcl.t.sol` checks the cells of the tables below, in one fixed scenario. The
 exception is "transient only" for L-01: Foundry does not clear transient storage inside a test, so only the absence of a
-persistent grant is tested, plus that the handle passed to Stipend is the quote. The scenario:
+persistent grant is tested, plus that the handle passed to Stipend is never a quote (since the phase 3 price floor
+it is a fresh `max(p, 1)` for every k). The scenario:
 - tripwire on;
 - one current viewer, and one viewer removed before the measured RFQ was settled;
 - second price;
@@ -19,7 +20,7 @@ refused for an ACL reason. A contract cell is checked with `persistAllowed`.
 | Kind | What it is | Where it occurs here |
 |---|---|---|
 | Persistent ACL (`FHE.allow`, `allowThis`) | Lasts forever. Grants cannot be withdrawn. | The cells marked **P** below. |
-| Transient ACL (`FHE.allowTransient`) | Lasts for one transaction. Lets the receiving contract compute on the handle, **and also lets it make persistent grants** (`FHE.allow` needs only `isAllowed`, which includes transient access). It gives no user decryption by itself. So a transient holder is trusted not to re-grant. Stipend (immutable) never re-grants `price`, and for k = 1 that is the stored quote. The upgradeable token gets transient access to `approved` and to each `out_i`; it learns their values from `received` and the payouts anyway. | `settle` gives Stipend transient access to `price` and the token transient access to each `out_i`. Stipend gives the token transient access to `approved`. The token gives back transient access to its receipts. |
+| Transient ACL (`FHE.allowTransient`) | Lasts for one transaction. Lets the receiving contract compute on the handle, **and also lets it make persistent grants** (`FHE.allow` needs only `isAllowed`, which includes transient access). It gives no user decryption by itself. So a transient holder is trusted not to re-grant. Stipend (immutable) never re-grants `price`, which is a fresh handle for every k (no quote handle ever reaches Stipend). The upgradeable token gets transient access to `approved` and to each `out_i`; it learns their values from `received` and the payouts anyway. | `settle` gives Stipend transient access to `price` and the token transient access to each `out_i`. Stipend gives the token transient access to `approved`. The token gives back transient access to its receipts. |
 | User decryption | Both the user AND the decryption context (`contractAddress`) need persistent access. | The context is the RFQ contract (quotes, flags), the token (receipt, payouts) or Stipend (allowance state). |
 | Public data | Visible to anyone: storage, calldata, events, handles, gas, HCU. | Listed under "Public metadata" below. |
 

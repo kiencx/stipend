@@ -30,7 +30,8 @@ interface IERC7984Transfer {
 ///         quoted, the same FHE work whoever wins. Who won and how much moved stay encrypted.
 /// @dev Persistent ACL grants (full matrix: docs/qa/sealed-rfq-hardening/ACL-MATRIX.md; tests: StipendRFQAcl.t.sol):
 ///      - a quote: its seller (for its own convenience) and this contract. This contract never grants a quote, p1, p2
-///        or the price persistently to anyone. Stipend gets TRANSIENT access to the price for one `pay` call only.
+///        or the price persistently to anyone. Stipend gets TRANSIENT access to the price (a fresh handle) for the rest of
+///        the transaction.
 ///      - `received` (Stipend's receipt): the token (itself), the owner (token grants `from`), this contract (token
 ///        grants `to`; Stipend grants the agent) and Stipend's viewers CURRENT at settlement. Its VALUE is learnt
 ///        by more parties through inference (see the docs: the paid winner, and p2 is a losing quote).

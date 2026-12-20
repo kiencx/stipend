@@ -71,3 +71,9 @@ No claim of zero leakage is made.
 7. **The HCU allowlist** on chain 97 is off today. If it is turned on, the RFQ contract must be admitted.
 8. **Not audited.** The tests use the cleartext FHEVM stack, and the fork tests run the real Stipend and token
    bytecode against it. The hardened bytecode has **not** been run live on chain 97.
+9. **Operator latitude within the policy.** A compromised operator can do two things the policy does not stop:
+   - Open RFQs with a very short quote window: there is no minimum time between `openRfq` and the deadline.
+   - Choose the order of the seller array, and that order is the tie priority (ties go to the lowest index).
+
+   The damage is bounded by the owner's quorum, Stipend's caps and the vetting of sellers. A `MIN_QUOTE_WINDOW` (or an
+   owner policy for it) and a canonical seller order are candidates for V4.
