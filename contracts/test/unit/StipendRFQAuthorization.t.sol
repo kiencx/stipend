@@ -272,6 +272,46 @@ contract StipendRFQAuthorizationTest is StipendRFQTestBase {
         _settleExpectRevert(rfqId, abi.encodeWithSelector(StipendRFQ.RoleOverlap.selector, s[2]));
     }
 
+    /// @dev Round 2, R2-L01: a SILENT invited seller made a viewer after open. Stipend would grant it the new
+    ///      receipt (`received` = the paid price) at settlement, so settle refuses like for a quoting seller.
+    ///      Only the owner can add viewers (no seller-induced denial of service); removing the viewer unblocks
+    ///      the settlement and the receipt is then not granted to that seller.
+    function test_R2L01_silentSellerMadeViewerAfterOpen_blocksSettle() public {
+        vm.prank(operator);
+        uint256 rfqId = _openRaw(rfq, _sellers(3), uint48(block.timestamp + 1 hours), StipendRFQ.Pricing.FirstPrice);
+        _quote(rfqId, 0, 30e6);
+        _quote(rfqId, 1, 20e6); // s[2] stays silent
+        vm.prank(owner);
+        stipend.addViewer(allowanceId, s[2]);
+        vm.warp(block.timestamp + 1 hours);
+        _settleExpectRevert(rfqId, abi.encodeWithSelector(StipendRFQ.RoleOverlap.selector, s[2]));
+
+        vm.prank(owner);
+        stipend.removeViewer(allowanceId, s[2]);
+        vm.prank(operator);
+        rfq.settle(rfqId);
+        (, euint64 received,,) = _enc(rfqId);
+        assertFalse(_persist(received, s[2]), "the silent seller is not granted the receipt");
+        assertEq(plaintextOf(received), 20e6);
+    }
+
+    /// @dev R2-L01: a seller that is a FORMER viewer (removed before open) is not detectable on chain: open and settle
+    ///      proceed, it gets no new receipt, but it keeps the caps it was granted until the owner rotates them.
+    function test_R2L01_formerViewerSeller_keepsOldGrantsOnly() public {
+        vm.startPrank(owner);
+        stipend.addViewer(allowanceId, s[2]);
+        stipend.removeViewer(allowanceId, s[2]);
+        vm.stopPrank();
+        (euint64 perTx,,,) = stipend.getEncryptedState(allowanceId);
+        assertTrue(_persist(perTx, s[2]), "historical grant: the former viewer keeps the current caps");
+        uint256 id = _run(StipendRFQ.Pricing.FirstPrice, _q3(30e6, 20e6, 25e6));
+        (, euint64 received,,) = _enc(id);
+        assertFalse(_persist(received, s[2]), "no new receipt");
+        _updateCaps(allowanceId, 50e6, 200e6); // rotation
+        (euint64 rotated,,,) = stipend.getEncryptedState(allowanceId);
+        assertFalse(_persist(rotated, s[2]), "rotated caps are not shared with the former viewer");
+    }
+
     // =================================================================================================================
     // H-02: allowance binding
     // =================================================================================================================

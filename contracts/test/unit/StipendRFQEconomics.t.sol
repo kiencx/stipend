@@ -644,6 +644,98 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         assertEq(_balance(address(rfq)), 0);
     }
 
+    // =================================================================================================================
+    // Round 2, R2-L02: the price floor and what a payout of 1 unit does (not) reveal
+    // =================================================================================================================
+
+    /// @dev Open as the owner (second price is allowed), quote, settle as the owner; returns the winner's payout
+    ///      (decrypted by that seller, token context) and `received` (decrypted by the owner).
+    function _floorCase(StipendRFQ.Pricing pricing, uint64[] memory q, uint256 winner)
+        internal
+        returns (uint64 payout, uint64 received)
+    {
+        uint256 id = _openAs(owner, q.length, pricing, 0);
+        for (uint256 i = 0; i < q.length; ++i) {
+            _quote(id, i, q[i]);
+        }
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(owner);
+        rfq.settle(id);
+        (, euint64 rcv, ebool[] memory w, euint64[] memory payouts) = _enc(id);
+        assertTrue(decrypt(w[winner], address(rfq), ownerKey), "expected winner");
+        payout = decrypt(payouts[winner], address(token), sk[winner]);
+        received = decrypt(rcv, address(token), ownerKey);
+        assertEq(payout, received, "supported token: the winner's payout equals received");
+    }
+
+    function test_R2L02_priceFloor_firstPrice_quotes0_1_andAbove() public {
+        (uint64 p0,) = _floorCase(FP, _q2(0, 5e6), 0);
+        (uint64 p1,) = _floorCase(FP, _q2(1, 5e6), 0);
+        (uint64 p2,) = _floorCase(FP, _q2(2, 5e6), 0);
+        (uint64 pBig,) = _floorCase(FP, _q3(7e6, 3e6, 9e6), 1);
+        assertEq(p0, 1, "a winning quote of 0 is paid the floor");
+        assertEq(p1, 1, "a winning quote of 1 is paid 1: same payout as a quote of 0");
+        assertEq(p2, 2, "above the floor: the quote itself");
+        assertEq(pBig, 3e6);
+    }
+
+    /// @dev Second price: a payout of 1 unit means p2 was 0 OR 1. The winner (and the owner, from `received`) cannot
+    ///      tell which: the claim "the winner always learns the rival's exact quote" is false at the floor.
+    function test_R2L02_priceFloor_secondPrice_payoutOfOneHidesWhetherTheRivalQuoted0Or1() public {
+        (uint64 rivalZero, uint64 rcvZero) = _floorCase(SP, _q2(0, 0), 0);
+        (uint64 rivalOne, uint64 rcvOne) = _floorCase(SP, _q2(0, 1), 0);
+        assertEq(rivalZero, 1);
+        assertEq(rivalOne, 1);
+        assertEq(rcvZero, rcvOne, "the owner's view is identical too");
+        (uint64 rivalTwo,) = _floorCase(SP, _q2(0, 2), 0);
+        assertEq(rivalTwo, 2, "above the floor, p2 is exact");
+        (uint64 big,) = _floorCase(SP, _q2(4e6, 6e6), 0);
+        assertEq(big, 6e6);
+        // k = 3: p2 = 0 and p2 = 1 also collapse to 1; p2 > 1 is exact.
+        (uint64 a,) = _floorCase(SP, _q3(0, 0, 9e6), 0);
+        (uint64 b,) = _floorCase(SP, _q3(0, 1, 9e6), 0);
+        (uint64 c,) = _floorCase(SP, _q3(0, 5e6, 9e6), 0);
+        assertEq(a, 1);
+        assertEq(b, 1);
+        assertEq(c, 5e6);
+    }
+
+    // =================================================================================================================
+    // Round 2, R2-L03: winner, escrow funded and seller paid are three different facts
+    // =================================================================================================================
+
+    /// @dev With a token that does not behave as supported (it moves 0 on the forward), the owner sees a winner flag
+    ///      and `received` > 0, yet the seller was NOT paid. Only the seller's own decrypted payout proves payment.
+    function test_R2L03_ownerViewIsNotProofThatTheSellerWasPaid() public {
+        token.setForwardHook(MockConfidentialToken.HookMode.MoveZero, address(rfq), address(0), "");
+        uint256 id = _run(FP, _q2(5e6, 6e6));
+        (, euint64 received, ebool[] memory w, euint64[] memory payouts) = _enc(id);
+        assertTrue(decrypt(w[0], address(rfq), ownerKey), "1. auction winner");
+        assertEq(decrypt(received, address(token), ownerKey), 5e6, "2. escrow funded");
+        assertEq(decrypt(payouts[0], address(token), sk[0]), 0, "3. NOT paid: the seller must not deliver");
+        assertEq(_balance(s[0]), 0);
+        assertEq(_balance(address(rfq)), 5e6, "residue in escrow, recoverable by the owner only");
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotOwner.selector, operator));
+        rfq.recoverStrayBalance();
+    }
+
+    /// @dev A forward that REVERTS reverts the whole settlement (nothing funded, nothing paid, RFQ still open): the
+    ///      three facts never split that way. Covered by test_escrow_forwardRevert_isAtomic; here the owner's view.
+    function test_R2L03_revertingForward_noWinnerNoFundingNoPayment() public {
+        uint256 id = _openAs(operator, 2, FP, 0);
+        _quote(id, 0, 5e6);
+        _quote(id, 1, 6e6);
+        token.setForwardHook(MockConfidentialToken.HookMode.Revert, address(rfq), address(0), "");
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(operator);
+        vm.expectRevert(MockConfidentialToken.ForwardFailed.selector);
+        rfq.settle(id);
+        (, euint64 received, ebool[] memory w,) = _enc(id);
+        assertEq(euint64.unwrap(received), bytes32(0), "no receipt");
+        assertEq(w.length, 0, "no winner flags");
+    }
+
     function _openQuoted() internal returns (uint256 id) {
         id = _openAs(operator, 2, FP, 0);
         _quote(id, 0, 3e6);

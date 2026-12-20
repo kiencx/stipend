@@ -24,8 +24,11 @@ interface IERC7984Transfer {
 ///            in) or p2 (second price, advanced). Stipend's encrypted caps (and tripwire) turn an over-cap price into
 ///            a moved 0, so `received == 0` means "not paid" and nothing else;
 ///         3. forwards to EVERY seller that quoted `select(isWinner_i, received, 0)`, where `received` is the
-///            receipt Stipend returned (what actually moved into escrow). The payouts sum to `received`, so the
-///            escrow never pays out more than it received for this RFQ.
+///            receipt Stipend returned (what actually moved into escrow). The REQUESTED forwards sum to `received`;
+///            with a supported token (moves exactly the requested amount or reverts) the payouts do too. A token that
+///            moves less leaves a residue that only the owner can recover; the escrow never pays out more than it
+///            received for this RFQ. `received > 0` proves the escrow was funded, NOT that the seller was paid: a
+///            seller delivers only on its own payout > 0.
 ///         Publicly visible: one Stipend payment to this contract, one confidential transfer to each seller that
 ///         quoted, the same FHE work whoever wins. Who won and how much moved stay encrypted.
 /// @dev Persistent ACL grants (full matrix: docs/qa/sealed-rfq-hardening/ACL-MATRIX.md; tests: StipendRFQAcl.t.sol):
@@ -34,7 +37,8 @@ interface IERC7984Transfer {
 ///        the transaction.
 ///      - `received` (Stipend's receipt): the token (itself), the owner (token grants `from`), this contract (token
 ///        grants `to`; Stipend grants the agent) and Stipend's viewers CURRENT at settlement. Its VALUE is learnt
-///        by more parties through inference (see the docs: the paid winner, and p2 is a losing quote).
+///        by more parties through inference (see the docs: the paid winner, and p2 is a losing quote). It is the
+///        ranked price floored at MIN_PRICE, so a value of 1 unit does not tell a quote of 0 from a quote of 1.
 ///      - winner flags: this contract and the owner (who must know whom to expect delivery from). A flag is the
 ///        ranking result, NOT a payment: with `received == 0` nobody was paid.
 ///      - a seller's payout receipt: that seller, this contract and the token (token grants `to`, `from`, itself).
@@ -52,7 +56,9 @@ contract StipendRFQ is ZamaBscConfig {
     ///         Stipend period and which caps it meets) and how long a quote can stay pending.
     uint48 public constant MAX_SETTLEMENT_WINDOW = 7 days;
     /// @notice The smallest amount a settlement pays (1 base unit = 0.000001 cUSDC). A winning quote of 0 is paid
-    ///         this, so a paid winner always receives > 0 and a payout or `received` of 0 always means "not paid".
+    ///         this, so `received` of 0 always means "refused". With a supported token the paid winner's payout is
+    ///         then > 0 too. A paid amount of exactly MIN_PRICE stands for a ranked price of 0 or 1 (not an exact
+    ///         quote). A payout of 0 always means "not paid".
     uint64 public constant MIN_PRICE = 1;
 
     /// @dev Numeric values are ABI and are kept from the spike (0 = SecondPrice). The product default is FirstPrice:
@@ -168,8 +174,8 @@ contract StipendRFQ is ZamaBscConfig {
     ///         cancelled and quoted again without it. (The check also refuses a seller equal to the owner or the
     ///         current operator; `setSellers`/`setOperator` already make that impossible: defence in depth.)
     error SellerNotAuthorized(uint256 rfqId, address seller);
-    /// @notice `who` (the operator or a seller) is a CURRENT Stipend viewer of the allowance: it would be granted
-    ///         every new receipt and cap. Recoverable: remove the viewer, then rotate the caps (`updateCaps`), because
+    /// @notice `who` (the operator or an invited seller, quoting or not) is a CURRENT Stipend viewer of the allowance:
+    ///         it would be granted every new receipt and cap. Recoverable: remove the viewer, then rotate the caps (`updateCaps`), because
     ///         ACL grants are permanent and a removed viewer keeps the caps it was given. Stipend's viewer history is
     ///         not readable on chain, so a FORMER viewer is not detected here (owner's responsibility, documented).
     error RoleOverlap(address who);
@@ -413,7 +419,8 @@ contract StipendRFQ is ZamaBscConfig {
     ///         to every seller that quoted `isWinner ? received : 0`. Reverts (and the RFQ stays open) if Stipend
     ///         refuses publicly (paused, revoked, expired, payment limit reached, operator missing), if the RFQ's
     ///         allowance binding was replaced, if `settleBy` has passed, or if a seller that quoted is no longer
-    ///         authorized (revoked), or if the operator or a seller that quoted is a current Stipend viewer. A
+    ///         authorized (revoked), or if the operator or any invited seller (quoting or silent) is a current
+    ///         Stipend viewer. A
     ///         replaced binding, an expired `settleBy` and a revoked seller are final (cancel and quote again); a
     ///         viewer overlap is recoverable (`removeViewer`). Reverts `PricingNotAllowed` when the operator settles
     ///         a second-price RFQ (whoever opened it) while `operatorMaySecondPrice` is off: the owner settles it.
@@ -536,11 +543,17 @@ contract StipendRFQ is ZamaBscConfig {
         }
 
         (idx, q) = _quoted(r, k);
-        address[] memory viewers = stipend.getViewers(r.allowanceId);
-        _checkNotViewer(operator, viewers);
         for (uint256 j = 0; j < k; ++j) {
             _checkSeller(r, rfqId, idx[j]);
-            _checkNotViewer(r.sellers[idx[j]], viewers);
+        }
+        // Viewer overlap (R2-L01): the operator and EVERY invited seller, quoting or silent, like at open. Stipend
+        // grants the new receipt (`received`, the paid price) to its current viewers, so a silent seller made a
+        // viewer after open would learn it too. Only the owner adds viewers: a seller cannot cause this refusal.
+        address[] memory viewers = stipend.getViewers(r.allowanceId);
+        _checkNotViewer(operator, viewers);
+        uint256 n = r.sellers.length;
+        for (uint256 i = 0; i < n; ++i) {
+            _checkNotViewer(r.sellers[i], viewers);
         }
     }
 
@@ -650,7 +663,8 @@ contract StipendRFQ is ZamaBscConfig {
     }
 
     /// @dev Forward exactly what was received to the winner and an encrypted 0 to every other seller that quoted.
-    ///      One-hot flags make the forwards sum to `received`, so the escrow never pays out more than it received.
+    ///      One-hot flags make the requested forwards sum to `received`, so the escrow never pays out more than it
+    ///      received (a supported token moves exactly that; a faulty one can move less, leaving a residue).
     function _forward(Request storage r, uint256[] memory idx, ebool[] memory win, euint64 received) private {
         uint256 n = r.sellers.length;
         r.isWinner = new ebool[](n);
