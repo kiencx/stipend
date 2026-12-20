@@ -7,18 +7,24 @@
 //   2. the run's Stipend allowance (agent = the run's own freshly deployed RFQ contract).
 //
 // Cleanup derives everything from verified receipts and live reads, never from what the journal merely says:
-//   - a grant counts as the run's only when its receipt succeeded, comes from the owner to the token and carries the
-//     run's own OperatorSet(owner, Stipend, until) event; it is revoked only if NO later OperatorSet(owner, Stipend)
-//     event exists (other than the run's own revoke) and the grant is still active. A later change by anyone else
-//     (extension, replacement, revoke) means the current grant is not provably the run's: it is left alone and the
-//     run reports MANUAL_CLEANUP_REQUIRED;
+//   - before granting, the run journals that no grant existed and the block at which it read that
+//     (`absentAtBlock`); a grant counts as the run's only when its receipt succeeded, comes from the owner to the
+//     token and carries the run's own OperatorSet(owner, Stipend, until) event;
+//   - the OperatorSet(owner, Stipend) history after `absentAtBlock` and the live grant are read at ONE head. Any
+//     foreign event between the "no grant" check and the run's grant, or between the run's grant and its revoke,
+//     makes the state not provably the run's: MANUAL_CLEANUP_REQUIRED, nothing revoked. A foreign event after the
+//     run's grant with the grant still active is the same (left alone, MANUAL); with the grant inactive, nothing is
+//     left to revoke. Events after the run's own mined revoke are the owner's later business;
 //   - the allowance is identified by the AllowanceCreated event of the run's own createAllowance receipt, and checked
 //     live (owner, agent = the run's RFQ contract) before it is revoked;
 //   - the two steps are assessed and executed independently: a failure in one never hides the other;
-//   - no owner transaction is sent while an earlier owner transaction of the run is unresolved (pending, or of
-//     unknown fate): it could take or race the same nonce;
-//   - after each revoke the state is re-read; a cleanup that did not finish never reports success. Re-running it is
-//     idempotent (it re-derives the state and sends only what is still missing).
+//   - no NEW owner transaction is sent while another owner transaction of the run is unresolved (pending, or of
+//     unknown fate): it could take or race the same nonce. A step may follow its OWN journaled, unresolved revoke
+//     (sendSafely re-broadcasts the same bytes or waits); a revoke whose outcome is unknown stops every further
+//     owner transaction of the cleanup;
+//   - a reverted revoke is MANUAL (not retried forever);
+//   - after each revoke the step is re-assessed and the state re-read; a cleanup that did not finish never reports
+//     success. Re-running it is idempotent (it re-derives the state and sends only what is still missing).
 
 export const CLEANUP = {
   COMPLETE: "CLEANUP_COMPLETE",
@@ -103,7 +109,8 @@ export async function assessTokenOperator({ journal, reads, ids }) {
   const grantPos = [BigInt(r.blockNumber), Number(ev.logIndex)];
   let events, active;
   try {
-    const from = rec.absentAtBlock !== undefined ? BigInt(rec.absentAtBlock) : BigInt(r.blockNumber);
+    // isOperator at `absentAtBlock` already reflects that block's events: scan from the next one.
+    const from = rec.absentAtBlock !== undefined ? BigInt(rec.absentAtBlock) + 1n : BigInt(r.blockNumber);
     ({ events, active } = await reads.operatorStateSince(from < grantPos[0] ? from : grantPos[0], grantPos[0]));
   } catch (e) {
     return { state: "unknown", action: "blocked", detail: `could not establish who holds the grant now: ${msg(e)}` };
@@ -225,8 +232,18 @@ export async function runCleanup({ journal, reads, ids, send, keep = false }) {
       else {
         try {
           await revoke(a);
-          const ok = await verifyRevoked(a);
-          a = ok ? { ...a, state: "revoked-by-run", action: "none", follow: undefined } : { ...a, action: "blocked", detail: "revoke mined but the permission still reads as active" };
+          // Re-assess from the receipts (the revoke is now mined) and re-read the live state.
+          let re;
+          try {
+            re = await assess();
+          } catch (e) {
+            re = { state: "unknown", action: "blocked", detail: `re-assessment failed: ${msg(e)}` };
+          }
+          if (re.state === "revoked-by-run") {
+            a = (await verifyRevoked(a)) ? re : { ...re, action: "blocked", detail: "revoke mined but the permission still reads as active" };
+          } else {
+            a = re.action === "revoke" ? { ...re, action: "blocked", detail: `after the revoke: ${re.detail ?? re.state}` } : re;
+          }
         } catch (e) {
           const unknown = e?.name === "TransactionOutcomeUnknown";
           if (unknown) unknownSend = `${ownLabel}: outcome unknown`;

@@ -443,3 +443,33 @@ test("assessTokenOperator never proposes a revoke without the run's own mined gr
     assert.equal(a.action === "revoke", f === "mined", f);
   }
 });
+
+test("review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)", async () => {
+  const w = world({ setup: (w) => w.entry(TOKEN_OPERATOR_REVOKE, "0xrevT", 31) }); // journaled, unresolved
+  w.send.revokeTokenOperator = async () => {
+    // The followed revoke lands; meanwhile a foreign grant had landed between the run's grant and it.
+    w.sent.push("follow revokeTokenOperator");
+    w.events.push({ transactionHash: "0xforeign", blockNumber: 140n, logIndex: 0, until: "1900000000" });
+    w.entries[TOKEN_OPERATOR_REVOKE].status = "mined";
+    w.mine("0xrevT", { to: TOKEN, blockNumber: 160n, opEvents: [{ holder: OWNER, operator: STIPEND, until: "0", logIndex: 0 }] });
+    w.events.push({ transactionHash: "0xrevT", blockNumber: 160n, logIndex: 0, until: "0" });
+    w.active = false;
+  };
+  const r = await w.cleanup();
+  assert.equal(r.tokenOperator.state, "externally-modified");
+  assert.equal(r.status, CLEANUP.MANUAL, "the same verdict a second cleanup would give");
+  const r2 = await w.cleanup();
+  assert.equal(r2.status, CLEANUP.MANUAL);
+});
+
+test("review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign", async () => {
+  const w = world({
+    setup: (w) => {
+      w.run.tokenOperator.absentAtBlock = "90";
+      w.events.push({ transactionHash: "0xownerRevokedOldGrant", blockNumber: 90n, logIndex: 3, until: "0" });
+    },
+  });
+  const r = await w.cleanup();
+  assert.equal(r.status, CLEANUP.COMPLETE);
+  assert.ok(w.sent.includes("revokeTokenOperator"));
+});

@@ -326,7 +326,7 @@ export function openJournal(fs, path, currentManifest, { fields = IMMUTABLE_FIEL
   // One journal = one file: a second name (symlink or hard link) would split the lock and the atomic rename.
   const st = fs.lstatSync(path);
   if (st.isSymbolicLink() || st.nlink > 1) {
-    throw new JournalError("USAGE", `journal ${path} is a ${st.isSymbolicLink() ? "symbolic link" : "file with several hard links"}: pass the real file (realpath) so one lock and one file guard the run`);
+    throw new JournalError("USAGE", `journal ${path} is a ${st.isSymbolicLink() ? "symbolic link" : "file with several hard links"}: pass the real file (realpath) so one lock and one file guard the run. A leftover ${path}.tmp-* file from a crash during creation is a second link: check it is identical, then delete it`);
   }
   const data = parseJournal(text, path);
   if (currentManifest) {

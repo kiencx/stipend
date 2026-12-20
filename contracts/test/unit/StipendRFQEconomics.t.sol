@@ -584,6 +584,16 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         rfq.releaseOrder(ref, second);
         vm.stopPrank();
         assertEq(rfq.rfqOfOrder(ref), second);
+        // The new holder settles (refused again); only a release naming IT frees the reference.
+        _quote(second, 0, 5e6);
+        _quote(second, 1, 6e6);
+        _settle(second);
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.StaleOrderRelease.selector, ref, second, first));
+        rfq.releaseOrder(ref, first);
+        rfq.releaseOrder(ref, second);
+        vm.stopPrank();
+        assertEq(rfq.rfqOfOrder(ref), 0);
     }
 
     function test_R2M03_duplicateWhileHeld_andSameSpecForDistinctOrders() public {
@@ -599,14 +609,14 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
             keccak256("spec"),
             ref
         );
-        // The same specHash for two distinct legitimate orders, and for keyless repeat purchases.
+        // The same specHash (`_openAs` always uses keccak256("spec")) for two distinct legitimate orders and for two
+        // keyless repeat purchases: all four open, and each distinct key is held by its own RFQ.
         uint256 a = _openAs(operator, 2, FP, keccak256("r2-order-9b"));
-        uint256 b = _openAs(operator, 2, FP, bytes32(0));
-        uint256 c = _openAs(operator, 2, FP, bytes32(0));
-        (,,,, bytes32 specA,) = rfq.getRfq(a);
-        (,,,, bytes32 specB,) = rfq.getRfq(b);
-        assertEq(specA, specB);
-        assertTrue(a != b && b != c);
+        _openAs(operator, 2, FP, bytes32(0));
+        _openAs(operator, 2, FP, bytes32(0));
+        assertEq(rfq.rfqOfOrder(ref), id);
+        assertEq(rfq.rfqOfOrder(keccak256("r2-order-9b")), a);
+        assertEq(rfq.rfqOfOrder(bytes32(0)), 0, "the no-key value is never held");
     }
 
     /// @dev Releases never touch settlement: each RFQ has its own invoice, settles once, pays once.
