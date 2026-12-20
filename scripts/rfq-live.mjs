@@ -1,13 +1,21 @@
 #!/usr/bin/env node
-// Sealed RFQ spike, live run on chain 97 (docs/sealed-rfq-spike.md).
+// Sealed RFQ spike, live run on chain 97 (docs/sealed-rfq-spike.md). Runbook:
+// docs/qa/sealed-rfq-hardening-round2/10-LIVE-VALIDATION-RUNBOOK.md.
 //
-//   node rfq-live.mjs --seller-keys <file outside the repo>   # e.g. a scratch file; created if missing
-//                     [--journal <file>]     # resume an interrupted run: every journaled transaction is followed,
-//                                            # never re-sent with a new nonce (default: a new journal per run)
-//                     [--dry-run]            # read-only preflight: checks and the plan, broadcasts nothing
-//                     [--keep-permissions]   # do not revoke, at the end, the token operator grant and the allowance
-//                                            # that THIS run created (grants that existed before are never touched)
-//                     [--journal <file> --cleanup-only]   # only revoke what that journaled run granted
+//   node rfq-live.mjs --seller-keys <file outside the repo>    # NEW run (seller keys generated on the first run)
+//                     [--dry-run]               # read-only preflight: checks and the plan, broadcasts nothing
+//                     [--keep-permissions]      # do not revoke, at the end, what THIS run granted
+//                     [--results-dir <dir>]     # default: scripts/results (journals in <dir>/journal/)
+//                     [--env <file>]            # default: <repo>/.env
+//   node rfq-live.mjs --seller-keys <file> --journal <file>                  # RESUME that run (file must exist)
+//   node rfq-live.mjs --seller-keys <file> --journal <file> --cleanup-only   # only revoke what that run granted
+//   node rfq-live.mjs --seller-keys <file> --journal <file> [--cleanup-only] --dry-run   # read-only check of a resume
+//   node rfq-live.mjs --inspect-journal <file>                               # read-only listing (no signed bytes)
+//
+// Paths given on the command line are resolved against the directory the command is typed in. A new run prints
+// its journal's ABSOLUTE path: pass exactly that to --journal. A resume never creates a journal: a missing, empty,
+// corrupt, legacy or foreign journal (another chain, owner, operator, seller set or order, Stipend, token, RFQ
+// build or plan) stops the runner before anything is signed (findings R2-H01, R2-M01).
 //
 // Composes a freshly deployed StipendRFQ with the DEPLOYED Stipend v3 (contracts/deployments/97.json), as-is.
 // Roles: owner = DEPLOYER (creates the allowance, agent = the RFQ contract, tripwire ON), operator = SPIKE_AGENT
@@ -22,21 +30,25 @@
 // Then user decryption: each seller its payouts and its own quote; the owner the escrow receipts, the winner flags,
 // Stipend's spending and the tripwire state; refusals for the operator, the owner and other sellers on quotes.
 //
-// Exit code 0 only if every expected value was observed and every expected refusal PASSED (the SDK's
-// NotEntitledError for the expected account, handle and contract, and persistAllowed == false on chain). 1 on a
-// failure, 2 if some refusal was only INCONCLUSIVE (timeout, RPC or relayer error: not evidence either way).
-// Results: results/rfq-live-<timestamp>.json, a new file per run (the archived results/rfq-live.json, from the
-// pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
+// Exit code 0 only if every expected value was observed, every expected refusal PASSED (the SDK's NotEntitledError
+// for the expected account, handle and contract, and persistAllowed == false on chain) and the cleanup completed
+// (or --keep-permissions). 1 on a failure, 2 if some refusal was only INCONCLUSIVE, 3 if the cleanup is
+// INCOMPLETE (re-run --cleanup-only) or needs the owner (MANUAL_CLEANUP_REQUIRED).
+// Results: <results-dir>/rfq-live-<timestamp>.json, a new file per run (the archived results/rfq-live.json, from
+// the pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
 //
-// Transactions (finding M-04): each one is signed locally, its hash journaled, then broadcast; a retry re-sends the
-// SAME signed bytes. A new nonce is used only when another transaction took the old one: our bytes never
-// reached a node (every broadcast was answered), or the transaction found on chain at that account and nonce
-// is not ours. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
-// instead of re-sending: inspect the hash, then re-run with the same --journal.
+// Transactions (findings M-04, R2-H01): each one is bound to its public intent, signed locally, journaled
+// (atomically, read back) before broadcast; a retry re-sends the SAME signed bytes. A new nonce is used only when
+// another transaction provably took the old one. A receipt that does not come in time stops the run
+// (TransactionOutcomeUnknown) instead of re-sending: inspect the hash, then re-run with the same --journal.
+// Permissions (R2-M02): see scripts/lib/permissions.mjs.
 
+import * as fs from "node:fs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, relative, isAbsolute, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import {
   createPublicClient,
   createWalletClient,
@@ -50,44 +62,83 @@ import {
   BaseError,
   encodeDeployData,
   encodeFunctionData,
+  parseTransaction,
+  recoverTransactionAddress,
   TransactionReceiptNotFoundError,
   TransactionNotFoundError,
 } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { bscTestnet as bscViem } from "viem/chains";
-import { ZamaSDK, MemoryStorage } from "@zama-fhe/sdk";
-import { createConfig } from "@zama-fhe/sdk/viem";
-import { node } from "@zama-fhe/sdk/node";
-import { bscTestnet } from "@zama-fhe/sdk/chains";
-import { sanitize, classifyRefusal, combineRefusal, sendSafely, fileJournal, TransactionOutcomeUnknown } from "./lib/live-safety.mjs";
+import { sanitize, classifyRefusal, combineRefusal, sendSafely, TransactionOutcomeUnknown } from "./lib/live-safety.mjs";
+import { JournalError, resolveJournalPath, createJournal, openJournal, acquireLock, inspectJournal, IMMUTABLE_FIELDS } from "./lib/run-journal.mjs";
+import {
+  runCleanup,
+  assessAllowance,
+  assessTokenOperator,
+  CLEANUP,
+  TOKEN_OPERATOR_GRANT,
+  TOKEN_OPERATOR_REVOKE,
+  ALLOWANCE_CREATE,
+  ALLOWANCE_REVOKE,
+} from "./lib/permissions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
+const CWD = process.cwd();
 const args = process.argv.slice(2);
-const arg = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
-const ENV_PATH = resolve(arg("--env", join(ROOT, ".env")));
-const SELLER_KEYS = arg("--seller-keys");
-if (!SELLER_KEYS) throw new Error("--seller-keys <file> is required (keep it outside the repository)");
+const VALUE_FLAGS = ["--env", "--seller-keys", "--journal", "--results-dir", "--inspect-journal"];
+const BOOL_FLAGS = ["--dry-run", "--keep-permissions", "--cleanup-only"];
+for (let i = 0; i < args.length; i++) {
+  if (VALUE_FLAGS.includes(args[i])) {
+    if (args[i + 1] === undefined || args[i + 1].startsWith("--")) usage(`${args[i]} needs a value`);
+    i++;
+  } else if (!BOOL_FLAGS.includes(args[i])) usage(`unknown argument ${args[i]}`);
+}
+function usage(m) {
+  console.error(`rfq-live: ${m}. See the header of scripts/rfq-live.mjs.`);
+  process.exit(64);
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const fromCwd = (p) => resolve(CWD, p);
+const repoRel = (p) => {
+  const rel = relative(ROOT, p);
+  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : "<outside the repository>";
+};
+
+if (arg("--inspect-journal")) {
+  // Read-only: no key, no network. Signed bytes are never printed.
+  console.log(JSON.stringify(inspectJournal(fs, fromCwd(arg("--inspect-journal"))), null, 2));
+  process.exit(0);
+}
+
+const DRY_RUN = args.includes("--dry-run");
+const KEEP_PERMISSIONS = args.includes("--keep-permissions");
+const CLEANUP_ONLY = args.includes("--cleanup-only");
+const ENV_PATH = fromCwd(arg("--env") ?? join(ROOT, ".env"));
+const RESULTS_DIR = fromCwd(arg("--results-dir") ?? join(HERE, "results"));
+const SELLER_KEYS = arg("--seller-keys") && fromCwd(arg("--seller-keys"));
+if (!SELLER_KEYS) usage("--seller-keys <file> is required (keep it outside the repository)");
+if (CLEANUP_ONLY && arg("--journal") === undefined) usage("--cleanup-only needs --journal <file> of the run to clean up (it never creates a journal)");
+if (CLEANUP_ONLY && KEEP_PERMISSIONS) usage("--cleanup-only and --keep-permissions contradict each other");
+const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
+const { path: JOURNAL_PATH, mode: JOURNAL_MODE } = resolveJournalPath({ journalArg: arg("--journal"), cwd: CWD, resultsDir: RESULTS_DIR, stamp: STAMP });
+const RESUMING = JOURNAL_MODE === "resume";
+
 // Outside the repository, after resolving symlinks (of the file if it exists, else of its directory).
 const insideRepo = (p) => {
   const real = existsSync(p) ? realpathSync(p) : join(realpathSync(dirname(resolve(p))), basename(p));
   const rel = relative(realpathSync(ROOT), real);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
-if (insideRepo(SELLER_KEYS)) throw new Error("--seller-keys must be outside the repository");
-const DRY_RUN = args.includes("--dry-run");
-const KEEP_PERMISSIONS = args.includes("--keep-permissions");
-const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
-const JOURNAL_PATH = resolve(arg("--journal", join(HERE, "results", "journal", `rfq-live-${STAMP}.json`)));
+if (insideRepo(SELLER_KEYS)) usage("--seller-keys must be outside the repository");
+// A resume or a cleanup must use the SAME seller keys: never generate them then.
+if (RESUMING && !existsSync(SELLER_KEYS)) usage("--seller-keys file not found: a resume or cleanup needs the keys of the original run");
 
 process.loadEnvFile(ENV_PATH);
 for (const k of ["DEPLOYER_PRIVATE_KEY", "SPIKE_AGENT_PRIVATE_KEY", "SPIKE_MERCHANT_PRIVATE_KEY"]) {
-  if (!process.env[k]) throw new Error(`${k} missing from .env`);
+  if (!process.env[k]) usage(`${k} missing from the env file`);
 }
-const extraKeys = existsSync(SELLER_KEYS)
-  ? JSON.parse(readFileSync(SELLER_KEYS, "utf8"))
-  : [generatePrivateKey(), generatePrivateKey()];
-if (!existsSync(SELLER_KEYS) && !DRY_RUN) writeFileSync(SELLER_KEYS, JSON.stringify(extraKeys), { mode: 0o600 });
+const extraKeys = existsSync(SELLER_KEYS) ? JSON.parse(readFileSync(SELLER_KEYS, "utf8")) : [generatePrivateKey(), generatePrivateKey()];
 
 const owner = privateKeyToAccount(process.env.DEPLOYER_PRIVATE_KEY);
 const operator = privateKeyToAccount(process.env.SPIKE_AGENT_PRIVATE_KEY);
@@ -102,6 +153,7 @@ const pub = createPublicClient({ chain: bscViem, transport });
 const wallet = (account) => createWalletClient({ account, chain: bscViem, transport });
 
 const dep = JSON.parse(readFileSync(join(ROOT, "contracts/deployments/97.json"), "utf8"));
+const CHAIN_ID = 97;
 const STIPEND = dep.stipend;
 const CUSDC = dep.token;
 const FAUCET = dep.stipendFaucet;
@@ -119,6 +171,7 @@ const cusdcAbi = parseAbi([
   "function isOperator(address holder, address spender) view returns (bool)",
   "function confidentialBalanceOf(address) view returns (bytes32)",
   "event ConfidentialTransfer(address indexed from, address indexed to, bytes32 indexed amount)",
+  "event OperatorSet(address indexed holder, address indexed operator, uint48 until)",
 ]);
 const aclAbi = parseAbi(["function persistAllowed(bytes32 handle, address account) view returns (bool)"]);
 const hcuAbi = parseAbi(["function isAllowlistActivated() view returns (bool)"]);
@@ -127,13 +180,45 @@ const SP = 0; // Pricing.SecondPrice
 const FP = 1; // Pricing.FirstPrice
 const U = 1_000_000n; // 6 decimals
 
+// The plan and every parameter that shapes the run's transactions: part of the journal's immutable manifest
+// (R2-M01). Changing any of it makes an old journal foreign, so it cannot be resumed with the new plan.
+const PLAN = [
+  { name: "A", pricing: SP, quotes: [310n, 240n, 275n], winner: 1, paid: 275n },
+  { name: "D", pricing: FP, quotes: [190n, 260n, 220n], winner: 0, paid: 190n },
+  { name: "B", pricing: SP, quotes: [700n, 650n, 800n], winner: 1, paid: 0n },
+  { name: "C", pricing: SP, quotes: [300n, 350n, 290n], winner: 2, paid: 0n },
+].map((p) => ({ ...p, quotes: p.quotes.map((q) => (q * U) / 100n), paid: (p.paid * U) / 100n }));
+const RUN_CONFIG = {
+  runner: "rfq-live/2",
+  sellerFunding: { belowTBNB: "0.0008", amountTBNB: "0.0015" },
+  allowance: { perTxCap: "5000000", periodCap: "20000000", periodSeconds: 86400, expiresAfterSeconds: 2 * 86400, maxPaymentsPerPeriod: 10, tripwire: true },
+  tokenOperatorGrantSeconds: 86400,
+  policy: { minQuotes: 2, operatorMaySecondPrice: true },
+  quoteWindowSeconds: 180,
+  settleWindowSeconds: 3600,
+  plan: PLAN.map((p) => ({ name: p.name, pricing: p.pricing, quotes: p.quotes.map(String), winner: p.winner, paid: String(p.paid) })),
+};
+const CURRENT_MANIFEST = {
+  chainId: CHAIN_ID,
+  owner: owner.address,
+  operator: operator.address,
+  sellers: sellers.map((s) => s.address),
+  stipend: STIPEND,
+  token: CUSDC,
+  faucet: FAUCET,
+  rfqArtifact: { contract: "StipendRFQ", creationBytecodeKeccak: keccak256(rfqArtifact.bytecode.object) },
+  config: RUN_CONFIG,
+};
+// A cleanup sends only owner transactions to Stipend and the token: it does not need the same build or plan.
+const CLEANUP_FIELDS = IMMUTABLE_FIELDS.filter((f) => f !== "rfqArtifact" && f !== "config");
+
 const results = {
   target: "live chain 97",
-  rpc: clean(RPC),
+  mode: DRY_RUN ? "dry-run" : CLEANUP_ONLY ? "cleanup-only" : RESUMING ? "resume" : "new",
   startedAt: new Date().toISOString(),
   addresses: { owner: owner.address, operator: operator.address, sellers: sellers.map((s) => s.address), stipend: STIPEND, token: CUSDC, ACL },
   steps: [],
-  journal: JOURNAL_PATH.startsWith(ROOT) ? JOURNAL_PATH.slice(ROOT.length + 1) : "<outside the repository>",
+  journal: repoRel(JOURNAL_PATH), // never an absolute local path in a result file
   checks: {},
   refusals: {},
   permissions: {},
@@ -158,27 +243,105 @@ async function readHcu(blockNumber) {
   return { usedInBlock: f(1), meteredBlock: f(2) };
 }
 
-if (!DRY_RUN) mkdirSync(dirname(JOURNAL_PATH), { recursive: true });
-const journal = DRY_RUN ? { get: () => undefined, set: () => {}, all: () => ({}) } : fileJournal(JOURNAL_PATH, { existsSync, readFileSync, writeFileSync });
-// A journal whose run already revoked its allowance and operator grant cannot be resumed (it would continue against
-// revoked permissions): start a new run instead. A cleanup that did not complete (an entry not mined) is resumed
-// with --cleanup-only, which follows the journaled revocations and sends the missing ones.
-const CLEANUP_ONLY = args.includes("--cleanup-only");
-const cleanupEntries = Object.entries(journal.all()).filter(([k]) => k.startsWith("cleanup:"));
-if (!CLEANUP_ONLY && cleanupEntries.length) {
-  throw new Error(
-    cleanupEntries.every(([, e]) => e.status === "mined")
-      ? "this journal's run already ran its cleanup: start a new run (without --journal)"
-      : "this journal's cleanup did not complete: re-run with --journal <file> --cleanup-only",
-  );
+// ---------------------------------------------------------------------------------------------------------------
+// Journal (R2-H01, R2-M01). Opened (resume, cleanup, dry-run check) BEFORE any network access; a new run creates
+// its journal after the chain id check and before its first transaction.
+// ---------------------------------------------------------------------------------------------------------------
+
+let journal; // run-journal object, or undefined for a dry run of a new run
+let releaseLock = () => {};
+const lockInfo = () => ({ host: hostname(), mode: results.mode });
+process.on("exit", () => releaseLock());
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => {
+    console.error(`${sig}: stopping. The journal is consistent: re-run with --journal ${JOURNAL_PATH}`);
+    releaseLock();
+    process.exit(130);
+  });
 }
 const journaled = (label) => {
-  const e = journal.get(label);
+  const e = journal?.get(label);
   return Boolean(e) && e.status !== "superseded";
 };
 
+function openForResume() {
+  const fields = CLEANUP_ONLY ? CLEANUP_FIELDS : IMMUTABLE_FIELDS;
+  journal = openJournal(fs, JOURNAL_PATH, CURRENT_MANIFEST, { fields });
+  if (!DRY_RUN) releaseLock = acquireLock(fs, JOURNAL_PATH, { ...lockInfo(), runId: journal.manifest.runId });
+  // A run whose cleanup journaled a revocation cannot be resumed (it would continue against revoked permissions).
+  // A cleanup that found nothing to revoke (e.g. an error before any grant) leaves the run resumable.
+  const revocations = Object.keys(journal.all()).filter((k) => k.startsWith("cleanup:"));
+  if (!CLEANUP_ONLY && revocations.length) {
+    throw new JournalError("USAGE", `run ${journal.manifest.runId} already journaled its cleanup (${revocations.join("; ")}; status ${journal.run().cleanup?.status ?? "unknown"}): it cannot be resumed. Finish it with --cleanup-only, or start a new run without --journal.`);
+  }
+}
+
+function createForNewRun() {
+  const manifest = { runId: randomUUID(), createdAt: new Date().toISOString(), ...CURRENT_MANIFEST };
+  journal = createJournal(fs, JOURNAL_PATH, manifest);
+  releaseLock = acquireLock(fs, JOURNAL_PATH, { ...lockInfo(), runId: manifest.runId });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Transactions
+// ---------------------------------------------------------------------------------------------------------------
+
 const NONCE_SEARCH_BLOCKS = 20_000n;
 const notFound = (e, cls) => e instanceof cls || e?.name === cls.name;
+const lc = (a) => (typeof a === "string" ? a.toLowerCase() : a);
+const getReceipt = (hash) =>
+  pub.getTransactionReceipt({ hash }).catch((e) => {
+    if (notFound(e, TransactionReceiptNotFoundError)) return null;
+    throw e;
+  });
+const getTx = (hash) =>
+  pub.getTransaction({ hash }).catch((e) => {
+    if (notFound(e, TransactionNotFoundError)) return null;
+    throw e;
+  });
+
+// The mined transaction of `address` that used `nonce`: the first block (exponential step back over the last
+// NONCE_SEARCH_BLOCKS, then binary search) where the account's nonce exceeds it, then that block's transaction from
+// the account with that nonce. null if the node does not show the nonce as used (lag), so no rebuild happens.
+async function findNonceTx(address, nonce) {
+  const head = await pub.getBlockNumber();
+  const countAt = (blockNumber) => pub.getTransactionCount({ address, blockNumber });
+  if ((await countAt(head)) <= nonce) return null;
+  let hi = head;
+  let lo;
+  for (let step = 1n; ; step *= 2n) {
+    if (step > NONCE_SEARCH_BLOCKS) return null;
+    const b = head > step ? head - step : 0n;
+    if ((await countAt(b)) <= nonce) {
+      lo = b;
+      break;
+    }
+    hi = b;
+    if (b === 0n) return null;
+  }
+  while (hi - lo > 1n) {
+    const mid = (lo + hi) / 2n;
+    if ((await countAt(mid)) > nonce) hi = mid;
+    else lo = mid;
+  }
+  const block = await pub.getBlock({ blockNumber: hi, includeTransactions: true });
+  const tx = block.transactions.find((t) => lc(t.from) === lc(address) && Number(t.nonce) === nonce);
+  return tx?.hash ?? null;
+}
+
+// The public intent of an operation (R2-M01): what a journaled entry is bound to. Encrypted arguments are fresh on
+// every encryption, so they are described by their plaintext role (`intentArgs`), never by their handle.
+function intentOf(account, req, deploy) {
+  return {
+    chainId: CHAIN_ID,
+    from: account.address,
+    to: deploy ? null : (req.address ?? req.to),
+    value: String(req.value ?? 0n),
+    fn: deploy ? "deploy" : (req.functionName ?? "transfer"),
+    args: (req.intentArgs ?? req.args ?? []).map((a) => (typeof a === "bigint" ? String(a) : a)),
+    code: deploy ? keccak256(req.bytecode) : undefined,
+  };
+}
 
 // The minimal client sendSafely needs, for one account and one request. `sign` prepares (gas, fees) and signs
 // locally: the hash is known before anything is broadcast.
@@ -190,6 +353,9 @@ function txClient(account, req, deploy) {
     : req.abi
       ? encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args })
       : req.data;
+  const mismatch = (what) => {
+    throw new JournalError("MISMATCH", `${what}: not this run's operation; nothing is reused or sent`);
+  };
   return {
     getPendingNonce: () => pub.getTransactionCount({ address: account.address, blockTag: "pending" }),
     getLatestNonce: () => pub.getTransactionCount({ address: account.address, blockTag: "latest" }),
@@ -199,52 +365,35 @@ function txClient(account, req, deploy) {
       return { raw, hash: keccak256(raw) };
     },
     broadcast: (raw) => pub.sendRawTransaction({ serializedTransaction: raw }),
-    getReceipt: (hash) =>
-      pub.getTransactionReceipt({ hash }).catch((e) => {
-        if (notFound(e, TransactionReceiptNotFoundError)) return null;
-        throw e;
-      }),
-    getTx: (hash) =>
-      pub.getTransaction({ hash }).catch((e) => {
-        if (notFound(e, TransactionNotFoundError)) return null;
-        throw e;
-      }),
-    // The mined transaction of this account that used `nonce`: the first block (binary search over the last
-    // NONCE_SEARCH_BLOCKS) where the account's nonce exceeds it, then that block's transaction from the account
-    // with that nonce. null if the node does not show the nonce as used (lag), so no rebuild happens.
-    findNonceTx: async (nonce) => {
-      const head = await pub.getBlockNumber();
-      const countAt = (blockNumber) => pub.getTransactionCount({ address: account.address, blockNumber });
-      if ((await countAt(head)) <= nonce) return null;
-      // Step back exponentially (the nonce is almost always recent, which also suits RPCs with little history),
-      // then binary-search: countAt(lo) <= nonce < countAt(hi).
-      let hi = head;
-      let lo;
-      for (let step = 1n; ; step *= 2n) {
-        if (step > NONCE_SEARCH_BLOCKS) return null;
-        const b = head > step ? head - step : 0n;
-        if ((await countAt(b)) <= nonce) {
-          lo = b;
-          break;
-        }
-        hi = b;
-        if (b === 0n) return null;
+    getReceipt,
+    getTx,
+    findNonceTx: (nonce) => findNonceTx(account.address, nonce),
+    // Journaled bytes must be this account's transaction, on chain 97, to the same target and function.
+    verifySigned: async (raw) => {
+      const tx = parseTransaction(raw);
+      const from = await recoverTransactionAddress({ serializedTransaction: raw });
+      if (lc(from) !== lc(account.address)) mismatch(`journaled bytes are signed by ${from}`);
+      if (tx.chainId !== CHAIN_ID) mismatch(`journaled bytes are for chain ${tx.chainId}`);
+      if (lc(tx.to ?? null) !== lc(to ?? null)) mismatch(`journaled bytes go to ${tx.to ?? "a deployment"}`);
+      if (deploy ? !String(tx.data).startsWith(req.bytecode) : String(tx.data ?? "0x").slice(0, 10) !== String(data ?? "0x").slice(0, 10)) {
+        mismatch("journaled bytes call another function or deploy other code");
       }
-      while (hi - lo > 1n) {
-        const mid = (lo + hi) / 2n;
-        if ((await countAt(mid)) > nonce) hi = mid;
-        else lo = mid;
-      }
-      const block = await pub.getBlock({ blockNumber: hi, includeTransactions: true });
-      const tx = block.transactions.find((t) => t.from.toLowerCase() === account.address.toLowerCase() && Number(t.nonce) === nonce);
-      return tx?.hash ?? null;
+    },
+    // Never accept a receipt from another account, to another contract, or of another deployment.
+    verifyReceipt: (r) => {
+      if (lc(r.from) !== lc(account.address)) mismatch(`receipt ${r.transactionHash} is from ${r.from}`);
+      if (deploy) {
+        const known = journal?.run().rfq?.address;
+        if (r.to) mismatch(`receipt ${r.transactionHash} is not a deployment`);
+        if (known && lc(r.contractAddress) !== lc(known)) mismatch(`deployment ${r.contractAddress} is not the journaled ${known}`);
+      } else if (lc(r.to) !== lc(to)) mismatch(`receipt ${r.transactionHash} is to ${r.to}`);
     },
   };
 }
 
 // One logical operation = one stable label = at most one transaction that can land (see sendSafely).
 async function send(account, req, label, { deploy = false } = {}) {
-  const rcpt = await sendSafely({ label, client: txClient(account, req, deploy), journal, opts: { dryRun: DRY_RUN } });
+  const rcpt = await sendSafely({ label, client: txClient(account, req, deploy), journal, intent: intentOf(account, req, deploy), opts: { dryRun: DRY_RUN } });
   if (rcpt.status !== "success") throw new Error(`${label} reverted: ${rcpt.transactionHash}`);
   const hcu = await readHcu(rcpt.blockNumber);
   const hcuInBlock = hcu.meteredBlock === rcpt.blockNumber ? hcu.usedInBlock : 0n;
@@ -252,7 +401,72 @@ async function send(account, req, label, { deploy = false } = {}) {
   return rcpt;
 }
 
-function makeSdk(account) {
+// ---------------------------------------------------------------------------------------------------------------
+// Permissions (R2-M02): read-only chain reads for scripts/lib/permissions.mjs, and its two revocations.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOG_CHUNK = 5_000n;
+const LOG_MAX_CHUNKS = 400n; // ~2M blocks; beyond that the grant's history is not established (manual)
+const permissionReads = {
+  getReceipt,
+  getTx,
+  getLatestNonce: (address) => pub.getTransactionCount({ address, blockTag: "latest" }),
+  findNonceTx,
+  isOperator: () => pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] }),
+  operatorSetEvents: (r) =>
+    parseEventLogs({ abi: cusdcAbi, logs: r.logs, eventName: "OperatorSet" })
+      .filter((l) => lc(l.address) === lc(CUSDC))
+      .map((l) => ({ holder: l.args.holder, operator: l.args.operator, until: String(l.args.until), logIndex: l.logIndex, transactionHash: l.transactionHash, blockNumber: l.blockNumber })),
+  // Every OperatorSet(owner, Stipend) on the token from `fromBlock` to the head, in chunks.
+  operatorEventsSince: async (fromBlock) => {
+    const head = await pub.getBlockNumber();
+    if ((head - fromBlock) / LOG_CHUNK > LOG_MAX_CHUNKS) throw new Error(`the grant is ${head - fromBlock} blocks old: history not scanned`);
+    const event = cusdcAbi.find((x) => x.type === "event" && x.name === "OperatorSet");
+    const out = [];
+    for (let from = fromBlock; from <= head; from += LOG_CHUNK) {
+      const to = from + LOG_CHUNK - 1n > head ? head : from + LOG_CHUNK - 1n;
+      const logs = await pub.getLogs({ address: CUSDC, event, args: { holder: owner.address, operator: STIPEND }, fromBlock: from, toBlock: to, strict: true });
+      for (const l of logs) out.push({ transactionHash: l.transactionHash, blockNumber: l.blockNumber, logIndex: l.logIndex, until: String(l.args.until) });
+    }
+    return out;
+  },
+  allowanceCreatedEvents: (r) =>
+    parseEventLogs({ abi: stipendAbi, logs: r.logs, eventName: "AllowanceCreated" })
+      .filter((l) => lc(l.address) === lc(STIPEND))
+      .map((l) => ({ id: String(l.args.id), owner: l.args.owner, agent: l.args.agent })),
+  getAllowance: async (id) => {
+    const a = await pub.readContract({ address: STIPEND, abi: stipendAbi, functionName: "getAllowance", args: [BigInt(id)] });
+    return { owner: a.owner, agent: a.agent, revoked: a.revoked };
+  },
+};
+const PERMISSION_IDS = { owner: owner.address, spender: STIPEND, token: CUSDC, stipend: STIPEND };
+
+async function cleanup() {
+  if (!journal) return;
+  const report = await runCleanup({
+    journal,
+    reads: permissionReads,
+    ids: PERMISSION_IDS,
+    keep: KEEP_PERMISSIONS,
+    send: {
+      revokeAllowance: (id) => send(owner, { address: STIPEND, abi: stipendAbi, functionName: "revoke", args: [BigInt(id)] }, ALLOWANCE_REVOKE),
+      revokeTokenOperator: () => send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, 0] }, TOKEN_OPERATOR_REVOKE),
+    },
+  });
+  results.permissions = report;
+  log(`cleanup: ${report.status}`, JSON.stringify({ allowance: report.allowance, tokenOperator: report.tokenOperator }, big));
+  for (const i of report.instructions) console.error(`${report.status}: ${clean(i)}`);
+  return report;
+}
+
+// The Zama SDK is loaded only when a run needs it (not for a cleanup, an inspection or a refused start).
+async function makeSdk(account) {
+  const [{ ZamaSDK, MemoryStorage }, { createConfig }, { node }, { bscTestnet }] = await Promise.all([
+    import("@zama-fhe/sdk"),
+    import("@zama-fhe/sdk/viem"),
+    import("@zama-fhe/sdk/node"),
+    import("@zama-fhe/sdk/chains"),
+  ]);
   const config = createConfig({
     chains: [bscTestnet],
     publicClient: createPublicClient({ chain: bscViem, transport: http(RPC) }),
@@ -315,55 +529,81 @@ async function expectRefused(sdk, account, h, ctx, label) {
   if (verdict.verdict === "INCONCLUSIVE") results.inconclusive.push(`refusal ${label}: ${verdict.reason}`);
 }
 
-// --cleanup-only: rebuild the run's permission record from its journal (the createAllowance and grant receipts),
-// then revoke exactly those. Nothing else is sent.
+// --cleanup-only: assess the run's two permissions from its receipts and live reads, revoke what is provably the
+// run's (scripts/lib/permissions.mjs). Nothing else is sent.
 async function cleanupOnly() {
-  const createLabel = Object.keys(journal.all()).find((k) => k.startsWith("Stipend.createAllowance") && journaled(k));
-  if (createLabel) {
-    const rcpt = await pub.getTransactionReceipt({ hash: journal.get(createLabel).hash });
-    const id = parseEventLogs({ abi: stipendAbi, logs: rcpt.logs, eventName: "AllowanceCreated" })[0].args.id;
-    const revoked = (await pub.readContract({ address: STIPEND, abi: stipendAbi, functionName: "getAllowance", args: [id] })).revoked;
-    const pendingRevoke = journaled("cleanup: Stipend.revoke(run allowance)");
-    results.permissions.allowance = { id, createdByRun: true, revokedByRun: revoked && !pendingRevoke };
-  }
-  const grantLabel = "cUSDCMock.setOperator(Stipend v3, now+1d)";
-  if (journaled(grantLabel)) results.permissions.tokenOperator = { preexisting: false, grantedByRun: true, revokedByRun: false };
-  await cleanup();
+  const report = await cleanup();
   writeResults(".cleanup");
+  if (report.status !== CLEANUP.COMPLETE) process.exitCode = 3;
+}
+
+// A read-only look at what a resume or cleanup of this journal would do.
+async function dryRunResume() {
+  const entries = Object.entries(journal.all());
+  const byStatus = {};
+  for (const [, e] of entries) byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
+  results.dryRun = {
+    runId: journal.manifest.runId,
+    createdAt: journal.manifest.createdAt,
+    entries: entries.length,
+    byStatus,
+    rfq: journal.run().rfq?.address ?? null,
+    cleanupStatus: journal.run().cleanup?.status ?? null,
+    allowance: await assessAllowance({ journal, reads: permissionReads, ids: PERMISSION_IDS }),
+    tokenOperator: await assessTokenOperator({ journal, reads: permissionReads, ids: PERMISSION_IDS }),
+  };
+  log(`dry run (${CLEANUP_ONLY ? "cleanup-only" : "resume"}) of ${JOURNAL_PATH}: nothing signed or broadcast`, JSON.stringify(results.dryRun, big));
 }
 
 async function main() {
-  if (CLEANUP_ONLY) return await cleanupOnly();
-  if ((await pub.getChainId()) !== 97) throw new Error("expected chain 97");
+  // 1. Local checks first: a resume or a cleanup opens and checks its journal before any network access.
+  if (RESUMING) openForResume();
+  // 2. The chain, before any write (also for --cleanup-only).
+  const chainId = await pub.getChainId();
+  if (chainId !== CHAIN_ID || (journal && journal.manifest.chainId !== chainId)) {
+    throw new JournalError("MISMATCH", `the RPC is on chain ${chainId}; this runner and its journal are for chain ${CHAIN_ID}. Nothing was sent.`);
+  }
+  if (RESUMING) {
+    log(`${DRY_RUN ? "checking" : CLEANUP_ONLY ? "cleaning up" : "resuming"} run ${journal.manifest.runId} (created ${journal.manifest.createdAt}) from journal ${JOURNAL_PATH}`);
+    if (DRY_RUN) return await dryRunResume();
+    if (CLEANUP_ONLY) return await cleanupOnly();
+  }
   results.checks.hcuAllowlistActivated = await pub.readContract({ address: HCU_LIMIT, abi: hcuAbi, functionName: "isAllowlistActivated" });
   if (results.checks.hcuAllowlistActivated) throw new Error("HCU allowlist is ON: StipendRFQ would revert (not admitted)");
   const bal = async (a) => formatEther(await pub.getBalance({ address: a }));
   results.balancesBefore = { owner: await bal(owner.address), operator: await bal(operator.address), sellers: await Promise.all(sellers.map((s) => bal(s.address))) };
   log("tBNB before", JSON.stringify(results.balancesBefore));
   const operatorBefore = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] });
-  results.permissions.tokenOperator = { preexisting: operatorBefore, grantedByRun: false, revokedByRun: false };
   if (DRY_RUN) {
     results.dryRun = {
-      wouldFundSellers: (await Promise.all(sellers.map(async (s) => (await pub.getBalance({ address: s.address })) < parseEther("0.0008")))).filter(Boolean).length,
+      wouldFundSellers: (await Promise.all(sellers.map(async (s) => (await pub.getBalance({ address: s.address })) < parseEther(RUN_CONFIG.sellerFunding.belowTBNB)))).filter(Boolean).length,
       wouldGrantTokenOperator: !operatorBefore,
       transactions: "deploy, faucet claim (if due), token operator (if missing), createAllowance, setTripwire, bindAllowance, setSellers, setPolicy, 4 x openRfq, 12 x submitQuote, 4 x settle, cleanup",
-      journal: results.journal,
+      journalWouldBe: JOURNAL_PATH,
     };
-    log("dry run: nothing broadcast", JSON.stringify(results.dryRun));
+    log("dry run: nothing signed or broadcast", JSON.stringify(results.dryRun));
     return;
   }
-  log(`journal: ${results.journal} (re-run with --journal <that file> to resume without duplicate transactions)`);
+  if (!RESUMING) {
+    createForNewRun();
+    if (!existsSync(SELLER_KEYS)) writeFileSync(SELLER_KEYS, JSON.stringify(extraKeys), { mode: 0o600 });
+    log(`NEW run ${journal.manifest.runId}. Journal (absolute path; resume with --journal and exactly this path): ${JOURNAL_PATH}`);
+  }
 
   // 0. Gas money for the sellers (small amounts, testnet).
+  // A journaled funding is always followed (never skipped because the balance now looks sufficient).
+  const fund = RUN_CONFIG.sellerFunding;
   for (const s of sellers) {
-    if ((await pub.getBalance({ address: s.address })) < parseEther("0.0008")) {
-      await send(owner, { to: s.address, value: parseEther("0.0015") }, `fund seller ${s.address} 0.0015 tBNB`);
+    const label = `fund seller ${s.address} ${fund.amountTBNB} tBNB`;
+    if (journaled(label) || (await pub.getBalance({ address: s.address })) < parseEther(fund.belowTBNB)) {
+      await send(owner, { to: s.address, value: parseEther(fund.amountTBNB) }, label);
     }
   }
 
   // 1. Owner: deploy StipendRFQ (operator = SPIKE_AGENT), test funds, operator on the token.
   const deployRcpt = await send(owner, { abi: rfqAbi, bytecode: rfqArtifact.bytecode.object, args: [STIPEND, operator.address] }, "deploy StipendRFQ", { deploy: true });
   const RFQ = deployRcpt.contractAddress;
+  if (!journal.run().rfq) journal.updateRun({ rfq: { address: RFQ, deployTx: deployRcpt.transactionHash, block: String(deployRcpt.blockNumber) } });
   results.addresses.rfq = RFQ;
   const claimLabel = "faucet.claim (owner, +100 cUSDCMock)";
   let claimDue = journaled(claimLabel); // journaled: follow it, whatever the faucet says now
@@ -376,22 +616,31 @@ async function main() {
     }
   }
   if (claimDue) await send(owner, { address: FAUCET, abi: faucetAbi, functionName: "claim" }, claimLabel);
-  // The token operator grant: a pre-existing one is used as is and never revoked; one made here is temporary
-  // (until now + 1 day) and revoked at the end unless --keep-permissions.
-  const grantLabel = "cUSDCMock.setOperator(Stipend v3, now+1d)";
-  const grantJournaled = journaled(grantLabel); // a resumed run: the grant is ours even if now visible
-  const operatorNow = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] });
-  if (grantJournaled || !operatorNow) {
-    const until = BigInt(Math.floor(Date.now() / 1000) + 86400);
-    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, until] }, grantLabel);
-    results.permissions.tokenOperator = { preexisting: false, grantedByRun: true, revokedByRun: false };
+  // The token operator grant (R2-M02): a pre-existing one is used as is and never revoked. The prior state is
+  // journaled BEFORE a grant is signed, so a cleanup knows whether the grant can be the run's at all; the grant is
+  // temporary (now + 1 day) and revoked at the end only if it is still provably the run's.
+  let op = journal.run().tokenOperator;
+  if (!op) {
+    op = operatorBefore ? { initial: "preexisting" } : { initial: "absent" };
+    journal.updateRun({ tokenOperator: op });
+  }
+  if (op.initial === "absent" && !journaled(TOKEN_OPERATOR_GRANT)) {
+    if (await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] })) {
+      op = { initial: "preexisting", note: "granted by someone else before this run signed its grant" };
+    } else {
+      op = { initial: "absent", until: String(Math.floor(Date.now() / 1000) + RUN_CONFIG.tokenOperatorGrantSeconds) };
+    }
+    journal.updateRun({ tokenOperator: op });
+  }
+  if (op.initial === "absent") {
+    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, Number(op.until)] }, TOKEN_OPERATOR_GRANT);
   } else {
     record("Stipend v3 is already the owner's token operator (pre-existing grant: left as is)", {});
   }
 
-  const ownerSdk = makeSdk(owner);
-  const operatorSdk = makeSdk(operator);
-  const sellerSdks = sellers.map(makeSdk);
+  const ownerSdk = await makeSdk(owner);
+  const operatorSdk = await makeSdk(operator);
+  const sellerSdks = await Promise.all(sellers.map(makeSdk));
 
   const ownerBal0Handle = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "confidentialBalanceOf", args: [owner.address] });
   const ownerBal0 = (await ownerSdk.decryption.decryptValues([{ encryptedValue: ownerBal0Handle, contractAddress: CUSDC }]))[ownerBal0Handle];
@@ -400,33 +649,45 @@ async function main() {
   if (BigInt(ownerBal0) < 5n * U) throw new Error("owner balance too low for the run");
 
   // 2. Owner: allowance with agent = the RFQ contract; tripwire on; bind; approve sellers.
-  const caps = await ownerSdk.encrypt({ values: [{ value: 5n * U, type: "euint64" }, { value: 20n * U, type: "euint64" }], contractAddress: STIPEND, userAddress: owner.address });
-  const expiry = BigInt(Math.floor(Date.now() / 1000) + 2 * 86400);
-  const createRcpt = await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "createAllowance", args: [RFQ, caps.encryptedValues[0], caps.encryptedValues[1], caps.inputProof, 86400, expiry, 10] }, "Stipend.createAllowance(agent = RFQ, perTx 5, period 20, 10/period)");
-  const allowanceId = parseEventLogs({ abi: stipendAbi, logs: createRcpt.logs, eventName: "AllowanceCreated" })[0].args.id;
+  const al = RUN_CONFIG.allowance;
+  const caps = await ownerSdk.encrypt({ values: [{ value: BigInt(al.perTxCap), type: "euint64" }, { value: BigInt(al.periodCap), type: "euint64" }], contractAddress: STIPEND, userAddress: owner.address });
+  // The expiry is calldata: reused on resume once a createAllowance with it is journaled.
+  if (!journaled(ALLOWANCE_CREATE) || journal.param("expiry") === undefined) journal.setParam("expiry", String(Math.floor(Date.now() / 1000) + al.expiresAfterSeconds));
+  const expiry = BigInt(journal.param("expiry"));
+  const createRcpt = await send(
+    owner,
+    {
+      address: STIPEND,
+      abi: stipendAbi,
+      functionName: "createAllowance",
+      args: [RFQ, caps.encryptedValues[0], caps.encryptedValues[1], caps.inputProof, al.periodSeconds, expiry, al.maxPaymentsPerPeriod],
+      intentArgs: [RFQ, `encrypted perTxCap ${al.perTxCap}`, `encrypted periodCap ${al.periodCap}`, "proof", al.periodSeconds, expiry, al.maxPaymentsPerPeriod],
+    },
+    ALLOWANCE_CREATE,
+  );
+  const created = permissionReads.allowanceCreatedEvents(createRcpt);
+  if (created.length !== 1 || lc(created[0].owner) !== lc(owner.address) || lc(created[0].agent) !== lc(RFQ)) {
+    throw new Error(`createAllowance ${createRcpt.transactionHash}: no AllowanceCreated(owner, agent = RFQ) event`);
+  }
+  const allowanceId = BigInt(created[0].id);
   results.allowanceId = allowanceId;
-  results.permissions.allowance = { id: allowanceId, createdByRun: true, revokedByRun: false };
+  journal.updateRun({ allowance: { id: String(allowanceId) } });
   await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "setTripwire", args: [allowanceId, true] }, "Stipend.setTripwire(id, true)");
   await send(owner, { address: RFQ, abi: rfqAbi, functionName: "bindAllowance", args: [allowanceId] }, "RFQ.bindAllowance(id)");
   await send(owner, { address: RFQ, abi: rfqAbi, functionName: "setSellers", args: [sellers.map((s) => s.address), true] }, "RFQ.setSellers(3 sellers)");
   // The plan exercises second price through the operator, which the default policy forbids: opt in explicitly.
-  await send(owner, { address: RFQ, abi: rfqAbi, functionName: "setPolicy", args: [2, true] }, "RFQ.setPolicy(quorum 2, operator may use second price)");
+  await send(owner, { address: RFQ, abi: rfqAbi, functionName: "setPolicy", args: [RUN_CONFIG.policy.minQuotes, RUN_CONFIG.policy.operatorMaySecondPrice] }, "RFQ.setPolicy(quorum 2, operator may use second price)");
 
   // 3. Operator opens four RFQs with one deadline.
-  const plan = [
-    { name: "A", pricing: SP, quotes: [310n, 240n, 275n], winner: 1, paid: 275n },
-    { name: "D", pricing: FP, quotes: [190n, 260n, 220n], winner: 0, paid: 190n },
-    { name: "B", pricing: SP, quotes: [700n, 650n, 800n], winner: 1, paid: 0n },
-    { name: "C", pricing: SP, quotes: [300n, 350n, 290n], winner: 2, paid: 0n },
-  ].map((p) => ({ ...p, quotes: p.quotes.map((q) => (q * U) / 100n), paid: (p.paid * U) / 100n }));
-  // The deadline is part of the openRfq calldata: a resumed run reuses the journaled one, but only if an openRfq
-  // with it was journaled (otherwise a fresh deadline).
-  const openJournaled = Object.keys(journal.all()).some((k) => k.startsWith("operator: openRfq") && journaled(k));
-  const deadline = openJournaled && journal.get("_deadline") ? BigInt(journal.get("_deadline")) : (await pub.getBlock()).timestamp + 180n;
-  journal.set("_deadline", deadline.toString());
+  const plan = PLAN.map((p) => ({ ...p }));
+  // The deadline is part of the openRfq calldata: a resumed run reuses the journaled one once an openRfq with it
+  // was journaled (otherwise a fresh deadline: an old one may have passed).
+  const openJournaled = plan.some((p) => journaled(`operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`));
+  if (!openJournaled || journal.param("deadline") === undefined) journal.setParam("deadline", String((await pub.getBlock()).timestamp + BigInt(RUN_CONFIG.quoteWindowSeconds)));
+  const deadline = BigInt(journal.param("deadline"));
   results.deadline = deadline;
   for (const p of plan) {
-    const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), Number(deadline + 3600n), p.pricing, keccak256(toHex(`spec ${p.name}`)), keccak256(toHex(`order ${p.name} ${deadline}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);
+    const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), Number(deadline + BigInt(RUN_CONFIG.settleWindowSeconds)), p.pricing, keccak256(toHex(`spec ${p.name}`)), keccak256(toHex(`order ${p.name} ${deadline}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);
     p.rfqId = parseEventLogs({ abi: rfqAbi, logs: rcpt.logs, eventName: "RfqOpened" })[0].args.rfqId;
   }
 
@@ -435,7 +696,7 @@ async function main() {
     sellers.map(async (s, i) => {
       for (const p of plan) {
         const enc = await sellerSdks[i].encrypt({ values: [{ value: p.quotes[i], type: "euint64" }], contractAddress: RFQ, userAddress: s.address });
-        await send(s, { address: RFQ, abi: rfqAbi, functionName: "submitQuote", args: [p.rfqId, enc.encryptedValues[0], enc.inputProof] }, `seller ${i}: submitQuote ${p.name}`);
+        await send(s, { address: RFQ, abi: rfqAbi, functionName: "submitQuote", args: [p.rfqId, enc.encryptedValues[0], enc.inputProof], intentArgs: [p.rfqId, `encrypted quote ${p.quotes[i]}`, "proof"] }, `seller ${i}: submitQuote ${p.name}`);
       }
     }),
   );
@@ -520,7 +781,7 @@ async function main() {
   // Escrow balance: nobody can decrypt it, but its handle must be what the forwards left (checked in forge).
   results.rfqs = plan.map((p) => ({ name: p.name, rfqId: p.rfqId, pricing: p.pricing === SP ? "second" : "first", quotes: p.quotes, winner: p.winner, paid: p.paid, settleTx: p.settleTx, public: p.public }));
   for (const sdk of [ownerSdk, operatorSdk, ...sellerSdks]) sdk.terminate?.();
-  await cleanup();
+  const report = await cleanup();
   results.balancesAfter = { owner: await bal(owner.address), operator: await bal(operator.address), sellers: await Promise.all(sellers.map((s) => bal(s.address))) };
   results.finishedAt = new Date().toISOString();
   writeResults("");
@@ -530,35 +791,18 @@ async function main() {
   } else if (results.inconclusive.length) {
     console.error(`INCONCLUSIVE: ${results.inconclusive.length} refusal(s) could not be established (not a pass)`);
     process.exitCode = 2;
-  } else log("all checks passed");
-}
-
-// Revoke what this run granted, never what existed before: the temporary token operator grant and the run's
-// allowance. ACL grants on handles are permanent by design and cannot be withdrawn.
-async function cleanup() {
-  if (KEEP_PERMISSIONS) {
-    results.permissions.kept = "--keep-permissions";
-    return;
-  }
-  const a = results.permissions.allowance;
-  if (a?.createdByRun && !a.revokedByRun) {
-    await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "revoke", args: [a.id] }, "cleanup: Stipend.revoke(run allowance)");
-    a.revokedByRun = true;
-  }
-  const t = results.permissions.tokenOperator;
-  if (t?.grantedByRun && !t.revokedByRun) {
-    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, 0] }, "cleanup: cUSDCMock.setOperator(Stipend v3, 0)");
-    t.revokedByRun = true;
-  }
+  } else if (report.status !== CLEANUP.COMPLETE && report.status !== CLEANUP.KEPT) {
+    console.error(`checks passed but the cleanup is ${report.status}: not a pass until it completes (see above)`);
+    process.exitCode = 3;
+  } else log(`all checks passed; cleanup ${report.status}`);
 }
 
 function writeResults(suffix) {
-  const outDir = join(HERE, "results");
-  if (!existsSync(outDir)) mkdirSync(outDir);
-  const out = join(outDir, `rfq-live-${STAMP}${suffix}.json`);
+  mkdirSync(RESULTS_DIR, { recursive: true });
+  const out = join(RESULTS_DIR, `rfq-live-${STAMP}${suffix}.json`);
   if (existsSync(out)) throw new Error(`${out} exists: not overwritten`);
-  writeFileSync(out, clean(JSON.stringify(results, big, 2)));
-  log(`wrote ${out.slice(ROOT.length + 1)}`);
+  writeFileSync(out, clean(JSON.stringify(results, big, 2)), { flag: "wx" });
+  log(`wrote ${out}`);
 }
 
 main().then(
@@ -567,19 +811,24 @@ main().then(
     const msg = e instanceof BaseError ? `${e.shortMessage}\n${e.details || ""}` : String(e?.message || e);
     console.error(clean(msg));
     results.error = clean(msg).slice(0, 500);
-    if (e instanceof TransactionOutcomeUnknown) {
-      // Sending more from this account could queue behind (or race) the unknown transaction: no cleanup now.
-      results.permissions.cleanupPending = "outcome unknown: resolve the journaled transaction, then re-run with --journal";
-    } else if (!DRY_RUN) {
+    if (e instanceof JournalError) {
+      // The journal could not be trusted or used: send nothing at all (no cleanup either).
+      results.permissions = { cleanup: "not attempted: journal error" };
+    } else if (e instanceof TransactionOutcomeUnknown) {
+      // The run stays resumable: no automatic cleanup while a transaction's fate is unknown.
+      results.permissions = { cleanup: "not attempted: outcome unknown. Resolve the journaled transaction, then re-run with --journal (resume) or --journal --cleanup-only" };
+      if (journal) console.error(`resume: --journal ${JOURNAL_PATH}`);
+    } else if (!DRY_RUN && journal) {
       try {
         await cleanup();
       } catch (c) {
-        results.permissions.cleanupError = clean(String(c?.shortMessage || c?.message || c)).slice(0, 300);
+        results.permissions = { cleanupError: clean(String(c?.shortMessage || c?.message || c)).slice(0, 300) };
       }
     }
     try {
-      if (!DRY_RUN) writeResults(".partial");
+      if (!DRY_RUN && journal) writeResults(".partial");
     } catch {}
-    process.exit(1);
+    releaseLock();
+    process.exit(e instanceof JournalError ? 66 : 1);
   },
 );

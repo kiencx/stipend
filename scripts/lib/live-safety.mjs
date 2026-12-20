@@ -11,6 +11,13 @@
 //      never reached a node (every broadcast of them got a definite answer), or the transaction that took the nonce
 //      was found on chain (account + nonce) and its hash is not ours. Reads from a lagging, load-balanced RPC are
 //      therefore never taken as "not ours"; when there is no proof the run stops (TransactionOutcomeUnknown).
+//   3. Round 2 (R2-H01, R2-M01): every journal entry is bound to the operation's public INTENT (account, target,
+//      function, stable arguments): a journaled entry for the same label but another intent is refused before any
+//      read or send, the signed bytes are checked against the account and target before a re-broadcast, and a
+//      receipt from another account or contract is never accepted. `broadcastAttempted` is journaled before the
+//      first broadcast, so a cleanup can tell bytes that never left this process from bytes that may still land.
+
+import { JournalError, canonical, hashOf } from "./run-journal.mjs";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Error sanitizing
@@ -110,15 +117,21 @@ const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Send one logical operation exactly once.
  * @param {object} p
  * @param {string} p.label  Unique, stable name of the logical operation (the journal key).
+ * @param {object} [p.intent] Public description of the operation (from, to, function, stable args). Journaled with
+ *                          the entry; a resume whose intent differs from the journaled one is refused
+ *                          (JournalError "MISMATCH") before anything is read or sent.
  * @param {object} p.client {getPendingNonce(), getLatestNonce(), sign(nonce) -> {raw, hash}, broadcast(raw),
  *                          getReceipt(hash) -> receipt|null, getTx(hash) -> tx|null,
  *                          findNonceTx(nonce) -> hash of the MINED transaction of this account with this nonce, or
- *                          null if the node does not show the nonce as used yet}
- * @param {object} p.journal {get(label), set(label, entry)}: persisted BEFORE every broadcast.
+ *                          null if the node does not show the nonce as used yet,
+ *                          [verifySigned(raw)]: throws if journaled bytes are not this account's call to the target,
+ *                          [verifyReceipt(receipt)]: throws if a receipt is not from this account to the target}
+ * @param {object} p.journal {get(label), set(label, entry)}: persisted BEFORE every broadcast; a failed write throws
+ *                          and nothing is broadcast.
  * @param {object} [p.opts] {receiptTimeoutMs, pollMs, maxRebuilds, maxRebroadcasts, dryRun, sleep, now}
  * @returns {Promise<object>} the receipt (status may be "reverted": the caller decides)
  */
-export async function sendSafely({ label, client, journal, opts = {} }) {
+export async function sendSafely({ label, client, journal, intent, opts = {} }) {
   const {
     receiptTimeoutMs = 240_000,
     pollMs = 3_000,
@@ -129,10 +142,20 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
     now = () => Date.now(),
   } = opts;
   if (dryRun) throw new Error(`${label}: --dry-run, nothing is broadcast`);
+  const intentHash = intent === undefined ? undefined : hashOf(intent);
+  const intentPlain = intent === undefined ? undefined : JSON.parse(canonical(intent));
+  const put = (fields) => journal.set(label, intentHash === undefined ? fields : { ...fields, intentHash, intent: intentPlain });
 
   // Resume: a journaled transaction for this operation is followed to its end. It is replaced only with proof
   // that another transaction took its nonce (it may have reached a node in the earlier run).
   const prior = journal.get(label);
+  if (prior && intentHash !== undefined && prior.intentHash !== intentHash) {
+    throw new JournalError(
+      "MISMATCH",
+      `${label}: the journaled operation has another intent (${prior.intentHash ?? "none recorded"}) than this one (${intentHash}). ` +
+        "Its receipt is not reused and nothing is sent.",
+    );
+  }
   if (prior?.hash && prior.status !== "superseded") {
     let r, pending;
     try {
@@ -143,6 +166,8 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
     }
     if (r) return done(prior.hash, prior.nonce, r);
     if (pending || !prior.raw) return await waitFor(prior.hash, prior.nonce);
+    if (client.verifySigned) await client.verifySigned(prior.raw);
+    if (!prior.broadcastAttempted) put({ ...stripIntent(prior), broadcastAttempted: true });
     const outcome = await broadcastOnce(prior.raw); // same bytes: idempotent
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(prior.hash, prior.nonce);
     const mine = await resolveTakenNonce(prior.hash, prior.nonce, outcome, true);
@@ -152,7 +177,8 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
   for (let rebuilds = 0; ; rebuilds++) {
     const nonce = await client.getPendingNonce();
     const { raw, hash } = await client.sign(nonce);
-    journal.set(label, { hash, nonce, raw, status: "signed" });
+    put({ hash, nonce, raw, status: "signed", broadcastAttempted: false });
+    put({ hash, nonce, raw, status: "signed", broadcastAttempted: true }); // persisted before the bytes leave
     let mayHaveArrived = false; // set when a broadcast of these bytes had an unknown fate
     const outcome = await broadcastOnce(raw, () => (mayHaveArrived = true));
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(hash, nonce);
@@ -184,12 +210,14 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
       if (e instanceof TransactionOutcomeUnknown) throw e;
       throw new TransactionOutcomeUnknown(label, hash, `read failed while checking who took nonce ${nonce}: ${e?.shortMessage || e?.message || e}`);
     }
-    journal.set(label, { hash, nonce, status: "superseded" });
+    put({ hash, nonce, status: "superseded", broadcastAttempted: true });
     return null;
   }
 
   function done(hash, nonce, r) {
-    journal.set(label, { hash, nonce, status: r.status === "success" ? "mined" : "reverted" });
+    if (client.verifyReceipt) client.verifyReceipt(r); // never accept another account's or contract's receipt
+    const block = r.blockNumber === undefined ? {} : { block: String(r.blockNumber) };
+    put({ hash, nonce, status: r.status === "success" ? "mined" : "reverted", broadcastAttempted: true, ...block });
     return r;
   }
 
@@ -240,20 +268,12 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
   }
 }
 
-/** Journal persisted as JSON at `path` (hashes, nonces and signed bytes only: no keys, no RPC URL). */
-export function fileJournal(path, fs) {
-  const data = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {};
-  const save = () => fs.writeFileSync(path, JSON.stringify(data, null, 2), { mode: 0o600 });
-  return {
-    get: (label) => data[label],
-    set: (label, entry) => {
-      data[label] = entry;
-      save();
-    },
-    all: () => data,
-  };
+function stripIntent(e) {
+  const { intentHash, intent, ...rest } = e;
+  return rest;
 }
 
+/** In-memory journal with sendSafely's interface (tests). The file journal is scripts/lib/run-journal.mjs. */
 export function memoryJournal(initial = {}) {
   const data = structuredClone(initial);
   return { get: (l) => data[l], set: (l, e) => void (data[l] = e), all: () => data };
