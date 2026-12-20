@@ -121,13 +121,28 @@ abstract contract StipendRFQTestBase is StipendTestBase {
     function _assertOutcome(uint256 rfqId, int256 winner, uint64 paid, uint64 spentBefore, uint64 lifetimeBefore)
         internal
     {
-        (, euint64 received, ebool[] memory isWinner, euint64[] memory payouts) = _enc(rfqId);
+        (euint64[] memory quotes, euint64 received, ebool[] memory isWinner, euint64[] memory payouts) = _enc(rfqId);
+        (,,, uint8 quoteCount,,) = rfq.getRfq(rfqId);
+        // Finding L-02: who quoted is read from the quote handles and cross-checked with quoteCount, so a seller
+        // that quoted but got no payout (or no winner flag) fails here instead of being skipped as "did not quote".
+        uint256 quoted;
         for (uint256 i = 0; i < payouts.length; ++i) {
-            if (euint64.unwrap(payouts[i]) == bytes32(0)) continue; // did not quote
+            bool didQuote = euint64.unwrap(quotes[i]) != bytes32(0);
+            if (!didQuote) {
+                assertTrue(int256(i) != winner, "the winner quoted");
+                assertEq(euint64.unwrap(payouts[i]), bytes32(0), "a silent seller has no payout");
+                assertEq(ebool.unwrap(isWinner[i]), bytes32(0), "a silent seller has no winner flag");
+                continue;
+            }
+            ++quoted;
+            assertTrue(euint64.unwrap(payouts[i]) != bytes32(0), "every quoting seller has a payout handle");
+            assertTrue(ebool.unwrap(isWinner[i]) != bytes32(0), "every quoting seller has a winner flag");
             uint64 expected = int256(i) == winner ? paid : 0;
             assertEq(decrypt(payouts[i], address(token), sk[i]), expected, "seller decrypts its payout");
             assertEq(decrypt(isWinner[i], address(rfq), ownerKey), int256(i) == winner, "owner decrypts winner flag");
         }
+        assertEq(quoted, quoteCount, "quote handles match quoteCount");
+        if (winner >= 0) assertLt(uint256(winner), payouts.length, "winner index in range");
         assertEq(decrypt(received, address(token), ownerKey), paid, "owner decrypts the escrow receipt");
         (,, euint64 spent, euint64 lifetime) = stipend.getEncryptedState(allowanceId);
         assertEq(decrypt(spent, address(stipend), ownerKey), spentBefore + paid, "owner: Stipend spentInPeriod");

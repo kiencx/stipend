@@ -92,11 +92,11 @@ facts listed below to the parties listed.
 | Party | ACL (can decrypt) | Learns by inference or from public data | Does not learn |
 |---|---|---|---|
 | Winning seller, paid, **second price** | Its own quote and payout (= p2) | That it won, and the **exact second-lowest quote**. With k = 2, that quote is the single rival's, and the rival's identity is public (the only other seller that quoted). With k = 3 it learns one rival's quote but not which rival. Also that p2 fit within the caps at settlement. | The third quote, the caps |
-| Winning seller, paid, first price | Its own quote and payout (= its own quote) | That it won, and that its quote fit within the caps | Any other quote |
+| Winning seller, paid, first price | Its own quote and payout (= its own quote, or 1 unit if it quoted 0: the price floor) | That it won, and that its quote fit within the caps | Any other quote |
 | Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or, before hardening phase 3, it won with a quote of 0 (since phase 3 the paid price is never below 1 unit, even for a winning quote of 0, see `docs/qa/sealed-rfq-hardening/ECONOMIC-DESIGN.md`). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
 | The only seller that quoted (k = 1) | Its quote and payout | That it was alone (`quoteCount` is public). A 0 means refusal. | |
 | Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid, and the paid price is **a quote** (a paid amount of exactly 1 unit may also stand for a quote of 0, because of the floor). First price: the winner's exact quote. Second price: a losing seller's exact quote; with k = 2 the owner also knows which seller (the flags), with k = 3 not which. Whether the payment was refused: since phase 3 the minimum price is 1 unit, so `received == 0` means exactly "refused". | The third quote (k = 3); p1 under second price; any quote when the payment was refused |
-| Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, which is **a quote**: the winner's under first price, a losing one under second price, the sole seller's (whose identity is public) for k = 1. And the caps. | Who won for k >= 2 (no flags); the other quotes |
+| Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, which is **a quote** (a paid amount of exactly 1 unit may also stand for a quote of 0, because of the floor): the winner's under first price, a losing one under second price, the sole seller's (whose identity is public) for k = 1. And the caps. | Who won for k >= 2 (no flags); the other quotes |
 | Stipend viewer, removed | Every handle granted before its removal, **including the current caps, until the owner rotates them** (tested) | As above, for the past | Receipts and state created after the removal |
 | Operator (the AI agent's key) and the MCP layer | **Nothing** (no ACL entry on any RFQ or allowance handle; tested) | Public metadata. Under role separation, nothing on chain tells it paid from refused. **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. | Quotes, winner, amount (on chain) |
 | Public | Nothing | Seller list, deadline, `settleBy`, pricing mode, `specHash`, the bound allowance, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to escrow) and one `ConfidentialTransfer` per quoting seller per settlement. **k = 1: the winner's identity.** HCU is the same whoever wins and whether refused (tested). | Quotes, winner for k >= 2, amounts, refusal |
@@ -142,7 +142,10 @@ Through `@zama-fhe/sdk` with the real ACL, user decryption was refused with `Not
 - seller 0, on seller 1's quote, on the winner's payout and on `received`.
 
 The script's refusal check was too lax at the time (M-02): any exception counted as a refusal. The archived errors are
-`NotEntitledError` naming the expected account and handle, so this evidence stands.
+`NotEntitledError` naming the expected account and handle, so this evidence stands. Since hardening phase 4 a refusal
+PASSES only on a `NotEntitledError` that names the expected account, handle and contract **and** an on-chain
+`persistAllowed(handle, account) == false`; a timeout, RPC, relayer or SDK error is INCONCLUSIVE (exit code 2), a
+successful decryption FAILS (`scripts/lib/live-safety.mjs`, tests in `scripts/test/live-safety.test.mjs`).
 
 ## Live run, chain 97 (19 Dec 2026)
 
@@ -281,5 +284,15 @@ public timing); an encrypted floor below which a quote counts as absent; seller 
 cd contracts && forge soldeer install && forge build
 FOUNDRY_PROFILE=unit forge test --match-contract StipendRFQTest
 BNB_SMART_CHAIN_TESTNET_RPC_URL=... forge test --match-contract StipendRFQForkTest -vv   # prints HCU and gas
-cd ../scripts && node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json   # spends a little tBNB
+cd ../scripts && pnpm test                                 # live-runner safety tests (no network)
+node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json --dry-run   # read-only preflight
+node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json   # spends a little tBNB
 ```
+
+The live runner (hardening phase 4) signs each transaction locally and journals its hash before broadcasting it
+(`scripts/results/journal/`, git-ignored). A retry re-sends the same signed bytes; a new nonce is used only when
+another transaction provably took the old one. A receipt that does not arrive stops the run instead of re-sending:
+re-run with `--journal <file>` to resume without a duplicate deployment, funding, allowance or `openRfq`. Results go
+to a new `scripts/results/rfq-live-<timestamp>.json` (the archived `rfq-live.json` is never overwritten), with
+sanitized errors and no keys or RPC URL. A token operator grant that existed before the run is used and left alone;
+one the run makes, and the run's allowance, are revoked at the end (`--keep-permissions` keeps them).

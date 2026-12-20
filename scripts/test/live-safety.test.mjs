@@ -1,0 +1,298 @@
+// Controlled simulations for scripts/lib/live-safety.mjs (findings M-02 and M-04). No network.
+//   node --test scripts/test/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  classifyRefusal,
+  combineRefusal,
+  classifySendError,
+  sanitize,
+  sendSafely,
+  memoryJournal,
+  TransactionOutcomeUnknown,
+} from "../lib/live-safety.mjs";
+
+// ---------------------------------------------------------------------------------------------------------------
+// A fake chain for one account. Our transactions: hash "ours-<nonce>". Foreign ones: "foreign-<nonce>".
+// ---------------------------------------------------------------------------------------------------------------
+
+function fakeChain({ startNonce = 5 } = {}) {
+  const c = {
+    latest: startNonce, // next nonce to be mined
+    pool: new Map(), // hash -> nonce (pending)
+    mined: new Map(), // hash -> receipt
+    signed: [],
+    broadcasts: [],
+    behaviour: [], // queue of functions (raw) => void | throw, consumed per broadcast
+    mineOnTick: true,
+    clock: 0,
+  };
+  c.pendingNonce = () => Math.max(c.latest, ...[...c.pool.values()].map((n) => n + 1));
+  c.tick = () => {
+    if (!c.mineOnTick) return;
+    for (const [hash, nonce] of [...c.pool]) {
+      if (nonce === c.latest) {
+        c.pool.delete(hash);
+        c.mined.set(hash, { status: "success", transactionHash: hash, nonce });
+        c.latest++;
+      }
+    }
+  };
+  c.addForeign = (nonce, { mined }) => {
+    if (mined) {
+      c.mined.set(`foreign-${nonce}`, { status: "success" });
+      c.latest = Math.max(c.latest, nonce + 1);
+    } else c.pool.set(`foreign-${nonce}`, nonce);
+  };
+  c.client = {
+    getPendingNonce: async () => c.pendingNonce(),
+    getLatestNonce: async () => c.latest,
+    sign: async (nonce) => {
+      c.signed.push(nonce);
+      return { raw: `raw-${nonce}`, hash: `ours-${nonce}` };
+    },
+    broadcast: async (raw) => {
+      c.broadcasts.push(raw);
+      const nonce = Number(raw.split("-")[1]);
+      const hash = `ours-${nonce}`;
+      const b = c.behaviour.shift();
+      if (b) return b(raw, hash, nonce);
+      if (c.pool.has(hash)) throw new Error("already known");
+      if (nonce < c.latest) throw new Error("nonce too low");
+      if ([...c.pool.values()].includes(nonce)) throw new Error("replacement transaction underpriced");
+      c.pool.set(hash, nonce);
+    },
+    getReceipt: async (hash) => c.mined.get(hash) ?? null,
+    getTx: async (hash) => (c.pool.has(hash) ? { hash } : null),
+  };
+  c.opts = {
+    pollMs: 1,
+    receiptTimeoutMs: 50,
+    sleep: async (ms) => {
+      c.clock += ms;
+      c.tick();
+    },
+    now: () => c.clock,
+  };
+  return c;
+}
+
+const ours = (c) => [...c.mined.keys()].filter((h) => h.startsWith("ours-"));
+
+test("happy path: one signature, one broadcast, one mined transaction", async () => {
+  const c = fakeChain();
+  const j = memoryJournal();
+  const r = await sendSafely({ label: "deploy", client: c.client, journal: j, opts: c.opts });
+  assert.equal(r.status, "success");
+  assert.deepEqual(c.signed, [5]);
+  assert.deepEqual(ours(c), ["ours-5"]);
+  assert.equal(j.get("deploy").status, "mined");
+  assert.equal(j.get("deploy").hash, "ours-5");
+});
+
+test("network error after the node accepted the bytes: same bytes re-sent, never a new nonce", async () => {
+  const c = fakeChain();
+  c.behaviour.push((raw, hash, nonce) => {
+    c.pool.set(hash, nonce); // it did arrive...
+    throw new Error("fetch failed: socket hang up"); // ...but the client never heard back
+  });
+  await sendSafely({ label: "fund seller", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.deepEqual(c.signed, [5], "signed once");
+  assert.deepEqual(c.broadcasts, ["raw-5", "raw-5"], "re-broadcast of the same bytes");
+  assert.deepEqual(ours(c), ["ours-5"], "exactly one funding transaction");
+});
+
+test("nonce too low because OUR earlier broadcast was mined: no re-send", async () => {
+  const c = fakeChain();
+  c.behaviour.push((raw, hash, nonce) => {
+    c.pool.set(hash, nonce);
+    c.tick(); // mined at once
+    throw new Error("timeout");
+  });
+  // the retry of the same bytes now gets "nonce too low"
+  const r = await sendSafely({ label: "createAllowance", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.equal(r.transactionHash, "ours-5");
+  assert.deepEqual(c.signed, [5]);
+  assert.deepEqual(ours(c), ["ours-5"]);
+});
+
+test("nonce too low because ANOTHER transaction used the nonce: rebuilt once with the next nonce", async () => {
+  const c = fakeChain();
+  c.addForeign(5, { mined: true });
+  let calls = 0; // the first pending count is stale: another process shares the key
+  c.client.getPendingNonce = async () => (calls++ === 0 ? 5 : c.pendingNonce());
+  await sendSafely({ label: "openRfq A", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.deepEqual(c.signed, [5, 6]);
+  assert.deepEqual(ours(c), ["ours-6"], "exactly one openRfq");
+});
+
+test("replacement underpriced: waits until the other transaction is mined, then rebuilds", async () => {
+  const c = fakeChain();
+  c.addForeign(5, { mined: false });
+  let calls = 0;
+  c.client.getPendingNonce = async () => (calls++ === 0 ? 5 : c.pendingNonce());
+  await sendSafely({ label: "settle A", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.ok(c.mined.has("foreign-5"));
+  assert.deepEqual(c.signed, [5, 6]);
+  assert.deepEqual(ours(c), ["ours-6"]);
+});
+
+test("already known: waits on the known hash", async () => {
+  const c = fakeChain();
+  c.pool.set("ours-5", 5); // a previous process broadcast it; the pending count has not caught up
+  c.client.getPendingNonce = async () => 5;
+  await sendSafely({ label: "y", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.deepEqual(c.signed, [5]);
+  assert.deepEqual(ours(c), ["ours-5"]);
+});
+
+test("receipt timeout while still pending: TransactionOutcomeUnknown, nothing re-sent", async () => {
+  const c = fakeChain();
+  c.mineOnTick = false;
+  await assert.rejects(
+    sendSafely({ label: "settle B", client: c.client, journal: memoryJournal(), opts: c.opts }),
+    (e) => e instanceof TransactionOutcomeUnknown && /still pending/.test(e.message),
+  );
+  assert.deepEqual(c.signed, [5]);
+  assert.equal(c.broadcasts.length, 1);
+});
+
+test("receipt timeout and the transaction vanished: TransactionOutcomeUnknown, no new nonce", async () => {
+  const c = fakeChain();
+  c.mineOnTick = false;
+  c.behaviour.push(() => {}); // accepted by the RPC, then dropped (never in the pool)
+  await assert.rejects(
+    sendSafely({ label: "deploy", client: c.client, journal: memoryJournal(), opts: c.opts }),
+    (e) => e instanceof TransactionOutcomeUnknown && /dropped/.test(e.message),
+  );
+  assert.deepEqual(c.signed, [5]);
+});
+
+test("RPC down for every broadcast attempt: waits on the hash instead of rebuilding", async () => {
+  const c = fakeChain();
+  c.mineOnTick = false;
+  for (let i = 0; i < 10; i++) c.behaviour.push(() => Promise.reject(new Error("ECONNREFUSED")));
+  await assert.rejects(
+    sendSafely({ label: "deploy", client: c.client, journal: memoryJournal(), opts: c.opts }),
+    TransactionOutcomeUnknown,
+  );
+  assert.deepEqual(c.signed, [5], "one signature only");
+});
+
+test("a failed read while deciding whose transaction holds the nonce aborts instead of rebuilding", async () => {
+  const c = fakeChain();
+  c.addForeign(5, { mined: true });
+  let calls = 0;
+  c.client.getPendingNonce = async () => (calls++ === 0 ? 5 : c.pendingNonce());
+  c.client.getReceipt = async () => {
+    throw new Error("HTTP request failed. Status: 503");
+  };
+  const j = memoryJournal();
+  await assert.rejects(sendSafely({ label: "deploy", client: c.client, journal: j, opts: c.opts }), /503/);
+  assert.deepEqual(c.signed, [5], "no second signature");
+  assert.equal(j.get("deploy").status, "signed", "the journal still holds the transaction for a resume");
+});
+
+test("flaky receipt reads while waiting are tolerated", async () => {
+  const c = fakeChain();
+  const real = c.client.getReceipt;
+  let n = 0;
+  c.client.getReceipt = async (h) => {
+    if (n++ < 3) throw new Error("socket hang up");
+    return real(h);
+  };
+  const r = await sendSafely({ label: "x", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.equal(r.status, "success");
+  assert.deepEqual(c.signed, [5]);
+});
+
+test("resume from the journal: a mined operation is not sent again", async () => {
+  const c = fakeChain();
+  c.mined.set("ours-5", { status: "success", transactionHash: "ours-5" });
+  c.latest = 6;
+  const j = memoryJournal({ deploy: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed" } });
+  const r = await sendSafely({ label: "deploy", client: c.client, journal: j, opts: c.opts });
+  assert.equal(r.transactionHash, "ours-5");
+  assert.deepEqual(c.signed, []);
+  assert.deepEqual(c.broadcasts, []);
+  assert.equal(j.get("deploy").status, "mined");
+});
+
+test("resume from the journal: an unknown signed transaction is re-broadcast with the same bytes", async () => {
+  const c = fakeChain();
+  const j = memoryJournal({ fund: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed" } });
+  await sendSafely({ label: "fund", client: c.client, journal: j, opts: c.opts });
+  assert.deepEqual(c.signed, []);
+  assert.deepEqual(c.broadcasts, ["raw-5"]);
+  assert.deepEqual(ours(c), ["ours-5"]);
+});
+
+test("dry run and fatal errors", async () => {
+  const c = fakeChain();
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: memoryJournal(), opts: { dryRun: true } }), /dry-run/);
+  assert.deepEqual(c.signed, []);
+  c.behaviour.push(() => Promise.reject(new Error("insufficient funds for gas * price + value")));
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: memoryJournal(), opts: c.opts }), /insufficient funds/);
+  assert.equal(c.broadcasts.length, 1);
+});
+
+test("classifySendError", () => {
+  assert.equal(classifySendError(new Error("nonce too low")), "nonce-too-low");
+  assert.equal(classifySendError({ details: "already known" }), "already-known");
+  assert.equal(classifySendError({ shortMessage: "replacement transaction underpriced" }), "replacement-underpriced");
+  assert.equal(classifySendError(new Error("HTTP request failed. Status: 502")), "unknown");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// M-02
+// ---------------------------------------------------------------------------------------------------------------
+
+const exp = { handle: "0xAbC1", contractAddress: "0xC0nTRaCT", account: "0xAcc0" };
+const notEntitled = (o = {}) =>
+  Object.assign(new Error("not entitled"), {
+    name: "NotEntitledError",
+    code: "NOT_ENTITLED",
+    encryptedValue: "0xabc1",
+    contractAddress: "0xc0ntract",
+    account: "0xacc0",
+    ...o,
+  });
+
+test("refusal: PASS only for NotEntitledError about the expected account, handle and contract", () => {
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled() }, exp).verdict, "PASS");
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled({ account: "0xother" }) }, exp).verdict, "FAIL");
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled({ encryptedValue: "0xdead" }) }, exp).verdict, "FAIL");
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled({ contractAddress: "0xtoken" }) }, exp).verdict, "FAIL");
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled({ account: undefined }) }, exp).verdict, "INCONCLUSIVE");
+  assert.equal(classifyRefusal({ ok: false, error: notEntitled({ encryptedValue: "" }) }, exp).verdict, "INCONCLUSIVE");
+  assert.equal(classifyRefusal({ ok: true, value: 5n }, exp).verdict, "FAIL");
+});
+
+test("refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS", () => {
+  const cases = [
+    new Error("The request took too long to respond. timeout"),
+    Object.assign(new Error("rate limited"), { name: "RpcRateLimitError", retryable: true }),
+    Object.assign(new Error("Relayer request failed: 503"), { name: "RelayerRequestFailedError" }),
+    new TypeError("fetch failed"),
+    Object.assign(new Error("Decryption failed"), { name: "DecryptionFailedError" }),
+    "a string error",
+  ];
+  for (const e of cases) assert.equal(classifyRefusal({ ok: false, error: e }, exp).verdict, "INCONCLUSIVE", String(e));
+});
+
+test("refusal: the on-chain ACL must agree", () => {
+  const pass = { verdict: "PASS", reason: "" };
+  assert.equal(combineRefusal(pass, false).verdict, "PASS");
+  assert.equal(combineRefusal(pass, true).verdict, "FAIL");
+  assert.equal(combineRefusal(pass, undefined).verdict, "INCONCLUSIVE");
+  assert.equal(combineRefusal({ verdict: "INCONCLUSIVE", reason: "" }, false).verdict, "INCONCLUSIVE");
+});
+
+test("sanitize removes keys and RPC credentials", () => {
+  const key = "0x" + "ab".repeat(32);
+  const msg = `failed with key ${key} and ${key.slice(2)} at https://user:pw@rpc.example.org/v1/SECRETAPIKEY?x=1 done`;
+  const out = sanitize(msg, [key]);
+  assert.ok(!out.includes("ab".repeat(32)));
+  assert.ok(!out.includes("SECRETAPIKEY") && !out.includes("pw@"));
+  assert.ok(out.includes("https://rpc.example.org/<redacted>"));
+});

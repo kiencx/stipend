@@ -17,6 +17,7 @@
     "anvil:fork": "anvil --fork-url ${BNB_SMART_CHAIN_TESTNET_RPC_URL:-https://bsc-testnet-rpc.publicnode.com} --port 8545 --silent",
     "g1:smoke:anvil": "node g1-smoke.mjs --target anvil --deployments ../contracts/deployments/97-anvil.json",
     "g1:smoke:live": "node g1-smoke.mjs --target live",
-    "rfq:live": "node rfq-live.mjs"
+    "rfq:live": "node rfq-live.mjs",
+    "test": "node --test test/*.test.mjs"
   }
 }

@@ -2,6 +2,11 @@
 // Sealed RFQ spike, live run on chain 97 (docs/sealed-rfq-spike.md).
 //
 //   node rfq-live.mjs --seller-keys <file outside the repo>   # e.g. a scratch file; created if missing
+//                     [--journal <file>]     # resume an interrupted run: every journaled transaction is followed,
+//                                            # never re-sent with a new nonce (default: a new journal per run)
+//                     [--dry-run]            # read-only preflight: checks and the plan, broadcasts nothing
+//                     [--keep-permissions]   # do not revoke, at the end, the token operator grant and the allowance
+//                                            # that THIS run created (grants that existed before are never touched)
 //
 // Composes a freshly deployed StipendRFQ with the DEPLOYED Stipend v3 (contracts/deployments/97.json), as-is.
 // Roles: owner = DEPLOYER (creates the allowance, agent = the RFQ contract, tripwire ON), operator = SPIKE_AGENT
@@ -16,7 +21,16 @@
 // Then user decryption: each seller its payouts and its own quote; the owner the escrow receipts, the winner flags,
 // Stipend's spending and the tripwire state; refusals for the operator, the owner and other sellers on quotes.
 //
-// Exit code 0 only if every expected value and refusal was observed. Results: results/rfq-live.json (no keys).
+// Exit code 0 only if every expected value was observed and every expected refusal PASSED (the SDK's
+// NotEntitledError for the expected account, handle and contract, and persistAllowed == false on chain). 1 on a
+// failure, 2 if some refusal was only INCONCLUSIVE (timeout, RPC or relayer error: not evidence either way).
+// Results: results/rfq-live-<timestamp>.json, a new file per run (the archived results/rfq-live.json, from the
+// pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
+//
+// Transactions (finding M-04): each one is signed locally, its hash journaled, then broadcast; a retry re-sends the
+// SAME signed bytes. A new nonce is used only once it is proven that another transaction took the old one and
+// ours is neither mined nor pending. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
+// instead of re-sending: inspect the hash, then re-run with the same --journal.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -32,6 +46,10 @@ import {
   keccak256,
   toHex,
   BaseError,
+  encodeDeployData,
+  encodeFunctionData,
+  TransactionReceiptNotFoundError,
+  TransactionNotFoundError,
 } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { bscTestnet as bscViem } from "viem/chains";
@@ -39,6 +57,7 @@ import { ZamaSDK, MemoryStorage } from "@zama-fhe/sdk";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { node } from "@zama-fhe/sdk/node";
 import { bscTestnet } from "@zama-fhe/sdk/chains";
+import { sanitize, classifyRefusal, combineRefusal, sendSafely, fileJournal, TransactionOutcomeUnknown } from "./lib/live-safety.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -48,19 +67,28 @@ const ENV_PATH = resolve(arg("--env", join(ROOT, ".env")));
 const SELLER_KEYS = arg("--seller-keys");
 if (!SELLER_KEYS) throw new Error("--seller-keys <file> is required (keep it outside the repository)");
 if (resolve(SELLER_KEYS).startsWith(ROOT)) throw new Error("--seller-keys must be outside the repository");
+const DRY_RUN = args.includes("--dry-run");
+const KEEP_PERMISSIONS = args.includes("--keep-permissions");
+const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
+const JOURNAL_PATH = resolve(arg("--journal", join(HERE, "results", "journal", `rfq-live-${STAMP}.json`)));
 
 process.loadEnvFile(ENV_PATH);
 for (const k of ["DEPLOYER_PRIVATE_KEY", "SPIKE_AGENT_PRIVATE_KEY", "SPIKE_MERCHANT_PRIVATE_KEY"]) {
   if (!process.env[k]) throw new Error(`${k} missing from .env`);
 }
-if (!existsSync(SELLER_KEYS)) writeFileSync(SELLER_KEYS, JSON.stringify([generatePrivateKey(), generatePrivateKey()]), { mode: 0o600 });
-const extraKeys = JSON.parse(readFileSync(SELLER_KEYS, "utf8"));
+const extraKeys = existsSync(SELLER_KEYS)
+  ? JSON.parse(readFileSync(SELLER_KEYS, "utf8"))
+  : [generatePrivateKey(), generatePrivateKey()];
+if (!existsSync(SELLER_KEYS) && !DRY_RUN) writeFileSync(SELLER_KEYS, JSON.stringify(extraKeys), { mode: 0o600 });
 
 const owner = privateKeyToAccount(process.env.DEPLOYER_PRIVATE_KEY);
 const operator = privateKeyToAccount(process.env.SPIKE_AGENT_PRIVATE_KEY);
 const sellers = [privateKeyToAccount(process.env.SPIKE_MERCHANT_PRIVATE_KEY), ...extraKeys.map((k) => privateKeyToAccount(k))];
 
 const RPC = process.env.BNB_SMART_CHAIN_TESTNET_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
+// Everything that must never reach a log, an error message or a result file.
+const SECRETS = [process.env.DEPLOYER_PRIVATE_KEY, process.env.SPIKE_AGENT_PRIVATE_KEY, process.env.SPIKE_MERCHANT_PRIVATE_KEY, ...extraKeys, RPC];
+const clean = (m) => sanitize(m, SECRETS);
 const transport = http(RPC, { timeout: 120_000 });
 const pub = createPublicClient({ chain: bscViem, transport });
 const wallet = (account) => createWalletClient({ account, chain: bscViem, transport });
@@ -93,19 +121,23 @@ const U = 1_000_000n; // 6 decimals
 
 const results = {
   target: "live chain 97",
-  rpc: RPC.replace(/\/\/([^/]*@)/, "//").replace(/(\/[^/]{24,})$/, "/<redacted>"),
+  rpc: clean(RPC),
   startedAt: new Date().toISOString(),
   addresses: { owner: owner.address, operator: operator.address, sellers: sellers.map((s) => s.address), stipend: STIPEND, token: CUSDC, ACL },
   steps: [],
+  journal: JOURNAL_PATH.startsWith(ROOT) ? JOURNAL_PATH.slice(ROOT.length + 1) : "<outside the repository>",
   checks: {},
+  refusals: {},
+  permissions: {},
   failures: [],
+  inconclusive: [],
 };
 const fail = (what) => {
-  results.failures.push(what);
-  console.error(`FAILED: ${what}`);
+  results.failures.push(clean(what));
+  console.error(`FAILED: ${clean(what)}`);
 };
 const big = (_, v) => (typeof v === "bigint" ? v.toString() : v);
-const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a.map((x) => clean(x)));
 function record(step, data) {
   results.steps.push({ step, ...data });
   log(step, JSON.stringify(data, big));
@@ -118,33 +150,51 @@ async function readHcu(blockNumber) {
   return { usedInBlock: f(1), meteredBlock: f(2) };
 }
 
-// Sequential sends with a fresh pending nonce; retry on nonce races (another agent shares the deployer key).
+if (!DRY_RUN) mkdirSync(dirname(JOURNAL_PATH), { recursive: true });
+const journal = DRY_RUN ? { get: () => undefined, set: () => {} } : fileJournal(JOURNAL_PATH, { existsSync, readFileSync, writeFileSync });
+
+const notFound = (e, cls) => e instanceof cls || e?.name === cls.name;
+
+// The minimal client sendSafely needs, for one account and one request. `sign` prepares (gas, fees) and signs
+// locally: the hash is known before anything is broadcast.
+function txClient(account, req, deploy) {
+  const w = wallet(account);
+  const to = deploy ? undefined : (req.address ?? req.to);
+  const data = deploy
+    ? encodeDeployData({ abi: req.abi, bytecode: req.bytecode, args: req.args })
+    : req.abi
+      ? encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args })
+      : req.data;
+  return {
+    getPendingNonce: () => pub.getTransactionCount({ address: account.address, blockTag: "pending" }),
+    getLatestNonce: () => pub.getTransactionCount({ address: account.address, blockTag: "latest" }),
+    sign: async (nonce) => {
+      const prepared = await w.prepareTransactionRequest({ account, chain: bscViem, to, data, value: req.value, nonce });
+      const raw = await w.signTransaction(prepared);
+      return { raw, hash: keccak256(raw) };
+    },
+    broadcast: (raw) => pub.sendRawTransaction({ serializedTransaction: raw }),
+    getReceipt: (hash) =>
+      pub.getTransactionReceipt({ hash }).catch((e) => {
+        if (notFound(e, TransactionReceiptNotFoundError)) return null;
+        throw e;
+      }),
+    getTx: (hash) =>
+      pub.getTransaction({ hash }).catch((e) => {
+        if (notFound(e, TransactionNotFoundError)) return null;
+        throw e;
+      }),
+  };
+}
+
+// One logical operation = one stable label = at most one transaction that can land (see sendSafely).
 async function send(account, req, label, { deploy = false } = {}) {
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    try {
-      const nonce = await pub.getTransactionCount({ address: account.address, blockTag: "pending" });
-      const w = wallet(account);
-      const hash = deploy
-        ? await w.deployContract({ ...req, account, chain: bscViem, nonce })
-        : req.to && !req.abi
-          ? await w.sendTransaction({ ...req, account, chain: bscViem, nonce })
-          : await w.writeContract({ ...req, account, chain: bscViem, nonce });
-      const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 240_000 });
-      if (rcpt.status !== "success") throw new Error(`${label} reverted: ${hash}`);
-      const hcu = await readHcu(rcpt.blockNumber);
-      const hcuInBlock = hcu.meteredBlock === rcpt.blockNumber ? hcu.usedInBlock : 0n;
-      record(label, { tx: hash, block: rcpt.blockNumber, gasUsed: rcpt.gasUsed, feeTBNB: formatEther(rcpt.gasUsed * rcpt.effectiveGasPrice), hcuMeteredInBlock: hcuInBlock });
-      return rcpt;
-    } catch (e) {
-      const msg = String(e?.shortMessage || e?.message || e);
-      if (/nonce|replacement transaction underpriced|already known/i.test(msg) && attempt < 5) {
-        log(`${label}: nonce race (${msg.slice(0, 80)}), retrying`);
-        await sleep(3000 * attempt);
-        continue;
-      }
-      throw e;
-    }
-  }
+  const rcpt = await sendSafely({ label, client: txClient(account, req, deploy), journal, opts: { dryRun: DRY_RUN } });
+  if (rcpt.status !== "success") throw new Error(`${label} reverted: ${rcpt.transactionHash}`);
+  const hcu = await readHcu(rcpt.blockNumber);
+  const hcuInBlock = hcu.meteredBlock === rcpt.blockNumber ? hcu.usedInBlock : 0n;
+  record(label, { tx: rcpt.transactionHash, block: rcpt.blockNumber, gasUsed: rcpt.gasUsed, feeTBNB: formatEther(rcpt.gasUsed * rcpt.effectiveGasPrice), hcuMeteredInBlock: hcuInBlock });
+  return rcpt;
 }
 
 function makeSdk(account) {
@@ -179,17 +229,35 @@ async function decryptRetry(sdk, items, label) {
   return { error: String(lastErr?.message || lastErr).slice(0, 400) };
 }
 
-async function expectRefused(sdk, h, ctx, label) {
-  let out;
-  try {
-    const r = await sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: ctx }]);
-    out = { REFUSED: false, value: r[h] };
-  } catch (e) {
-    out = { REFUSED: true, error: `${e?.name || ""}: ${(e?.message || String(e)).slice(0, 200)}` };
+// Finding M-02: an expected refusal PASSES only on the SDK's NotEntitledError naming this account, handle and
+// contract, corroborated by persistAllowed(handle, account) == false on chain. Any other error is INCONCLUSIVE
+// (retried a few times), a successful decryption FAILS.
+async function expectRefused(sdk, account, h, ctx, label) {
+  let verdict;
+  let aclAllowed;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    let outcome;
+    try {
+      const r = await sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: ctx }]);
+      outcome = { ok: true, value: r[h] };
+    } catch (e) {
+      outcome = { ok: false, error: e };
+    }
+    try {
+      aclAllowed = await pub.readContract({ address: ACL, abi: aclAbi, functionName: "persistAllowed", args: [h, account] });
+    } catch {
+      aclAllowed = undefined;
+    }
+    verdict = combineRefusal(classifyRefusal(outcome, { handle: h, contractAddress: ctx, account }), aclAllowed);
+    verdict.error = outcome.ok ? undefined : clean(`${outcome.error?.name || ""}: ${(outcome.error?.message || String(outcome.error)).slice(0, 240)}`);
+    verdict.attempts = attempt;
+    if (verdict.verdict !== "INCONCLUSIVE") break;
+    await sleep(5000 * attempt);
   }
-  results.checks[`refused: ${label}`] = out;
-  log(`refused? ${label}`, JSON.stringify(out, big));
-  if (!out.REFUSED) fail(`${label} was NOT refused`);
+  results.refusals[label] = { account, handle: h, contract: ctx, aclAllowed, ...verdict };
+  log(`refusal ${verdict.verdict}: ${label}`, verdict.reason);
+  if (verdict.verdict === "FAIL") fail(`refusal ${label}: ${verdict.reason}`);
+  if (verdict.verdict === "INCONCLUSIVE") results.inconclusive.push(`refusal ${label}: ${verdict.reason}`);
 }
 
 async function main() {
@@ -199,6 +267,19 @@ async function main() {
   const bal = async (a) => formatEther(await pub.getBalance({ address: a }));
   results.balancesBefore = { owner: await bal(owner.address), operator: await bal(operator.address), sellers: await Promise.all(sellers.map((s) => bal(s.address))) };
   log("tBNB before", JSON.stringify(results.balancesBefore));
+  const operatorBefore = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] });
+  results.permissions.tokenOperator = { preexisting: operatorBefore, grantedByRun: false, revokedByRun: false };
+  if (DRY_RUN) {
+    results.dryRun = {
+      wouldFundSellers: (await Promise.all(sellers.map(async (s) => (await pub.getBalance({ address: s.address })) < parseEther("0.0008")))).filter(Boolean).length,
+      wouldGrantTokenOperator: !operatorBefore,
+      transactions: "deploy, faucet claim (if due), token operator (if missing), createAllowance, setTripwire, bindAllowance, setSellers, setPolicy, 4 x openRfq, 12 x submitQuote, 4 x settle, cleanup",
+      journal: results.journal,
+    };
+    log("dry run: nothing broadcast", JSON.stringify(results.dryRun));
+    return;
+  }
+  log(`journal: ${results.journal} (re-run with --journal <that file> to resume without duplicate transactions)`);
 
   // 0. Gas money for the sellers (small amounts, testnet).
   for (const s of sellers) {
@@ -211,17 +292,28 @@ async function main() {
   const deployRcpt = await send(owner, { abi: rfqAbi, bytecode: rfqArtifact.bytecode.object, args: [STIPEND, operator.address] }, "deploy StipendRFQ", { deploy: true });
   const RFQ = deployRcpt.contractAddress;
   results.addresses.rfq = RFQ;
-  try {
-    await pub.simulateContract({ address: FAUCET, abi: faucetAbi, functionName: "claim", account: owner.address });
-    await send(owner, { address: FAUCET, abi: faucetAbi, functionName: "claim" }, "faucet.claim (owner, +100 cUSDCMock)");
-  } catch (e) {
-    record("faucet.claim skipped (claimed in the last 24 h)", {});
+  const claimLabel = "faucet.claim (owner, +100 cUSDCMock)";
+  let claimDue = Boolean(journal.get(claimLabel)); // journaled: follow it, whatever the faucet says now
+  if (!claimDue) {
+    try {
+      await pub.simulateContract({ address: FAUCET, abi: faucetAbi, functionName: "claim", account: owner.address });
+      claimDue = true;
+    } catch {
+      record("faucet.claim skipped (claimed in the last 24 h)", {});
+    }
   }
-  if (!(await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] }))) {
+  if (claimDue) await send(owner, { address: FAUCET, abi: faucetAbi, functionName: "claim" }, claimLabel);
+  // The token operator grant: a pre-existing one is used as is and never revoked; one made here is temporary
+  // (until now + 1 day) and revoked at the end unless --keep-permissions.
+  const grantLabel = "cUSDCMock.setOperator(Stipend v3, now+1d)";
+  const grantJournaled = Boolean(journal.get(grantLabel)); // a resumed run: the grant is ours even if now visible
+  const operatorNow = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] });
+  if (grantJournaled || !operatorNow) {
     const until = BigInt(Math.floor(Date.now() / 1000) + 86400);
-    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, until] }, "cUSDCMock.setOperator(Stipend v3, now+1d)");
+    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, until] }, grantLabel);
+    results.permissions.tokenOperator = { preexisting: false, grantedByRun: true, revokedByRun: false };
   } else {
-    record("Stipend v3 is already the owner's token operator", {});
+    record("Stipend v3 is already the owner's token operator (pre-existing grant: left as is)", {});
   }
 
   const ownerSdk = makeSdk(owner);
@@ -240,6 +332,7 @@ async function main() {
   const createRcpt = await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "createAllowance", args: [RFQ, caps.encryptedValues[0], caps.encryptedValues[1], caps.inputProof, 86400, expiry, 10] }, "Stipend.createAllowance(agent = RFQ, perTx 5, period 20, 10/period)");
   const allowanceId = parseEventLogs({ abi: stipendAbi, logs: createRcpt.logs, eventName: "AllowanceCreated" })[0].args.id;
   results.allowanceId = allowanceId;
+  results.permissions.allowance = { id: allowanceId, createdByRun: true, revokedByRun: false };
   await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "setTripwire", args: [allowanceId, true] }, "Stipend.setTripwire(id, true)");
   await send(owner, { address: RFQ, abi: rfqAbi, functionName: "bindAllowance", args: [allowanceId] }, "RFQ.bindAllowance(id)");
   await send(owner, { address: RFQ, abi: rfqAbi, functionName: "setSellers", args: [sellers.map((s) => s.address), true] }, "RFQ.setSellers(3 sellers)");
@@ -253,8 +346,9 @@ async function main() {
     { name: "B", pricing: SP, quotes: [700n, 650n, 800n], winner: 1, paid: 0n },
     { name: "C", pricing: SP, quotes: [300n, 350n, 290n], winner: 2, paid: 0n },
   ].map((p) => ({ ...p, quotes: p.quotes.map((q) => (q * U) / 100n), paid: (p.paid * U) / 100n }));
-  const head = await pub.getBlock();
-  const deadline = head.timestamp + 180n;
+  // The deadline is part of the openRfq calldata: a resumed run reuses the journaled one.
+  const deadline = journal.get("_deadline") ? BigInt(journal.get("_deadline")) : (await pub.getBlock()).timestamp + 180n;
+  journal.set("_deadline", deadline.toString());
   results.deadline = deadline;
   for (const p of plan) {
     const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), Number(deadline + 3600n), p.pricing, keccak256(toHex(`spec ${p.name}`)), keccak256(toHex(`order ${p.name} ${deadline}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);
@@ -341,35 +435,75 @@ async function main() {
   results.decryption.owner = await decryptRetry(ownerSdk, ownerItems, "owner decrypts receipts, winner flags, spending, tripwire");
 
   // Refusals (the SDK checks the on-chain ACL before asking the relayer).
-  await expectRefused(operatorSdk, A.handles.quotes[1], RFQ, "operator (AI agent key) on a quote");
-  await expectRefused(operatorSdk, A.handles.received, CUSDC, "operator on the escrow receipt");
-  await expectRefused(ownerSdk, A.handles.quotes[1], RFQ, "owner on a quote");
-  await expectRefused(sellerSdks[0], A.handles.quotes[1], RFQ, "seller 0 on seller 1's quote");
-  await expectRefused(sellerSdks[0], A.handles.payouts[1], CUSDC, "seller 0 on the winner's payout");
-  await expectRefused(sellerSdks[0], A.handles.received, CUSDC, "seller 0 on the escrow receipt");
+  await expectRefused(operatorSdk, operator.address, A.handles.quotes[1], RFQ, "operator (AI agent key) on a quote");
+  await expectRefused(operatorSdk, operator.address, A.handles.received, CUSDC, "operator on the escrow receipt");
+  await expectRefused(ownerSdk, owner.address, A.handles.quotes[1], RFQ, "owner on a quote");
+  await expectRefused(sellerSdks[0], sellers[0].address, A.handles.quotes[1], RFQ, "seller 0 on seller 1's quote");
+  await expectRefused(sellerSdks[0], sellers[0].address, A.handles.payouts[1], CUSDC, "seller 0 on the winner's payout");
+  await expectRefused(sellerSdks[0], sellers[0].address, A.handles.received, CUSDC, "seller 0 on the escrow receipt");
 
   // Escrow balance: nobody can decrypt it, but its handle must be what the forwards left (checked in forge).
   results.rfqs = plan.map((p) => ({ name: p.name, rfqId: p.rfqId, pricing: p.pricing === SP ? "second" : "first", quotes: p.quotes, winner: p.winner, paid: p.paid, settleTx: p.settleTx, public: p.public }));
   for (const sdk of [ownerSdk, operatorSdk, ...sellerSdks]) sdk.terminate?.();
+  await cleanup();
   results.balancesAfter = { owner: await bal(owner.address), operator: await bal(operator.address), sellers: await Promise.all(sellers.map((s) => bal(s.address))) };
   results.finishedAt = new Date().toISOString();
-  const outDir = join(HERE, "results");
-  if (!existsSync(outDir)) mkdirSync(outDir);
-  writeFileSync(join(outDir, "rfq-live.json"), JSON.stringify(results, big, 2));
-  log("wrote results/rfq-live.json");
+  writeResults("");
   if (results.failures.length) {
     console.error(`${results.failures.length} check(s) failed`);
     process.exitCode = 1;
+  } else if (results.inconclusive.length) {
+    console.error(`INCONCLUSIVE: ${results.inconclusive.length} refusal(s) could not be established (not a pass)`);
+    process.exitCode = 2;
   } else log("all checks passed");
+}
+
+// Revoke what this run granted, never what existed before: the temporary token operator grant and the run's
+// allowance. ACL grants on handles are permanent by design and cannot be withdrawn.
+async function cleanup() {
+  if (KEEP_PERMISSIONS) {
+    results.permissions.kept = "--keep-permissions";
+    return;
+  }
+  const a = results.permissions.allowance;
+  if (a?.createdByRun && !a.revokedByRun) {
+    await send(owner, { address: STIPEND, abi: stipendAbi, functionName: "revoke", args: [a.id] }, "cleanup: Stipend.revoke(run allowance)");
+    a.revokedByRun = true;
+  }
+  const t = results.permissions.tokenOperator;
+  if (t?.grantedByRun && !t.revokedByRun) {
+    await send(owner, { address: CUSDC, abi: cusdcAbi, functionName: "setOperator", args: [STIPEND, 0] }, "cleanup: cUSDCMock.setOperator(Stipend v3, 0)");
+    t.revokedByRun = true;
+  }
+}
+
+function writeResults(suffix) {
+  const outDir = join(HERE, "results");
+  if (!existsSync(outDir)) mkdirSync(outDir);
+  const out = join(outDir, `rfq-live-${STAMP}${suffix}.json`);
+  if (existsSync(out)) throw new Error(`${out} exists: not overwritten`);
+  writeFileSync(out, clean(JSON.stringify(results, big, 2)));
+  log(`wrote ${out.slice(ROOT.length + 1)}`);
 }
 
 main().then(
   () => process.exit(process.exitCode ?? 0),
-  (e) => {
-    console.error(e instanceof BaseError ? e.shortMessage + "\n" + (e.details || "") : e);
-    results.error = String(e?.shortMessage || e?.message || e).slice(0, 500);
+  async (e) => {
+    const msg = e instanceof BaseError ? `${e.shortMessage}\n${e.details || ""}` : String(e?.message || e);
+    console.error(clean(msg));
+    results.error = clean(msg).slice(0, 500);
+    if (e instanceof TransactionOutcomeUnknown) {
+      // Sending more from this account could queue behind (or race) the unknown transaction: no cleanup now.
+      results.permissions.cleanupPending = "outcome unknown: resolve the journaled transaction, then re-run with --journal";
+    } else if (!DRY_RUN) {
+      try {
+        await cleanup();
+      } catch (c) {
+        results.permissions.cleanupError = clean(String(c?.shortMessage || c?.message || c)).slice(0, 300);
+      }
+    }
     try {
-      writeFileSync(join(HERE, "results", "rfq-live.partial.json"), JSON.stringify(results, big, 2));
+      if (!DRY_RUN) writeResults(".partial");
     } catch {}
     process.exit(1);
   },

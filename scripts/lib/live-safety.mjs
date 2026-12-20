@@ -1,0 +1,223 @@
+// Safety helpers for the live runner (rfq-live.mjs). Pure logic behind a minimal client interface, so they can be
+// unit-tested without a network (scripts/test/live-safety.test.mjs).
+//
+//   1. classifyRefusal / combineRefusal (finding M-02): an expected ACL denial PASSES only on the SDK's
+//      NotEntitledError naming the expected account, handle and contract, corroborated by the on-chain ACL.
+//      A timeout, an RPC, relayer or SDK failure is INCONCLUSIVE, never a pass.
+//   2. sendSafely (finding M-04): one logical operation is never re-sent with a NEW nonce while the fate of an
+//      earlier signed transaction for it is unknown. Each transaction is signed locally first, so its hash is
+//      known and journaled before broadcast; a retry re-broadcasts the SAME signed bytes (same nonce and hash,
+//      so idempotent). A new nonce is used only after proving that the old nonce went to ANOTHER transaction and
+//      that ours is neither mined nor pending.
+
+// ---------------------------------------------------------------------------------------------------------------
+// Error sanitizing
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Replace every known secret, and the path, query and credentials of every URL, in a message. */
+export function sanitize(message, secrets = []) {
+  let out = String(message ?? "");
+  for (const s of secrets) {
+    if (!s || typeof s !== "string" || s.length < 8) continue;
+    out = out.split(s).join("<redacted>");
+    if (s.startsWith("0x") && s.length >= 34) out = out.split(s.slice(2)).join("<redacted>"); // key without 0x
+  }
+  out = out.replace(/\b(https?|wss?):\/\/(?:[^@\s/"']+@)?([^/\s"'?#]+)[^\s"']*/gi, "$1://$2/<redacted>");
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M-02: ACL refusal classification
+// ---------------------------------------------------------------------------------------------------------------
+
+const lower = (v) => (typeof v === "string" ? v.toLowerCase() : v);
+const missing = (v) => v === undefined || v === null || v === ""; // the SDK fills "" when it cannot parse a field
+
+/** True for the SDK's NotEntitledError (class name or error code, so it survives bundling). */
+export function isNotEntitled(err) {
+  return Boolean(err) && (err.name === "NotEntitledError" || err.code === "NOT_ENTITLED");
+}
+
+const TRANSIENT =
+  /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket|network|fetch failed|rate.?limit|\b429\b|\b50[234]\b|relayer|not ready/i;
+
+/**
+ * Classify the outcome of a decryption that is EXPECTED to be refused.
+ * @param {{ok: true, value: unknown} | {ok: false, error: any}} outcome
+ * @param {{handle: string, contractAddress: string, account: string}} expected
+ * @returns {{verdict: "PASS"|"FAIL"|"INCONCLUSIVE", reason: string}}
+ */
+export function classifyRefusal(outcome, expected) {
+  if (outcome.ok) return { verdict: "FAIL", reason: "decryption succeeded: the account is entitled" };
+  const e = outcome.error;
+  if (isNotEntitled(e)) {
+    if (missing(e.encryptedValue) || missing(e.account) || missing(e.contractAddress)) {
+      return { verdict: "INCONCLUSIVE", reason: "NotEntitledError without account/handle/contract details" };
+    }
+    const wrong = [];
+    if (lower(e.encryptedValue) !== lower(expected.handle)) wrong.push("handle");
+    if (lower(e.contractAddress) !== lower(expected.contractAddress)) wrong.push("contract");
+    if (lower(e.account) !== lower(expected.account)) wrong.push("account");
+    if (wrong.length) return { verdict: "FAIL", reason: `NotEntitledError about another ${wrong.join("/")}` };
+    return { verdict: "PASS", reason: "NotEntitledError for the expected account, handle and contract" };
+  }
+  const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? e}`;
+  if (e?.retryable === true || TRANSIENT.test(text)) {
+    return { verdict: "INCONCLUSIVE", reason: `transient failure, not an ACL refusal (${e?.name || "Error"})` };
+  }
+  return { verdict: "INCONCLUSIVE", reason: `unexpected error, not an ACL refusal (${e?.name || "Error"})` };
+}
+
+/** PASS needs both the SDK's NotEntitledError and persistAllowed(handle, account) == false on chain. */
+export function combineRefusal(sdk, aclAllowed) {
+  if (aclAllowed === true) return { verdict: "FAIL", reason: "the on-chain ACL grants the account" };
+  if (aclAllowed !== false) {
+    return sdk.verdict === "PASS" ? { verdict: "INCONCLUSIVE", reason: "on-chain ACL read failed" } : sdk;
+  }
+  return sdk;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M-04: transaction safety
+// ---------------------------------------------------------------------------------------------------------------
+
+export class TransactionOutcomeUnknown extends Error {
+  constructor(label, hash, detail) {
+    super(`${label}: outcome of ${hash} is unknown (${detail}). Not re-sent: inspect it, then re-run with the same --journal.`);
+    this.name = "TransactionOutcomeUnknown";
+    this.hash = hash;
+  }
+}
+
+/** Classify an error raised by eth_sendRawTransaction. */
+export function classifySendError(err) {
+  const m = String(err?.details || err?.shortMessage || err?.message || err).toLowerCase();
+  if (m.includes("already known") || m.includes("known transaction") || m.includes("already imported")) return "already-known";
+  if (m.includes("nonce too low") || m.includes("nonce has already been used") || m.includes("nonce is too low")) return "nonce-too-low";
+  if (m.includes("replacement transaction underpriced") || m.includes("replacement fee too low")) return "replacement-underpriced";
+  if (m.includes("insufficient funds") || m.includes("execution reverted") || m.includes("intrinsic gas")) return "fatal";
+  return "unknown"; // network error, timeout, 5xx: the bytes may or may not have reached the node
+}
+
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Send one logical operation exactly once.
+ * @param {object} p
+ * @param {string} p.label  Unique, stable name of the logical operation (the journal key).
+ * @param {object} p.client {getPendingNonce(), getLatestNonce(), sign(nonce) -> {raw, hash}, broadcast(raw),
+ *                          getReceipt(hash) -> receipt|null, getTx(hash) -> tx|null}
+ * @param {object} p.journal {get(label), set(label, entry)}: persisted BEFORE every broadcast.
+ * @param {object} [p.opts] {receiptTimeoutMs, pollMs, maxRebuilds, maxRebroadcasts, dryRun, sleep, now}
+ * @returns {Promise<object>} the receipt (status may be "reverted": the caller decides)
+ */
+export async function sendSafely({ label, client, journal, opts = {} }) {
+  const {
+    receiptTimeoutMs = 240_000,
+    pollMs = 3_000,
+    maxRebuilds = 3,
+    maxRebroadcasts = 5,
+    dryRun = false,
+    sleep = realSleep,
+    now = () => Date.now(),
+  } = opts;
+  if (dryRun) throw new Error(`${label}: --dry-run, nothing is broadcast`);
+
+  // Resume: a journaled transaction for this operation is followed to its end, never replaced.
+  const prior = journal.get(label);
+  if (prior?.hash && prior.status !== "superseded") {
+    const r = await client.getReceipt(prior.hash);
+    if (r) return done(prior.hash, prior.nonce, r);
+    if (!(await client.getTx(prior.hash)) && prior.raw) await broadcastOnce(prior.raw); // same bytes: idempotent
+    return await waitFor(prior.hash, prior.nonce);
+  }
+
+  for (let rebuilds = 0; ; rebuilds++) {
+    const nonce = await client.getPendingNonce();
+    const { raw, hash } = await client.sign(nonce);
+    journal.set(label, { hash, nonce, raw, status: "signed" });
+    const outcome = await broadcastOnce(raw);
+    if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(hash, nonce);
+
+    // The nonce is taken. By our own transaction (an earlier broadcast that did arrive)? These reads must
+    // succeed: a failed read propagates (the journal keeps the transaction) instead of being taken as "not ours".
+    let r = await client.getReceipt(hash);
+    if (r) return done(hash, nonce, r);
+    if (await client.getTx(hash)) return await waitFor(hash, nonce);
+    if (outcome === "replacement-underpriced") await waitNonceConsumed(nonce);
+    r = await client.getReceipt(hash);
+    if (r) return done(hash, nonce, r);
+    // Proven: another transaction consumed the nonce and ours is neither mined nor pending. Safe to rebuild.
+    journal.set(label, { hash, nonce, status: "superseded" });
+    if (rebuilds + 1 >= maxRebuilds) throw new Error(`${label}: nonce taken by other transactions ${rebuilds + 1} times`);
+  }
+
+  function done(hash, nonce, r) {
+    journal.set(label, { hash, nonce, status: r.status === "success" ? "mined" : "reverted" });
+    return r;
+  }
+
+  async function broadcastOnce(raw) {
+    for (let i = 0; i < maxRebroadcasts; i++) {
+      try {
+        await client.broadcast(raw);
+        return "sent";
+      } catch (e) {
+        const kind = classifySendError(e);
+        if (kind === "fatal") throw e;
+        if (kind !== "unknown") return kind;
+        await sleep(pollMs); // unknown fate: re-send the SAME bytes
+      }
+    }
+    return "maybe-sent"; // never rebuild on this: wait on the hash
+  }
+
+  async function waitNonceConsumed(nonce) {
+    const start = now();
+    while (now() - start < receiptTimeoutMs) {
+      if ((await client.getLatestNonce()) > nonce) return;
+      await sleep(pollMs);
+    }
+    throw new TransactionOutcomeUnknown(label, `nonce ${nonce}`, "another pending transaction holds the nonce");
+  }
+
+  async function waitFor(hash, nonce) {
+    const start = now();
+    while (now() - start < receiptTimeoutMs) {
+      // Only a read: a failed poll means "not known yet", never a reason to send anything.
+      const r = await client.getReceipt(hash).catch(() => null);
+      if (r) return done(hash, nonce, r);
+      await sleep(pollMs);
+    }
+    const pending = await client.getTx(hash).catch(() => "unknown");
+    const latest = await client.getLatestNonce().catch(() => -1);
+    throw new TransactionOutcomeUnknown(
+      label,
+      hash,
+      pending === "unknown"
+        ? "the node could not be read"
+        : pending
+          ? "still pending after the timeout"
+          : latest > nonce ? "not found; its nonce was used by another transaction" : "not found (dropped?)",
+    );
+  }
+}
+
+/** Journal persisted as JSON at `path` (hashes, nonces and signed bytes only: no keys, no RPC URL). */
+export function fileJournal(path, fs) {
+  const data = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {};
+  const save = () => fs.writeFileSync(path, JSON.stringify(data, null, 2), { mode: 0o600 });
+  return {
+    get: (label) => data[label],
+    set: (label, entry) => {
+      data[label] = entry;
+      save();
+    },
+    all: () => data,
+  };
+}
+
+export function memoryJournal(initial = {}) {
+  const data = structuredClone(initial);
+  return { get: (l) => data[l], set: (l, e) => void (data[l] = e), all: () => data };
+}

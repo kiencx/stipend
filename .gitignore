@@ -23,3 +23,6 @@ playwright-report/
 
 # Playwright screenshots (retaken by every E2E run; the README uses the crops in docs/img/)
 apps/web/screenshots/
+
+# Live-runner transaction journals (signed transactions of one run; kept locally for resume)
+scripts/results/journal/

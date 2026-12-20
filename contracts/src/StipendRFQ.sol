@@ -401,7 +401,9 @@ contract StipendRFQ is ZamaBscConfig {
     ///         allowance binding was replaced, if `settleBy` has passed, or if a seller that quoted is no longer
     ///         authorized (revoked), or if the operator or a seller that quoted is a current Stipend viewer. A
     ///         replaced binding, an expired `settleBy` and a revoked seller are final (cancel and quote again); a
-    ///         viewer overlap is recoverable (`removeViewer`). Stipend's caps, tripwire and period are those in force
+    ///         viewer overlap is recoverable (`removeViewer`). Reverts `PricingNotAllowed` when the operator settles
+    ///         a second-price RFQ (whoever opened it) while `operatorMaySecondPrice` is off: the owner settles it.
+    ///         Stipend's caps, tripwire and period are those in force
     ///         AT SETTLEMENT: the RFQ reserves no budget at open, and a settlement after a period rollover is charged
     ///         to the new period.
     /// @dev No branch depends on an encrypted value. The only public branches are on the number of quotes and the

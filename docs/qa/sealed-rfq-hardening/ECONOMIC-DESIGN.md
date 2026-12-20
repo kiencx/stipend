@@ -18,7 +18,8 @@ Decision:
 - **Numeric enum values are unchanged** (`SecondPrice = 0`, `FirstPrice = 1`). Clients must pass `FirstPrice`
   explicitly; documentation and the planned MCP tool and SDK use it by default.
 - **The operator (the AI agent) may only open first-price RFQs** unless the owner sets
-  `setPolicy(minQuotes, operatorMaySecondPrice = true)`. The owner can always open second-price RFQs.
+  `setPolicy(minQuotes, operatorMaySecondPrice = true)`. The owner can always open and settle second-price RFQs;
+  without the opt-in the operator can neither open nor settle one (see §2, last points).
   - Rationale: an operator that passes `0` by mistake is refused instead of silently getting Vickrey.
   - A prompt-injected agent cannot pick the mode that reveals more and refuses more often.
 - Second price is kept, to show encrypted order statistics (`p2 = max(min(q0,q1), min(max(q0,q1),q2))` under FHE).
@@ -35,8 +36,10 @@ Decision:
 - The quorum counts **submissions**. A replaced quote counts once. A silent seller does not count.
 - Liveness: when the number of invited sellers equals the quorum, any one silent seller blocks the settlement. Invite
   more sellers than the quorum when possible.
-- The pricing permission is also checked at settlement. If the owner withdraws `operatorMaySecondPrice`, the
-  operator can no longer settle the second-price RFQs it opened before; the owner can still settle or cancel them.
+- The pricing permission is also checked at settlement, on the caller and not on who opened the RFQ. Under the
+  default policy (`operatorMaySecondPrice = false`) the operator cannot settle **any** second-price RFQ, including one
+  the owner opened: the owner settles (or cancels) it. If the owner withdraws `operatorMaySecondPrice`, the operator
+  can no longer settle the second-price RFQs it opened before, for the same reason.
 - A cover bid cannot be detected under any design: a colluding seller can submit a high or a zero quote just to
   reach the quorum.
 
