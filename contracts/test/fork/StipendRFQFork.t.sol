@@ -94,7 +94,15 @@ contract StipendRFQForkTest is TestFhevm {
 
     function _open(uint256 n, StipendRFQ.Pricing pricing) internal returns (uint256 rfqId) {
         vm.prank(operator);
-        rfqId = rfq.openRfq(_sellers(n), uint48(block.timestamp + 1 hours), pricing, keccak256("fork spec"));
+        rfqId = _openRaw(_sellers(n), uint48(block.timestamp + 1 hours), pricing, keccak256("fork spec"));
+    }
+
+    /// @dev The one place that knows `openRfq`'s signature. settleBy = deadline + 2 days.
+    function _openRaw(address[] memory list, uint48 deadline, StipendRFQ.Pricing pricing, bytes32 spec)
+        internal
+        returns (uint256)
+    {
+        return rfq.openRfq(list, deadline, deadline + 2 days, pricing, spec);
     }
 
     function _quote(uint256 rfqId, uint256 i, uint64 price) internal {
@@ -201,7 +209,7 @@ contract StipendRFQForkTest is TestFhevm {
 
         resetHCU();
         vm.prank(operator);
-        uint256 rfqId = rfq.openRfq(_sellers(3), uint48(block.timestamp + 1 hours), StipendRFQ.Pricing.SecondPrice, 0);
+        uint256 rfqId = _openRaw(_sellers(3), uint48(block.timestamp + 1 hours), StipendRFQ.Pricing.SecondPrice, 0);
         _log("openRfq (3 sellers)", vm.lastCallGas().gasTotalUsed, lastHCU());
 
         (externalEuint64 h, bytes memory proof) = encryptUint64(30e6, address(rfq), s[0]);

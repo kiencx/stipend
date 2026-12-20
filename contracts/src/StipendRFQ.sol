@@ -43,6 +43,9 @@ contract StipendRFQ is ZamaBscConfig {
 
     uint256 public constant MIN_SELLERS = 2;
     uint256 public constant MAX_SELLERS = 3;
+    /// @notice Longest time between the quote deadline and `settleBy`. Bounds how stale a settlement can be (which
+    ///         Stipend period and which caps it meets) and how long a quote can stay pending.
+    uint48 public constant MAX_SETTLEMENT_WINDOW = 7 days;
 
     enum Pricing {
         SecondPrice, // Vickrey: the winner is paid the second-lowest quote
@@ -60,9 +63,13 @@ contract StipendRFQ is ZamaBscConfig {
         Status status;
         Pricing pricing;
         uint48 deadline; // quotes accepted while block.timestamp < deadline; settle from deadline on
+        uint48 settleBy; // settle only while block.timestamp < settleBy (deadline < settleBy <= deadline + window)
         uint8 quoteCount;
+        uint64 bindingEpoch; // `bindingEpoch` at open: a later bindAllowance (even of the same id) invalidates the RFQ
+        uint256 allowanceId; // the Stipend allowance bound at open; settle pays only from this one
         bytes32 specHash; // public hash of what is being bought (the order spec lives off chain)
         address[] sellers;
+        uint64[] sellerEpochs; // index-aligned: `sellerEpoch[seller]` at open; a revoke bumps it for good
         euint64[] quotes; // index-aligned with sellers; zero handle = no quote
         euint64 received; // Stipend's receipt: what moved into escrow (set by settle)
         ebool[] isWinner; // index-aligned with sellers; zero handle for a seller that did not quote
@@ -73,10 +80,19 @@ contract StipendRFQ is ZamaBscConfig {
     IERC7984Legacy public immutable token;
     address public immutable owner;
     address public operator;
-    /// @notice The Stipend allowance this contract pays from. Its owner must be `owner` and its agent this contract.
+    /// @notice The Stipend allowance new RFQs are bound to. Its owner must be `owner` and its agent this contract.
+    ///         An RFQ keeps the allowance (and `bindingEpoch`) it was opened with; it never follows a later binding.
     uint256 public allowanceId;
+    /// @notice Incremented by every `bindAllowance`, including a re-bind of the same id. An RFQ opened under an
+    ///         older epoch can no longer settle: it must be cancelled and quoted again (A -> B -> A included).
+    uint64 public bindingEpoch;
 
     mapping(address seller => bool) public approvedSeller;
+    /// @notice Incremented every time a seller's approval changes (approve or revoke; a no-op call changes nothing).
+    ///         An RFQ records it at open; the seller may quote and be paid in that RFQ only while it is still
+    ///         approved AND its epoch is unchanged, so a revoke is final for every RFQ opened before it, even if the
+    ///         seller is approved again later. O(1) per change: no loop over RFQs.
+    mapping(address seller => uint64) public sellerEpoch;
     mapping(uint256 rfqId => Request) private _requests;
     uint256 public nextRfqId = 1;
 
@@ -87,9 +103,17 @@ contract StipendRFQ is ZamaBscConfig {
     // -----------------------------------------------------------------------------------------------------------------
 
     event OperatorSet(address indexed operator);
-    event AllowanceBound(uint256 indexed allowanceId);
-    event SellerApproved(address indexed seller, bool approved);
-    event RfqOpened(uint256 indexed rfqId, Pricing pricing, uint48 deadline, bytes32 specHash, address[] sellers);
+    event AllowanceBound(uint256 indexed allowanceId, uint64 bindingEpoch);
+    event SellerApproved(address indexed seller, bool approved, uint64 sellerEpoch);
+    event RfqOpened(
+        uint256 indexed rfqId,
+        uint256 indexed allowanceId,
+        Pricing pricing,
+        uint48 deadline,
+        uint48 settleBy,
+        bytes32 specHash,
+        address[] sellers
+    );
     event QuoteSubmitted(uint256 indexed rfqId, address indexed seller, bool replaced);
     event RfqCancelled(uint256 indexed rfqId);
     /// @notice `received` is the encrypted amount that moved from the owner into escrow (0 if a cap refused it).
@@ -98,8 +122,21 @@ contract StipendRFQ is ZamaBscConfig {
     error NotOwner(address caller);
     error NotOwnerOrOperator(address caller);
     error ZeroAddress();
+    error InvalidOperator(address operator);
     error AllowanceMismatch(uint256 allowanceId);
     error AllowanceNotBound();
+    /// @notice The allowance is revoked, paused or expired (or expires before `settleBy`).
+    error AllowanceNotUsable(uint256 allowanceId);
+    /// @notice `bindAllowance` ran after this RFQ was opened: it must be cancelled and quoted again.
+    error AllowanceRebound(uint256 rfqId);
+    error InvalidSettleBy(uint48 settleBy);
+    error SettlementExpired(uint256 rfqId, uint48 settleBy);
+    /// @notice The seller was revoked (possibly re-approved since) after the RFQ was opened, or is now the owner or
+    ///         the operator. The RFQ must be cancelled and quoted again without it.
+    error SellerNotAuthorized(uint256 rfqId, address seller);
+    /// @notice `who` (the operator or a seller) is a Stipend viewer of the allowance: it would see the caps and the
+    ///         receipts. Remove the viewer (old grants stay) or change roles first.
+    error RoleOverlap(address who);
     error InvalidSellerCount(uint256 count);
     error SellerNotApproved(address seller);
     error InvalidSeller(address seller);
@@ -148,6 +185,7 @@ contract StipendRFQ is ZamaBscConfig {
         stipend = stipend_;
         token = stipend_.token();
         owner = msg.sender;
+        _checkOperator(operator_);
         operator = operator_;
         emit OperatorSet(operator_);
     }
@@ -156,28 +194,43 @@ contract StipendRFQ is ZamaBscConfig {
     // Owner
     // -----------------------------------------------------------------------------------------------------------------
 
+    /// @notice Rotate the operator (0 = none). The operator can never be the owner or an approved seller, so the
+    ///         AI agent's key is never paid by, nor granted anything by, the RFQs it runs. A revoked seller that
+    ///         becomes operator stays unable to quote or be paid in the RFQs it was invited to (its epoch moved).
     function setOperator(address operator_) external onlyOwner {
+        _checkOperator(operator_);
         operator = operator_;
         emit OperatorSet(operator_);
     }
 
-    /// @notice Use Stipend allowance `id`. It must belong to `owner` and name this contract as its agent.
+    /// @notice Use Stipend allowance `id` for RFQs opened from now on. It must belong to `owner`, name this contract
+    ///         as its agent, and be usable (not revoked, not expired). Every RFQ still open under the previous
+    ///         binding is invalidated (it can only be cancelled), so re-binding is also an O(1) "cancel all".
     function bindAllowance(uint256 id) external onlyOwner {
         Stipend.AllowanceInfo memory info = stipend.getAllowance(id);
         if (info.owner != owner || info.agent != address(this)) revert AllowanceMismatch(id);
+        if (info.revoked || block.timestamp >= info.expiry) revert AllowanceNotUsable(id);
         allowanceId = id;
-        emit AllowanceBound(id);
+        uint64 epoch = ++bindingEpoch;
+        emit AllowanceBound(id, epoch);
     }
 
     /// @notice The owner's registry of sellers that may be invited. Against lowball bots and sybil sellers: only
     ///         accountable sellers the owner vetted can win (see docs/sealed-rfq-spike.md, "Sabotage").
+    ///         Revoking takes effect in every RFQ already open: the seller can no longer quote, and an RFQ in which
+    ///         it quoted can no longer settle (cancel and quote again: its quote is never silently dropped, because
+    ///         that would change the winner or the second price). Re-approving does not revive old RFQs.
     function setSellers(address[] calldata sellers, bool approved) external onlyOwner {
         for (uint256 i = 0; i < sellers.length; ++i) {
             address s = sellers[i];
             if (s == address(0)) revert ZeroAddress();
             if (s == address(this) || s == address(stipend) || s == address(token)) revert InvalidSeller(s);
+            // The owner and the operator are never approved (they could otherwise be paid by an RFQ they run).
+            if (approved && (s == owner || s == operator)) revert InvalidSeller(s);
+            if (approvedSeller[s] == approved) continue; // no change, no epoch bump
             approvedSeller[s] = approved;
-            emit SellerApproved(s, approved);
+            uint64 epoch = ++sellerEpoch[s];
+            emit SellerApproved(s, approved, epoch);
         }
     }
 
@@ -185,32 +238,30 @@ contract StipendRFQ is ZamaBscConfig {
     // RFQ lifecycle
     // -----------------------------------------------------------------------------------------------------------------
 
-    /// @notice Open an RFQ to 2 or 3 approved sellers. Everything here is public.
-    function openRfq(address[] calldata sellers, uint48 deadline, Pricing pricing, bytes32 specHash)
+    /// @notice Open an RFQ to 2 or 3 approved sellers, bound to the current allowance. Everything here is public.
+    /// @param deadline Quotes are accepted while `block.timestamp < deadline`.
+    /// @param settleBy Settlement is possible while `deadline <= block.timestamp < settleBy`; afterwards the RFQ can
+    ///        only be cancelled. `deadline < settleBy <= deadline + MAX_SETTLEMENT_WINDOW` and `settleBy` must not
+    ///        be after the allowance's expiry.
+    function openRfq(address[] calldata sellers, uint48 deadline, uint48 settleBy, Pricing pricing, bytes32 specHash)
         external
         onlyOwnerOrOperator
         returns (uint256 rfqId)
     {
-        uint256 n = sellers.length;
-        if (n < MIN_SELLERS || n > MAX_SELLERS) revert InvalidSellerCount(n);
-        if (deadline <= block.timestamp) revert InvalidDeadline(deadline);
-        for (uint256 i = 0; i < n; ++i) {
-            // The owner and the operator never quote: a payout would give the operator (the AI agent) a signal.
-            if (sellers[i] == owner || sellers[i] == operator) revert InvalidSeller(sellers[i]);
-            if (!approvedSeller[sellers[i]]) revert SellerNotApproved(sellers[i]);
-            for (uint256 j = 0; j < i; ++j) {
-                if (sellers[j] == sellers[i]) revert DuplicateSeller(sellers[i]);
-            }
-        }
+        (uint256 id, uint64[] memory epochs) = _validateOpen(sellers, deadline, settleBy);
         rfqId = nextRfqId++;
         Request storage r = _requests[rfqId];
         r.status = Status.Open;
         r.pricing = pricing;
         r.deadline = deadline;
+        r.settleBy = settleBy;
+        r.bindingEpoch = bindingEpoch;
+        r.allowanceId = id;
         r.specHash = specHash;
         r.sellers = sellers;
-        r.quotes = new euint64[](n);
-        emit RfqOpened(rfqId, pricing, deadline, specHash, sellers);
+        r.sellerEpochs = epochs;
+        r.quotes = new euint64[](sellers.length);
+        _emitOpened(rfqId, r);
     }
 
     /// @notice Submit (or replace, before the deadline) an encrypted quote. Encrypt it for THIS contract with the
@@ -219,6 +270,7 @@ contract StipendRFQ is ZamaBscConfig {
         Request storage r = _open(rfqId);
         if (block.timestamp >= r.deadline) revert DeadlinePassed(rfqId, r.deadline);
         uint256 i = _sellerIndex(r, rfqId, msg.sender);
+        _checkSeller(r, rfqId, i);
         if (inputProof.length == 0) revert EmptyProof();
         euint64 q = FHE.fromExternal(encQuote, inputProof);
         FHE.allowThis(q);
@@ -238,20 +290,32 @@ contract StipendRFQ is ZamaBscConfig {
 
     /// @notice Settle after the deadline: pick the winner under FHE, pay once through Stipend into escrow, forward
     ///         to every seller that quoted `isWinner ? received : 0`. Reverts (and the RFQ stays open) if Stipend
-    ///         refuses publicly (paused, revoked, expired, payment limit reached, operator missing).
+    ///         refuses publicly (paused, revoked, expired, payment limit reached, operator missing), if the RFQ's
+    ///         allowance binding was replaced, if `settleBy` has passed, or if a seller that quoted is no longer
+    ///         authorized (revoked, now the owner or operator, or a Stipend viewer). The last three are final: cancel
+    ///         the RFQ and quote again. Stipend's caps, tripwire and period are those in force AT SETTLEMENT: the RFQ
+    ///         reserves no budget at open, and a settlement after a period rollover is charged to the new period.
     /// @dev No branch depends on an encrypted value. The only public branches are on the number of quotes and the
     ///      pricing mode, both public. With a single quote there is no second price: the sole seller is paid its
     ///      own quote (first price), and it knows it was alone because `quoteCount` is public.
     function settle(uint256 rfqId) external onlyOwnerOrOperator nonReentrant returns (euint64 received) {
         Request storage r = _open(rfqId);
         if (block.timestamp < r.deadline) revert DeadlineNotReached(rfqId, r.deadline);
+        if (block.timestamp >= r.settleBy) revert SettlementExpired(rfqId, r.settleBy);
         uint256 k = r.quoteCount;
         if (k == 0) revert NoQuotes(rfqId);
-        uint256 id = allowanceId;
-        if (id == 0) revert AllowanceNotBound();
-        r.status = Status.Settled;
+        if (r.bindingEpoch != bindingEpoch) revert AllowanceRebound(rfqId);
+        uint256 id = r.allowanceId;
 
         (uint256[] memory idx, euint64[] memory q) = _quoted(r, k);
+        address[] memory viewers = stipend.getViewers(id);
+        _checkNotViewer(operator, viewers);
+        for (uint256 j = 0; j < k; ++j) {
+            _checkSeller(r, rfqId, idx[j]);
+            _checkNotViewer(r.sellers[idx[j]], viewers);
+        }
+        r.status = Status.Settled; // before any external call that moves value
+
         (ebool[] memory win, euint64 price) = _rank(q, r.pricing);
 
         // One Stipend payment into escrow, then forward.
@@ -280,6 +344,24 @@ contract StipendRFQ is ZamaBscConfig {
     {
         Request storage r = _existing(rfqId);
         return (r.status, r.pricing, r.deadline, r.quoteCount, r.specHash, r.sellers);
+    }
+
+    /// @notice What an RFQ is bound to: the allowance and binding epoch at open, `settleBy`, and each seller's
+    ///         approval epoch at open.
+    function getRfqBinding(uint256 rfqId)
+        external
+        view
+        returns (uint256 boundAllowanceId, uint64 boundEpoch, uint48 settleBy, uint64[] memory sellerEpochs)
+    {
+        Request storage r = _existing(rfqId);
+        return (r.allowanceId, r.bindingEpoch, r.settleBy, r.sellerEpochs);
+    }
+
+    /// @notice Whether seller `i` of an RFQ may still quote and be paid in it (approved, same approval epoch as at
+    ///         open, and neither the owner nor the current operator). Viewer overlap is checked at settle.
+    function isSellerAuthorized(uint256 rfqId, uint256 i) external view returns (bool) {
+        Request storage r = _existing(rfqId);
+        return _sellerAuthorized(r, i);
     }
 
     /// @notice Encrypted handles of an RFQ. Quotes: decryptable only by their own seller (context: this contract).
@@ -311,6 +393,67 @@ contract StipendRFQ is ZamaBscConfig {
     function _open(uint256 rfqId) private view returns (Request storage r) {
         r = _existing(rfqId);
         if (r.status != Status.Open) revert NotOpen(rfqId);
+    }
+
+    function _emitOpened(uint256 rfqId, Request storage r) private {
+        emit RfqOpened(rfqId, r.allowanceId, r.pricing, r.deadline, r.settleBy, r.specHash, r.sellers);
+    }
+
+    /// @dev Every public check of `openRfq`; returns the bound allowance and each seller's approval epoch.
+    function _validateOpen(address[] calldata sellers, uint48 deadline, uint48 settleBy)
+        private
+        view
+        returns (uint256 id, uint64[] memory epochs)
+    {
+        uint256 n = sellers.length;
+        if (n < MIN_SELLERS || n > MAX_SELLERS) revert InvalidSellerCount(n);
+        if (deadline <= block.timestamp) revert InvalidDeadline(deadline);
+        if (settleBy <= deadline || settleBy - deadline > MAX_SETTLEMENT_WINDOW) revert InvalidSettleBy(settleBy);
+        id = allowanceId;
+        if (id == 0) revert AllowanceNotBound();
+        Stipend.AllowanceInfo memory info = stipend.getAllowance(id);
+        if (info.revoked || info.paused || settleBy > info.expiry) revert AllowanceNotUsable(id);
+        address[] memory viewers = stipend.getViewers(id);
+        _checkNotViewer(operator, viewers);
+
+        epochs = new uint64[](n);
+        for (uint256 i = 0; i < n; ++i) {
+            address s = sellers[i];
+            // The owner and the operator never quote: a payout would give the operator (the AI agent) a signal.
+            if (s == owner || s == operator) revert InvalidSeller(s);
+            if (!approvedSeller[s]) revert SellerNotApproved(s);
+            for (uint256 j = 0; j < i; ++j) {
+                if (sellers[j] == s) revert DuplicateSeller(s);
+            }
+            _checkNotViewer(s, viewers);
+            epochs[i] = sellerEpoch[s];
+        }
+    }
+
+    function _checkOperator(address operator_) private view {
+        if (operator_ == address(0)) return;
+        if (
+            operator_ == owner || operator_ == address(this) || operator_ == address(stipend)
+                || operator_ == address(token) || approvedSeller[operator_]
+        ) revert InvalidOperator(operator_);
+    }
+
+    function _sellerAuthorized(Request storage r, uint256 i) private view returns (bool) {
+        address s = r.sellers[i];
+        return approvedSeller[s] && sellerEpoch[s] == r.sellerEpochs[i] && s != owner && s != operator;
+    }
+
+    function _checkSeller(Request storage r, uint256 rfqId, uint256 i) private view {
+        if (!_sellerAuthorized(r, i)) revert SellerNotAuthorized(rfqId, r.sellers[i]);
+    }
+
+    /// @dev Stipend grants every receipt (and the caps) to the allowance's viewers. A viewer that is also the
+    ///      operator or a seller would see what its role must not. At most 3 viewers (Stipend.MAX_VIEWERS).
+    function _checkNotViewer(address who, address[] memory viewers) private pure {
+        if (who == address(0)) return;
+        for (uint256 v = 0; v < viewers.length; ++v) {
+            if (viewers[v] == who) revert RoleOverlap(who);
+        }
     }
 
     function _sellerIndex(Request storage r, uint256 rfqId, address who) private view returns (uint256) {
