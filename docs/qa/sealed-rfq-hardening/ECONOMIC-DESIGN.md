@@ -33,6 +33,10 @@ Decision:
   - if the owner relaxes it, the RFQs opened before keep the old value. The operator can never lower it.
 - `openRfq` refuses fewer invited sellers than the quorum (`QuorumUnreachable`).
 - The quorum counts **submissions**. A replaced quote counts once. A silent seller does not count.
+- Liveness: when the number of invited sellers equals the quorum, any one silent seller blocks the settlement. Invite
+  more sellers than the quorum when possible.
+- The pricing permission is also checked at settlement. If the owner withdraws `operatorMaySecondPrice`, the
+  operator can no longer settle the second-price RFQs it opened before; the owner can still settle or cancel them.
 - A cover bid cannot be detected under any design: a colluding seller can submit a high or a zero quote just to
   reach the quorum.
 
@@ -82,10 +86,14 @@ Consequences:
 | Cancelled RFQ | The cancel frees the key; re-quote with the same key |
 | Re-quote after a revoked seller, a re-bind or an expired `settleBy` | Cancel, which frees the key, then re-open |
 | Failed settlement (Stipend reverted: paused, payment limit, ...) | The RFQ stays open and keeps the key. Retry the settle, or cancel. |
-| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef)`: the owner can decrypt `received`, while the operator cannot tell paid from refused and must not re-buy on its own. |
+| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef)`, and only for a settled RFQ. The owner can decrypt `received`; the operator cannot tell paid from refused. An open RFQ frees its key only through `cancel`. |
 
-The MCP tool should always pass an `orderRef`. The contract does not force it, so the owner keeps the zero-key path
-for repeat purchases.
+Scope and limits of `orderRef`:
+- It protects an **honest client against accidental duplicates**, for example a retried MCP call or a double click.
+- It does **not** bind a compromised operator, which can always choose another key or 0 and buy again. Against that
+  operator the bounds are Stipend's caps, `maxPaymentsPerPeriod` and the tripwire.
+- The MCP tool should always pass an `orderRef`. The contract does not force it, so the owner keeps the zero-key path
+  for repeat purchases.
 
 ## 5. Escrow safety
 
@@ -93,7 +101,7 @@ for repeat purchases.
 |---|---|---|
 | `Stipend.pay` called once per settlement | yes | `test_escrow_onePaymentSumOfForwardsAndNoDoubleSettle` (`expectCall` count 1) |
 | Same RFQ cannot settle twice | `status = Settled` before any external call. Unique invoice id per RFQ. `nonReentrant`. | same test, `test_rules_settle` |
-| Reentrancy | Every value-moving entry point is `onlyOwner` or `onlyOwnerOrOperator`, and `nonReentrant`. The token is never the owner or operator. ERC-7984 `confidentialTransfer` calls no receiver hook. | `test_escrow_reentryFromTheTokenIsRefused` |
+| Reentrancy | Every value-moving entry point is `onlyOwner` or `onlyOwnerOrOperator`, and `nonReentrant` (one shared lock). The token is never the owner or operator. ERC-7984 `confidentialTransfer` calls no receiver hook. | Role layer: `test_escrow_reentryFromTheTokenIsRefused`. Lock layer: `test_escrow_reentryThroughTheOperatorHitsTheLock` (an operator contract called back by the token gets `Reentrancy()`, and the lock is released afterwards). |
 | Sum of forwards = `received` | one-hot flags | the test above, the fuzz, the invariant suite (phase 6) |
 | Escrow balance before = after | yes | `_assertOutcome` ("escrow keeps nothing") |
 | Pre-funded escrow | untouched by settlements | `test_escrow_aPrefundedEscrowStillForwardsOnlyWhatThisRfqReceived`, `test_escrow_strayDepositRecoveredByTheOwnerOnly` |
@@ -105,6 +113,10 @@ Why the L-04 recovery does not weaken the escrow invariants:
 - A settlement is atomic: it pays in and forwards out in one transaction, and the forwards sum to `received`.
 - So between transactions nothing in the escrow belongs to any RFQ. Only unsolicited deposits, or a faulty token's
   leftovers, can be there.
+- A faulty token's leftover was owed to a winner whose payout came out as 0. By the delivery rule that winner did not
+  deliver, and the money came from the owner, so returning it to the owner is correct.
+- After the escrow's first settlement its balance handle exists. A recovery with nothing stray then moves an
+  encrypted 0. `NothingToRecover` fires only before any activity.
 - The recipient is fixed to the owner, not chosen by the caller. A stranger's mistaken deposit is returned off chain
   by the owner if it wants to.
 - No operator path and no arbitrary withdrawal exist.

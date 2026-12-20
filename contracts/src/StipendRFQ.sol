@@ -194,6 +194,7 @@ contract StipendRFQ is ZamaBscConfig {
     error DuplicateOrder(bytes32 orderRef, uint256 rfqId);
     error OrderNotHeld(bytes32 orderRef);
     error NothingToRecover();
+    error NotSettled(uint256 rfqId);
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner(msg.sender);
@@ -232,6 +233,7 @@ contract StipendRFQ is ZamaBscConfig {
         _checkOperator(operator_);
         operator = operator_;
         emit OperatorSet(operator_);
+        emit PolicySet(minQuotes, operatorMaySecondPrice);
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -287,12 +289,15 @@ contract StipendRFQ is ZamaBscConfig {
         emit PolicySet(minQuotes_, operatorMaySecondPrice_);
     }
 
-    /// @notice Free an order reference held by a SETTLED RFQ, so the same business order can be quoted again. For the
-    ///         owner only: it is the one who can decrypt `received` and see that the settlement was refused (paid 0).
-    ///         The operator cannot tell paid from refused, so it must not be able to re-buy an order on its own.
+    /// @notice Free an order reference held by a SETTLED RFQ, so the same business order can be quoted again (an open
+    ///         RFQ frees its reference with `cancel`). Owner only: it is the one who can decrypt `received` and see
+    ///         that the settlement was refused (paid 0). `orderRef` guards an honest client against ACCIDENTAL
+    ///         duplicates; it does not bind a compromised operator, which can always pick another reference (or 0).
+    ///         Against that, the bounds are Stipend's caps, payment limit and tripwire.
     function releaseOrder(bytes32 orderRef) external onlyOwner {
         uint256 rfqId = rfqOfOrder[orderRef];
         if (rfqId == 0) revert OrderNotHeld(orderRef);
+        if (_requests[rfqId].status != Status.Settled) revert NotSettled(rfqId);
         delete rfqOfOrder[orderRef];
         emit OrderReleased(orderRef, rfqId);
     }
@@ -301,7 +306,10 @@ contract StipendRFQ is ZamaBscConfig {
     ///         out in one transaction, payouts summing to `received`), so between transactions the escrow holds only
     ///         unsolicited deposits (a direct transfer by mistake, or what a token that under-forwards left behind).
     ///         The recipient is fixed to the owner: no arbitrary withdrawal, and nothing owed to a pending RFQ is ever
-    ///         in escrow. The owner returns a stranger's deposit off chain if it wants to.
+    ///         in escrow. The owner returns a stranger's deposit off chain if it wants to. Leftovers of an
+    ///         under-forwarding token were owed to a winner that saw a payout of 0 and, by the delivery rule, did not
+    ///         deliver; they came from the owner. After the escrow's first settlement its balance handle exists, so a
+    ///         call with nothing stray moves an encrypted 0 (`NothingToRecover` only before any activity).
     function recoverStrayBalance() external onlyOwner nonReentrant returns (euint64 recovered) {
         euint64 bal = token.confidentialBalanceOf(address(this));
         if (!FHE.isInitialized(bal)) revert NothingToRecover();
@@ -505,6 +513,11 @@ contract StipendRFQ is ZamaBscConfig {
         uint256 required = r.minQuotes > minQuotes ? r.minQuotes : minQuotes;
         if (k < required) revert QuorumNotMet(rfqId, k, required);
         if (r.bindingEpoch != bindingEpoch) revert AllowanceRebound(rfqId);
+        // Like the quorum, the pricing permission applies at settlement too: an owner who withdraws the operator's
+        // second-price permission also stops the second-price RFQs the operator opened before (cancel them).
+        if (r.pricing == Pricing.SecondPrice && msg.sender != owner && !operatorMaySecondPrice) {
+            revert PricingNotAllowed(r.pricing);
+        }
 
         (idx, q) = _quoted(r, k);
         address[] memory viewers = stipend.getViewers(r.allowanceId);
@@ -597,10 +610,9 @@ contract StipendRFQ is ZamaBscConfig {
 
     /// @dev Stipend imports `price` with an EMPTY proof: it accepts a handle the caller (this contract) is allowed on,
     ///      once this contract grants Stipend transient access to it. Stipend's `_requireNotHeld` passes because
-    ///      Stipend never holds a quote or a ranking result persistently. For k >= 2 `price` is a fresh min/max
-    ///      result. For k = 1 it is the sole seller's stored quote handle itself (L-01): Stipend then holds that quote
-    ///      transiently for this one call (transient ACL entries are cleared at the end of the transaction) and never
-    ///      persistently; the token only ever sees Stipend's `approved`. Tested in StipendRFQAcl.t.sol.
+    ///      Stipend never holds a ranking result persistently. `price` is always fresh: `max(p, MIN_PRICE)` of the
+    ///      ranking result. (Before the zero-price floor, for k = 1 it was the sole seller's stored quote handle,
+    ///      held by Stipend transiently only: finding L-01.) The token only ever sees Stipend's `approved`.
     function _payEscrow(uint256 id, euint64 price, bytes32 invoiceId) private returns (euint64) {
         FHE.allowTransient(price, address(stipend));
         return stipend.pay(id, address(this), FHE.toExternal(price), "", invoiceId);

@@ -180,7 +180,9 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         _quote(id, 0, 0);
         _quote(id, 1, 0);
         _quote(id, 2, 0);
-        _settle(id);
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(owner); // the operator may not settle a second-price RFQ under the default policy
+        rfq.settle(id);
         (,,, euint64[] memory payouts) = _enc(id);
         assertEq(decrypt(payouts[0], address(token), sk[0]), 1, "tie to index 0, paid max(p2, 1)");
         assertEq(decrypt(payouts[1], address(token), sk[1]), 0);
@@ -383,30 +385,100 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         assertEq(_balance(owner), FUND);
     }
 
-    /// @dev A token calling back into the RFQ during a forward is refused (it is never the owner or operator, and
-    ///      every value-moving entry point is also `nonReentrant`).
+    /// @dev A token calling back into the RFQ during a forward is refused. Two layers:
+    ///      (1) the token itself is never the owner or the operator, so its call fails the role check;
+    ///      (2) a call routed through a contract that IS the operator reaches the `nonReentrant` lock.
     function test_escrow_reentryFromTheTokenIsRefused() public {
-        uint256 other = _openAs(operator, 2, FP, 0);
-        _quote(other, 0, 1e6);
-        _quote(other, 1, 2e6);
-        uint256 id = _openAs(operator, 2, FP, 0);
+        uint256 other = _openQuoted();
+        uint256 id = _openQuoted();
+        token.setForwardHook(
+            MockConfidentialToken.HookMode.CallBack, address(rfq), address(rfq), abi.encodeCall(rfq.settle, (other))
+        );
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(operator);
+        rfq.settle(id);
+        assertFalse(token.hookCallSucceeded());
+        assertEq(bytes4(token.hookCallReturn()), StipendRFQ.NotOwnerOrOperator.selector, "layer 1: role check");
+        assertEq(uint8(_status(other)), uint8(StipendRFQ.Status.Open), "the other RFQ was not settled");
+    }
+
+    function test_escrow_reentryThroughTheOperatorHitsTheLock() public {
+        ReenteringOperator op = new ReenteringOperator(rfq);
+        vm.prank(owner);
+        rfq.setOperator(address(op));
+        operator = address(op); // the helpers prank as `operator`
+        uint256 other = _openQuoted();
+        uint256 id = _openQuoted();
+        op.arm(other);
+        token.setForwardHook(
+            MockConfidentialToken.HookMode.CallBack, address(rfq), address(op), abi.encodeCall(op.reenter, ())
+        );
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(address(op));
+        rfq.settle(id);
+        assertTrue(op.called(), "the callback ran");
+        assertEq(bytes4(op.lastError()), StipendRFQ.Reentrancy.selector, "layer 2: nonReentrant");
+        assertEq(uint8(_status(other)), uint8(StipendRFQ.Status.Open));
+        // The lock is released afterwards: the other RFQ settles normally.
+        token.setForwardHook(MockConfidentialToken.HookMode.None, address(0), address(0), "");
+        vm.prank(address(op));
+        rfq.settle(other);
+        assertEq(uint8(_status(other)), uint8(StipendRFQ.Status.Settled));
+    }
+
+    function test_pricing_withdrawingSecondPriceAlsoStopsOpenOperatorRfqs() public {
+        vm.prank(owner);
+        rfq.setPolicy(2, true);
+        uint256 id = _openAs(operator, 2, SP, 0);
         _quote(id, 0, 5e6);
         _quote(id, 1, 6e6);
-        bytes[2] memory calls = [abi.encodeCall(rfq.settle, (other)), abi.encodeCall(rfq.recoverStrayBalance, ())];
-        for (uint256 c = 0; c < 2; ++c) {
-            token.setForwardHook(MockConfidentialToken.HookMode.CallBack, address(rfq), address(rfq), calls[c]);
-            uint256 target = c == 0 ? id : _openQuoted();
-            vm.warp(block.timestamp + 1 hours);
-            vm.prank(operator);
-            rfq.settle(target);
-            assertFalse(token.hookCallSucceeded(), "re-entry refused");
-        }
-        assertEq(uint8(_status(other)), uint8(StipendRFQ.Status.Open), "the other RFQ was not settled");
+        vm.prank(owner);
+        rfq.setPolicy(2, false);
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.PricingNotAllowed.selector, SP));
+        rfq.settle(id);
+        vm.prank(owner); // the owner may still settle it (or cancel it)
+        rfq.settle(id);
+        assertEq(_balance(s[0]), 6e6, "paid p2");
+    }
+
+    function test_orders_releaseOnlyAfterSettlement() public {
+        bytes32 ref = keccak256("order-46");
+        uint256 id = _openAs(operator, 2, FP, ref);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.NotSettled.selector, id));
+        rfq.releaseOrder(ref); // an open RFQ is released by cancel, never by releaseOrder
+        assertEq(rfq.rfqOfOrder(ref), id);
     }
 
     function _openQuoted() internal returns (uint256 id) {
         id = _openAs(operator, 2, FP, 0);
         _quote(id, 0, 3e6);
         _quote(id, 1, 4e6);
+    }
+}
+
+/// @dev An operator that is a contract and re-enters the RFQ when the token calls it back during a forward.
+contract ReenteringOperator {
+    StipendRFQ internal immutable rfq;
+    uint256 internal target;
+    bool public called;
+    bytes public lastError;
+
+    constructor(StipendRFQ rfq_) {
+        rfq = rfq_;
+    }
+
+    function arm(uint256 target_) external {
+        target = target_;
+    }
+
+    function reenter() external {
+        called = true;
+        try rfq.settle(target) {}
+        catch (bytes memory err) {
+            lastError = err;
+        }
     }
 }

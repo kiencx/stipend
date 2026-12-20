@@ -29,7 +29,7 @@ P = persistent ACL (can decrypt with the given context). `-` = no access (tested
 
 | Handle (context) | Owner | Operator | Seller, own | Other / losing seller | Silent seller | Viewer, current | Viewer, removed before | Outsider | RFQ contract | Stipend | Token |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Quote `q_i` (RFQ) | - | - | P | - | - (has no quote) | - | - | - | P | - (transient for k = 1, see L-01) | - |
+| Quote `q_i` (RFQ) | - | - | P | - | - (has no quote) | - | - | - | P | - (never touched since the price floor; before it, transient for k = 1, see L-01) | - |
 | Winner flag `w_i` (RFQ) | P | - | - | - | none (zero handle) | - | - | - | P | - | - |
 | Escrow receipt `received` (token or RFQ) | P | - | - | - | - | P | - | - | P | - (transient) | P |
 | Payout `payout_i` (token) | - | - | P | - | none (zero handle) | - | - | - | P | - | P |
