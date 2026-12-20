@@ -142,7 +142,7 @@ Findings:
   - B and C: 5,012,196 each.
   - D: 4,576,196.
 
-  Settle A's block held one other transaction, which made no FHE call. There is therefore no live evidence of a block
+  Settle A's block held two other transactions (one a validator system transaction); neither made an FHE call. There is therefore no live evidence of a block
   total above one transaction. With no block cap, several settlements in one block are not limited by HCU, only by
   the per-transaction limits.
 

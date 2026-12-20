@@ -261,7 +261,8 @@ contract StipendRFQForkTest is TestFhevm {
     }
 
     /// @dev Measures the settlement, then (outside the measured call) checks the outcome the label claims: the
-    ///      owner's decrypted receipt (0 = refused) and, when paid, exactly one seller holding it.
+    ///      owner's decrypted receipt (0 = refused) and that the decrypted payouts sum to it (winner positions and
+    ///      one-hotness are covered by the unit and invariant suites).
     function _benchSettle(string memory label, uint256 rfqId, uint64 expectedReceived) internal {
         resetHCU();
         vm.prank(operator);
