@@ -41,7 +41,8 @@ bytes, re-send the same bytes, use a new nonce only when another transaction pro
 3. **Rejected broadcasts** (final review L2): when the node refuses fresh bytes outright (insufficient funds,
    execution reverted, intrinsic gas) and no earlier broadcast of them had an unknown fate, the entry is journaled as
    `rejected` with its bytes dropped. Like `superseded`, it binds nothing and never blocks a cleanup; a resume
-   re-signs it. Bytes that may have reached a node are never declared rejected.
+   re-signs it, but only after looking up its hash: a receipt, a pending transaction or a used nonce is followed
+   instead (a relay may have fanned the bytes out). Bytes that may have reached a node are never declared rejected.
 4. **Two-step broadcast marker:** the signed entry is written with `broadcastAttempted: false`, then rewritten with
    `broadcastAttempted: true`, and only then are the bytes sent. If either write fails, nothing is broadcast
    ("no broadcast when the journal cannot persist the signed transaction"). A crash between the two writes leaves

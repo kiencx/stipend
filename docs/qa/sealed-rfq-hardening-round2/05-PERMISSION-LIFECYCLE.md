@@ -1,7 +1,7 @@
 # Round 2: permission lifecycle and cleanup (R2-M02)
 
 Implementation: `scripts/lib/permissions.mjs` (pure logic over injected read-only reads and one send function),
-wired into `scripts/rfq-live.mjs` (`cleanup()`, `cleanupOnly()`). Tests: `scripts/test/permissions.test.mjs` (34),
+wired into `scripts/rfq-live.mjs` (`cleanup()`, `cleanupOnly()`). Tests: `scripts/test/permissions.test.mjs` (35),
 plus the CLI cleanup tests in `scripts/test/rfq-live-cli.test.mjs`.
 
 ## The two permissions a run can leave behind

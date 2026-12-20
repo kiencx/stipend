@@ -20,7 +20,7 @@ plain `writeFileSync` could truncate the journal.
 - an exclusive lock per journal, never broken automatically; symlinks and hard links refused;
 - the round 1 M-04 behaviour is kept (same signed bytes on retry; new nonce only with proof).
 
-**Tests.** `run-journal.test.mjs` (21), `rfq-live-cli.test.mjs` (22, the real runner against a fake RPC), including
+**Tests.** `run-journal.test.mjs` (22), `rfq-live-cli.test.mjs` (22, the real runner against a fake RPC), including
 the exact round 1 reproduction ("a path relative to another directory is MISSING, not a new empty journal; zero RPC
 calls").
 
@@ -62,7 +62,7 @@ the run's grant.
   a step may follow only its own journaled revoke; re-assessment and live verification after each revoke;
   idempotent; never reports COMPLETE when something is left; pre-existing grants never touched.
 
-**Tests.** `permissions.test.mjs` (34), covering all 16 brief cases plus review additions.
+**Tests.** `permissions.test.mjs` (35), covering all 16 brief cases plus review additions.
 
 ## R2-M03 (Medium): stale `releaseOrder` could free the wrong RFQ's reference
 

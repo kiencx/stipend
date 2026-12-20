@@ -339,6 +339,8 @@ test("journal records broadcastAttempted before the bytes leave", async () => {
 test("final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs", async () => {
   const j = memoryJournal();
   const c = chain();
+  let landed = false; // nothing is on chain until a broadcast is accepted
+  c.client.getReceipt = async (h) => (landed ? { status: "success", transactionHash: h, from: "0xA1", to: "0xS" } : null);
   c.client.broadcast = async (raw) => {
     c.broadcasts.push(raw);
     throw new Error("insufficient funds for gas * price + value");
@@ -348,7 +350,7 @@ test("final review L2: a broadcast refused outright (fatal) is journaled as reje
   assert.equal(j.get("x").raw, undefined, "the refused bytes are dropped, so nothing can re-broadcast them");
   assert.match(j.get("x").reason, /insufficient funds/);
   // A resume (funds topped up) signs again instead of waiting forever on a hash that can never land.
-  c.client.broadcast = async (raw) => void c.broadcasts.push(raw);
+  c.client.broadcast = async (raw) => void (c.broadcasts.push(raw), (landed = true));
   const r = await sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" } });
   assert.equal(r.status, "success");
   assert.equal(c.signed.length, 2);
@@ -367,6 +369,32 @@ test("final review L2: a fatal refusal AFTER an unknown-fate broadcast of the sa
   await assert.rejects(sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" }, opts: { sleep: async () => {} } }), /insufficient funds/);
   assert.equal(j.get("x").status, "signed", "the first copy may be in a mempool: kept as unresolved");
   assert.equal(j.get("x").raw, "raw-5");
+});
+
+test("final review re-review: resume-path rejection voids only bytes that never left; a rejected hash seen on chain is followed", async () => {
+  // Resume of an entry that was signed but never broadcast (crash before the bytes left), refused outright now.
+  const j = memoryJournal({ x: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed", broadcastAttempted: false, intentHash: hashOf({ fn: "x" }) } });
+  const c = chain();
+  c.client.getReceipt = async () => null;
+  c.client.broadcast = async (raw) => {
+    c.broadcasts.push(raw);
+    throw new Error("insufficient funds for gas * price + value");
+  };
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" } }), /insufficient funds/);
+  assert.equal(j.get("x").status, "rejected");
+  assert.equal(j.get("x").raw, undefined);
+  // The same refusal of bytes that MAY have left in the earlier run (broadcastAttempted true) is not voided.
+  const j2 = memoryJournal({ x: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed", broadcastAttempted: true, intentHash: hashOf({ fn: "x" }) } });
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: j2, intent: { fn: "x" } }), /insufficient funds/);
+  assert.equal(j2.get("x").status, "signed");
+  assert.equal(j2.get("x").raw, "raw-5");
+  // A rejected entry whose hash nevertheless has a receipt (a relay fanned the bytes out) is followed, never re-signed.
+  const j3 = memoryJournal({ x: { hash: "ours-5", nonce: 5, status: "rejected", broadcastAttempted: true, intentHash: hashOf({ fn: "x" }) } });
+  const c3 = chain();
+  const r = await sendSafely({ label: "x", client: c3.client, journal: j3, intent: { fn: "x" } });
+  assert.equal(r.transactionHash, "ours-5");
+  assert.deepEqual(c3.signed, [], "no second signature");
+  assert.equal(j3.get("x").status, "mined");
 });
 
 test("a journal file never contains a private key or an RPC URL from the manifest helpers", () => {

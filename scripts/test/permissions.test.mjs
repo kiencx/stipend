@@ -327,6 +327,14 @@ test("final review L2: a revoke refused outright at broadcast (journaled rejecte
   assert.equal(r2.allowance.state, "revoked-by-run");
 });
 
+test("final review re-review: a rejected grant whose hash nevertheless mined counts as the run's grant", async () => {
+  // The grant entry says rejected, but the receipt exists (relay fan-out): it is assessed as mined and revoked.
+  const w = world({ setup: (w) => (w.entries[TOKEN_OPERATOR_GRANT].status = "rejected") });
+  const r = await w.cleanup();
+  assert.equal(r.tokenOperator.state, "revoked-by-run");
+  assert.ok(w.sent.includes("revokeTokenOperator"));
+});
+
 test("unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE", async () => {
   const w = world();
   w.revokeAllowanceError = new TransactionOutcomeUnknown(ALLOWANCE_REVOKE, "0xrevA", "still pending after the timeout");

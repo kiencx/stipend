@@ -14,7 +14,7 @@ Stipend v3's deployment or any production setting. Runner: `scripts/rfq-live.mjs
 4. Checks (no network writes):
    ```sh
    cd contracts && FOUNDRY_PROFILE=unit forge test        # expect 216 passed
-   cd ../scripts && node --test test/*.test.mjs           # expect 101 passed
+   cd ../scripts && node --test test/*.test.mjs           # expect 103 passed
    node --check rfq-live.mjs
    ```
 5. The `.env` file (default `<repo>/.env`, or `--env <file>`) must define `DEPLOYER_PRIVATE_KEY` (owner),

@@ -1,6 +1,10 @@
 # Sealed RFQ hardening, round 2: final handoff
 
-**Status: PENDING FINAL REVIEW.** (Replaced by the final label once the Phase 5 review is recorded.)
+**Status: READY FOR LIVE TESTNET VALIDATION.**
+
+- No Critical or High finding remains; every Medium is fixed; the final independent review returned PASS.
+- Not "ready for V4 integration": the round 2 runner and bytecode have not run on chain 97. A live validation
+  (`10-LIVE-VALIDATION-RUNBOOK.md`) is the remaining gate.
 
 ## Baselines and state
 
@@ -28,7 +32,7 @@ fixed. No transaction was sent; Stipend v3 is untouched; nothing was pushed, mer
 | `scripts/lib/run-journal.mjs` (new) | versioned journal, atomic and exclusive writes, lock, manifest checks, inspection |
 | `scripts/lib/live-safety.mjs` | `sendSafely` with intent binding, two-step broadcast marker, verification hooks; file journal moved out |
 | `scripts/lib/permissions.mjs` (new) | permission assessment and cleanup |
-| `scripts/test/run-journal.test.mjs`, `permissions.test.mjs`, `rfq-live-cli.test.mjs` (new) | 21 + 34 + 22 tests |
+| `scripts/test/run-journal.test.mjs`, `permissions.test.mjs`, `rfq-live-cli.test.mjs` (new) | 22 + 35 + 22 tests |
 | `docs/sealed-rfq-spike.md`, `docs/qa/sealed-rfq-hardening/{ACL-MATRIX,SECURITY-MODEL,ECONOMIC-DESIGN,FINAL-HANDOFF,V4-INTEGRATION-PLAN}.md` | privacy and payment claims corrected, round 2 banners |
 | `docs/qa/sealed-rfq-hardening-round2/` (new) | this report set and sanitized `artifacts/` |
 
@@ -48,15 +52,17 @@ Not changed: Stipend v3 (`contracts/src/Stipend.sol`), its deployment, archived 
 | `9734e3b` | phase 3: sync privacy and payment claims in docs |
 | `77a5e5f` | phase 3: review fixes |
 | `a7c6195` | phase 3: re-review nits |
-| later | phase 6 reports (and any final-review fixes), see `git log` |
+| `ff5a151` | phases 4 and 6: reports, test evidence and live validation runbook |
+| `10245cc` | phase 5: final review fixes (rejected broadcasts, mid-run journal errors, `releaseOrder` guidance) |
+| last | phase 5: re-review Info fixes and final status (the commit containing this file; see `git log -1`) |
 
 ## Findings
 
 | ID | Severity | Status | Fix | Tests |
 |---|---|---|---|---|
-| R2-H01 | High | Fixed | journal path, modes, fail-closed, atomic, lock (`03-RUNNER-SAFETY.md`) | 21 + 22 |
+| R2-H01 | High | Fixed | journal path, modes, fail-closed, atomic, lock (`03-RUNNER-SAFETY.md`) | 22 + 22 |
 | R2-M01 | Medium | Fixed | manifest, chain check, intent binding (`03-RUNNER-SAFETY.md` §3) | in the same files |
-| R2-M02 | Medium | Fixed | `permissions.mjs` (`05-PERMISSION-LIFECYCLE.md`) | 34 |
+| R2-M02 | Medium | Fixed | `permissions.mjs` (`05-PERMISSION-LIFECYCLE.md`) | 35 |
 | R2-M03 | Medium | Fixed | `releaseOrder(orderRef, expectedRfqId)` | 11 |
 | R2-L01 | Low | Fixed (behaviour change) | settle checks every invited seller | 2 |
 | R2-L02 | Low | Fixed (docs, tests) | price floor documented | 2 |
@@ -74,8 +80,8 @@ Full tables: `01-REVIEW-FINDINGS.md`.
 | `cd contracts && FOUNDRY_PROFILE=unit forge test` | 216 passed, 0 failed, 0 skipped |
 | `cd contracts && forge test --no-match-contract StipendRFQForkTest` (RPC in env) | 239 passed, 0 failed, 0 skipped |
 | `cd contracts && forge test --match-contract StipendRFQForkTest -vv` (RPC in env) | run 1: 12 passed, 1 failed (RPC pruning error; passed on rerun); run 2: 13 passed |
-| `cd scripts && node --test test/*.test.mjs` | 101 passed, 0 failed, 0 skipped |
-| `pnpm test` | SDK 137, web 78, MCP 23, scripts 101: all pass |
+| `cd scripts && node --test test/*.test.mjs` | 103 passed, 0 failed, 0 skipped |
+| `pnpm test` | SDK 137, web 78, MCP 23, scripts 103: all pass |
 | `pnpm typecheck`, `pnpm lint` | pass |
 | `node --check scripts/rfq-live.mjs` and `scripts/lib/*.mjs`; `forge build`; `forge fmt --check` (changed files) | pass |
 
@@ -93,7 +99,14 @@ Fork gas is not real gas. `08-HCU-GAS-BENCHMARK.md`.
 
 ## Independent review
 
-Phase 1 FAIL → PASS, phase 2 PASS, phase 3 PASS; final: see `09-INDEPENDENT-REVIEW.md`.
+| Review | Reviewer | Verdict |
+|---|---|---|
+| Phase 1 (runner) | fresh Claude Opus agent | FAIL (1 Medium) → fixed → PASS |
+| Phase 2 (`releaseOrder`) | fresh Claude Opus agent | PASS (1 Low, fixed) |
+| Phase 3 (privacy, economics) | fresh Claude Opus agent | PASS (6 doc Lows, fixed) → re-review PASS |
+| Phase 5 final, `0975c51..ff5a151` | fresh Claude Opus agent | **PASS** (4 Lows, fixed in `10245cc`) → re-review **PASS** (3 Infos, fixed) |
+
+Details: `09-INDEPENDENT-REVIEW.md`.
 
 ## Risks and limitations
 

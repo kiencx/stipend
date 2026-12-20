@@ -863,10 +863,10 @@ main().then(
       const midRun = Boolean(journal) && Object.values(journal.all()).some((x) => !isVoidEntry(x));
       results.permissions = {
         cleanup: midRun
-          ? "not attempted: journal error after this run journaled transactions. Permissions it granted may be live: check, then run --journal <file> --cleanup-only"
+          ? "not attempted: journal error, and this run's journal already records transactions. Permissions it granted may be live: check, then run --journal <file> --cleanup-only"
           : "not attempted: journal error",
       };
-      if (midRun) console.error(`journal error mid-run: permissions granted by this run may be live. Check the journal (--inspect-journal), then run --journal ${JOURNAL_PATH} --cleanup-only`);
+      if (midRun) console.error(`journal error, and this run's journal already records transactions: permissions it granted may be live. Check the journal (--inspect-journal), then run --journal ${JOURNAL_PATH} --cleanup-only`);
     } else if (e instanceof TransactionOutcomeUnknown) {
       // The run stays resumable: no automatic cleanup while a transaction's fate is unknown.
       results.permissions = { cleanup: "not attempted: outcome unknown. Resolve the journaled transaction, then re-run with --journal (resume) or --journal --cleanup-only" };

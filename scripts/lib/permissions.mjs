@@ -50,8 +50,6 @@ const msg = (e) => String(e?.shortMessage || e?.message || e).slice(0, 300);
  */
 export async function resolveEntry(entry, reads) {
   if (!entry || entry.status === "superseded") return { outcome: "none" };
-  // Refused outright by the node the only time its bytes left the process (sendSafely drops the raw bytes).
-  if (entry.status === "rejected") return { outcome: "never-broadcast", detail: `${entry.hash} was rejected at broadcast: ${entry.reason ?? "fatal"}` };
   try {
     const r = await reads.getReceipt(entry.hash);
     if (r) {
@@ -69,6 +67,9 @@ export async function resolveEntry(entry, reads) {
       return { outcome: "unknown", detail: `nonce ${entry.nonce} is used but its transaction was not found` };
     }
     if (entry.broadcastAttempted === false) return { outcome: "never-broadcast", detail: `${entry.hash} was signed but never broadcast` };
+    // Refused outright by the node the only time its bytes left the process (sendSafely dropped the raw bytes). Only
+    // after the hash and nonce checks above: a hit there (e.g. a relay that fanned the bytes out) wins.
+    if (entry.status === "rejected") return { outcome: "never-broadcast", detail: `${entry.hash} was rejected at broadcast: ${entry.reason ?? "fatal"}` };
     return { outcome: "unknown", detail: `${entry.hash} was broadcast and is neither mined nor pending: it may still land` };
   } catch (e) {
     return { outcome: "unknown", detail: `read failed: ${msg(e)}` };

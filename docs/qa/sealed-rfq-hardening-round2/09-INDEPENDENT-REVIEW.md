@@ -89,4 +89,20 @@ a scratch directory). Fable models were not used. Re-reviews were done by the sa
   requirement documented in the runbook and `05`; the escrow invariant qualified for a token that moves more than
   asked. Not changed (accepted): a transient `readHcu` failure after a transaction mines aborts the run and triggers
   cleanup (safe, costs resumability); the CLI tests skip, visibly, when `contracts/out` is missing.
-- After the fixes: unit 216/216, scripts 101/101, `pnpm test` (137/78/23/101), typecheck and lint pass.
+- After the fixes (`10245cc`): unit 216/216, scripts 101/101, `pnpm test` (137/78/23/101), typecheck and lint pass.
+- **Re-review of `ff5a151..10245cc` (same reviewer): PASS.** It re-ran unit 216/216 and scripts 101/101 and
+  confirmed with its own probe that the `rejected` status never drops or re-signs bytes that may have reached a
+  node (fresh path and resume path, three cases). Three new Info items, all fixed in the next commit:
+  1. a `rejected` entry was voided without looking up its hash (a relay that fans bytes out to several backends
+     could defeat the void): now `sendSafely` and `resolveEntry` check the hash (receipt, pending, nonce) first and
+     follow any hit;
+  2. the "permissions may be live" warning also printed for start-up refusals of a resume whose journal has
+     entries: reworded to "this run's journal already records transactions";
+  3. no unit test for the resume-path rejection: added, with a fan-out case for `sendSafely` and for the cleanup.
+- Final state: scripts 103/103, unit 216/216, `pnpm test` (137/78/23/103), typecheck and lint pass. The last
+  increment is test-covered Info hardening of the runner; it was not sent for a further review round.
+
+## Verdict
+
+Final independent review: **PASS** (no Critical, High or Medium open). The brief's Definition of Done holds; the
+status is **READY FOR LIVE TESTNET VALIDATION**.

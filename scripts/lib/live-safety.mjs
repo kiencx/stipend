@@ -165,6 +165,19 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
         "Its receipt is not reused and nothing is sent.",
     );
   }
+  // A rejected entry is void only if its hash is nowhere to be seen (defence against a relay that fanned the bytes
+  // out to several backends and returned one backend's refusal).
+  if (prior?.status === "rejected" && prior.hash) {
+    let r, pending;
+    try {
+      r = await client.getReceipt(prior.hash);
+      pending = r ? null : await client.getTx(prior.hash);
+    } catch (e) {
+      throw new TransactionOutcomeUnknown(label, prior.hash, `read failed on resume: ${e?.shortMessage || e?.message || e}`);
+    }
+    if (r) return done(prior.hash, prior.nonce, r);
+    if (pending) return await waitFor(prior.hash, prior.nonce);
+  }
   if (prior?.hash && !isVoidEntry(prior)) {
     let r, pending;
     try {

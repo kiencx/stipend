@@ -27,12 +27,12 @@ is in `artifacts/`.
 | RFQ fork suite, run 1 | `cd contracts && forge test --match-contract StipendRFQForkTest -vv` | 12 | 1 (RPC) | 0 | 262 s | `forge-rfq-fork-run1.txt` |
 | RFQ fork, rerun of the failed test | `forge test --match-test test_fork_hcuAndGas -vvvv` (also matches `..._tripwire`) | 2 | 0 | 0 | 93 s | `forge-rfq-fork-rerun-test_fork_hcuAndGas-excerpt.txt` |
 | RFQ fork suite, run 2 | same as run 1 | **13** | 0 | 0 | 262 s | `forge-rfq-fork-run2.txt` |
-| Scripts (`node --test`) | `cd scripts && node --test test/*.test.mjs` | **101** | 0 | 0 | 37 s | `node-scripts-tests.txt` |
+| Scripts (`node --test`) | `cd scripts && node --test test/*.test.mjs` | **103** | 0 | 0 | 36 s | `node-scripts-tests.txt` |
 | of which `live-safety.test.mjs` (round 1, unchanged) | | 24 | 0 | 0 | | |
-| of which `run-journal.test.mjs` (new) | | 21 | 0 | 0 | | |
-| of which `permissions.test.mjs` (new) | | 34 | 0 | 0 | | |
+| of which `run-journal.test.mjs` (new) | | 22 | 0 | 0 | | |
+| of which `permissions.test.mjs` (new) | | 35 | 0 | 0 | | |
 | of which `rfq-live-cli.test.mjs` (new, real runner against a fake RPC) | | 22 | 0 | 0 | | |
-| Workspace tests | `pnpm test` | SDK **137**, web **78**, MCP **23**, scripts **101** | 0 | 0 | 41 s | `pnpm-test.txt` |
+| Workspace tests | `pnpm test` | SDK **137**, web **78**, MCP **23**, scripts **103** | 0 | 0 | 38 s | `pnpm-test.txt` |
 | Typecheck | `pnpm typecheck` | all 6 projects | 0 | | 11 s | `pnpm-typecheck.txt` |
 | Lint | `pnpm lint` | pass | 0 | | 7 s | `pnpm-lint.txt` |
 | Syntax | `node --check scripts/rfq-live.mjs`, and each `scripts/lib/*.mjs` | pass | 0 | | | |
@@ -40,7 +40,7 @@ is in `artifacts/`.
 | Format | `forge fmt --check` on every `.sol` file changed since `0975c51` | pass | | | | |
 
 Counts are per suite and are not added across overlapping runs: the 216 unit tests are inside the 239; the scripts'
-101 appear in both the `node --test` run and `pnpm test`.
+103 appear in both the `node --test` run and `pnpm test`.
 
 **Blocked:** none. **Not run:** live chain tests (no transaction allowed this round); `pnpm test:network`,
 `e2e:testnet`, `web:e2e` (network or browser end-to-end flows outside this scope).
@@ -60,7 +60,7 @@ infrastructure failure, not a code failure. All 38 `BENCH` rows printed in run 1
 | Excluding the RFQ fork suite | 222 | 239 | +17 (same) |
 | RFQ fork | 13 | 13 | 0 |
 | SDK / web / MCP | 137 / 78 / 23 | 137 / 78 / 23 | 0 |
-| Scripts | 24 | 101 | +77 (21 + 34 + 22 new; the 24 unchanged) |
+| Scripts | 24 | 103 | +79 (22 + 35 + 22 new; the 24 unchanged) |
 
 ## Per-suite unit counts
 

@@ -9,523 +9,533 @@ scripts test: TAP version 13
 scripts test: # Subtest: happy path: one signature, one broadcast, one mined transaction
 scripts test: ok 1 - happy path: one signature, one broadcast, one mined transaction
 scripts test:   ---
-scripts test:   duration_ms: 1.212917
+scripts test:   duration_ms: 1.145292
 scripts test:   ...
 scripts test: # Subtest: network error after the node accepted the bytes: same bytes re-sent, never a new nonce
 scripts test: ok 2 - network error after the node accepted the bytes: same bytes re-sent, never a new nonce
 scripts test:   ---
-scripts test:   duration_ms: 0.780542
+scripts test:   duration_ms: 0.670167
 scripts test:   ...
 scripts test: # Subtest: nonce too low because OUR earlier broadcast was mined: no re-send
 scripts test: ok 3 - nonce too low because OUR earlier broadcast was mined: no re-send
 scripts test:   ---
-scripts test:   duration_ms: 0.183625
+scripts test:   duration_ms: 0.194167
 scripts test:   ...
 scripts test: # Subtest: nonce too low because ANOTHER transaction used the nonce: rebuilt once with the next nonce
 scripts test: ok 4 - nonce too low because ANOTHER transaction used the nonce: rebuilt once with the next nonce
 scripts test:   ---
-scripts test:   duration_ms: 0.207542
+scripts test:   duration_ms: 0.205292
 scripts test:   ...
 scripts test: # Subtest: replacement underpriced: waits until the other transaction is mined, then rebuilds
 scripts test: ok 5 - replacement underpriced: waits until the other transaction is mined, then rebuilds
 scripts test:   ---
-scripts test:   duration_ms: 0.27425
+scripts test:   duration_ms: 0.334666
 scripts test:   ...
 scripts test: # Subtest: already known: waits on the known hash
 scripts test: ok 6 - already known: waits on the known hash
 scripts test:   ---
-scripts test:   duration_ms: 0.166458
+scripts test:   duration_ms: 0.217583
 scripts test:   ...
 scripts test: # Subtest: receipt timeout while still pending: TransactionOutcomeUnknown, nothing re-sent
 scripts test: ok 7 - receipt timeout while still pending: TransactionOutcomeUnknown, nothing re-sent
 scripts test:   ---
-scripts test:   duration_ms: 0.480917
+scripts test:   duration_ms: 1.062458
 scripts test:   ...
 scripts test: # Subtest: receipt timeout and the transaction vanished: TransactionOutcomeUnknown, no new nonce
 scripts test: ok 8 - receipt timeout and the transaction vanished: TransactionOutcomeUnknown, no new nonce
 scripts test:   ---
-scripts test:   duration_ms: 0.565708
+scripts test:   duration_ms: 0.565417
 scripts test:   ...
 scripts test: # Subtest: RPC down for every broadcast attempt: waits on the hash instead of rebuilding
 scripts test: ok 9 - RPC down for every broadcast attempt: waits on the hash instead of rebuilding
 scripts test:   ---
-scripts test:   duration_ms: 1.978625
+scripts test:   duration_ms: 1.464625
 scripts test:   ...
 scripts test: # Subtest: a failed read while deciding whose transaction holds the nonce aborts instead of rebuilding
 scripts test: ok 10 - a failed read while deciding whose transaction holds the nonce aborts instead of rebuilding
 scripts test:   ---
-scripts test:   duration_ms: 0.492625
+scripts test:   duration_ms: 0.56075
 scripts test:   ...
 scripts test: # Subtest: lagging RPC: our lost broadcast was mined, the reads are a block behind: no second transaction
 scripts test: ok 11 - lagging RPC: our lost broadcast was mined, the reads are a block behind: no second transaction
 scripts test:   ---
-scripts test:   duration_ms: 0.228458
+scripts test:   duration_ms: 0.215834
 scripts test:   ...
 scripts test: # Subtest: lagging RPC and the taker of the nonce cannot be found: TransactionOutcomeUnknown, no rebuild
 scripts test: ok 12 - lagging RPC and the taker of the nonce cannot be found: TransactionOutcomeUnknown, no rebuild
 scripts test:   ---
-scripts test:   duration_ms: 0.121458
+scripts test:   duration_ms: 0.152125
 scripts test:   ...
 scripts test: # Subtest: a lost broadcast whose nonce was provably taken by a foreign transaction is rebuilt once
 scripts test: ok 13 - a lost broadcast whose nonce was provably taken by a foreign transaction is rebuilt once
 scripts test:   ---
-scripts test:   duration_ms: 0.109542
+scripts test:   duration_ms: 0.120916
 scripts test:   ...
 scripts test: # Subtest: resume: a journaled transaction whose nonce another transaction took is superseded, then rebuilt
 scripts test: ok 14 - resume: a journaled transaction whose nonce another transaction took is superseded, then rebuilt
 scripts test:   ---
-scripts test:   duration_ms: 0.114375
+scripts test:   duration_ms: 0.117917
 scripts test:   ...
 scripts test: # Subtest: resume: a failed read is TransactionOutcomeUnknown (no send, no cleanup trigger)
 scripts test: ok 15 - resume: a failed read is TransactionOutcomeUnknown (no send, no cleanup trigger)
 scripts test:   ---
-scripts test:   duration_ms: 0.085667
+scripts test:   duration_ms: 0.087417
 scripts test:   ...
 scripts test: # Subtest: flaky receipt reads while waiting are tolerated
 scripts test: ok 16 - flaky receipt reads while waiting are tolerated
 scripts test:   ---
-scripts test:   duration_ms: 0.098084
+scripts test:   duration_ms: 0.097458
 scripts test:   ...
 scripts test: # Subtest: resume from the journal: a mined operation is not sent again
 scripts test: ok 17 - resume from the journal: a mined operation is not sent again
 scripts test:   ---
-scripts test:   duration_ms: 0.067375
+scripts test:   duration_ms: 0.056458
 scripts test:   ...
 scripts test: # Subtest: resume from the journal: an unknown signed transaction is re-broadcast with the same bytes
 scripts test: ok 18 - resume from the journal: an unknown signed transaction is re-broadcast with the same bytes
 scripts test:   ---
-scripts test:   duration_ms: 0.0575
+scripts test:   duration_ms: 0.057375
 scripts test:   ...
 scripts test: # Subtest: dry run and fatal errors
 scripts test: ok 19 - dry run and fatal errors
 scripts test:   ---
-scripts test:   duration_ms: 0.230917
+scripts test:   duration_ms: 0.275958
 scripts test:   ...
 scripts test: # Subtest: classifySendError
 scripts test: ok 20 - classifySendError
 scripts test:   ---
-scripts test:   duration_ms: 0.050334
+scripts test:   duration_ms: 0.052583
 scripts test:   ...
 scripts test: # Subtest: refusal: PASS only for NotEntitledError about the expected account, handle and contract
 scripts test: ok 21 - refusal: PASS only for NotEntitledError about the expected account, handle and contract
 scripts test:   ---
-scripts test:   duration_ms: 0.269917
+scripts test:   duration_ms: 0.205375
 scripts test:   ...
 scripts test: # Subtest: refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS
 scripts test: ok 22 - refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS
 scripts test:   ---
-scripts test:   duration_ms: 0.355416
+scripts test:   duration_ms: 0.324167
 scripts test:   ...
 scripts test: # Subtest: refusal: the on-chain ACL must agree
 scripts test: ok 23 - refusal: the on-chain ACL must agree
 scripts test:   ---
-scripts test:   duration_ms: 0.05225
+scripts test:   duration_ms: 0.050584
 scripts test:   ...
 scripts test: # Subtest: sanitize removes keys and RPC credentials
 scripts test: ok 24 - sanitize removes keys and RPC credentials
 scripts test:   ---
-scripts test:   duration_ms: 0.143875
+scripts test:   duration_ms: 0.133917
 scripts test:   ...
 scripts test: # Subtest: temporary grant created by this run + allowance: both revoked, verified, COMPLETE
 scripts test: ok 25 - temporary grant created by this run + allowance: both revoked, verified, COMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 4.661542
+scripts test:   duration_ms: 3.0585
 scripts test:   ...
 scripts test: # Subtest: cleanup-only resumed twice: idempotent, the second run sends nothing and is COMPLETE
 scripts test: ok 26 - cleanup-only resumed twice: idempotent, the second run sends nothing and is COMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 0.857625
+scripts test:   duration_ms: 0.420167
 scripts test:   ...
 scripts test: # Subtest: existing (pre-existing) token operator grant: never revoked
 scripts test: ok 27 - existing (pre-existing) token operator grant: never revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.426667
+scripts test:   duration_ms: 0.77975
 scripts test:   ...
 scripts test: # Subtest: grant transaction reverted: nothing to revoke for it; the allowance is still cleaned
 scripts test: ok 28 - grant transaction reverted: nothing to revoke for it; the allowance is still cleaned
 scripts test:   ---
-scripts test:   duration_ms: 0.44625
+scripts test:   duration_ms: 0.664875
 scripts test:   ...
 scripts test: # Subtest: grant receipt temporarily missing (still pending): nothing sent at all (nonce safety), INCOMPLETE; later COMPLETE
 scripts test: ok 29 - grant receipt temporarily missing (still pending): nothing sent at all (nonce safety), INCOMPLETE; later COMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 0.429041
+scripts test:   duration_ms: 0.402333
 scripts test:   ...
 scripts test: # Subtest: grant journaled but never broadcast: not granted, nothing revoked for it
 scripts test: ok 30 - grant journaled but never broadcast: not granted, nothing revoked for it
 scripts test:   ---
-scripts test:   duration_ms: 0.241167
+scripts test:   duration_ms: 0.164958
 scripts test:   ...
 scripts test: # Subtest: grant dropped (its nonce provably taken by another transaction): not granted
 scripts test: ok 31 - grant dropped (its nonce provably taken by another transaction): not granted
 scripts test:   ---
-scripts test:   duration_ms: 0.971833
+scripts test:   duration_ms: 0.710125
 scripts test:   ...
 scripts test: # Subtest: grant broadcast with an unknown fate and its nonce used, taker not found: unresolved, nothing sent
 scripts test: ok 32 - grant broadcast with an unknown fate and its nonce used, taker not found: unresolved, nothing sent
 scripts test:   ---
-scripts test:   duration_ms: 0.170625
+scripts test:   duration_ms: 0.15625
 scripts test:   ...
 scripts test: # Subtest: createAllowance reverted: no allowance to revoke; the token operator is still revoked
 scripts test: ok 33 - createAllowance reverted: no allowance to revoke; the token operator is still revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.683916
+scripts test:   duration_ms: 0.488
 scripts test:   ...
 scripts test: # Subtest: createAllowance receipt missing (may still land): the token step is assessed and reported but NOT sent
 scripts test: ok 34 - createAllowance receipt missing (may still land): the token step is assessed and reported but NOT sent
 scripts test:   ---
-scripts test:   duration_ms: 0.455167
+scripts test:   duration_ms: 0.347417
 scripts test:   ...
 scripts test: # Subtest: missing AllowanceCreated event: MANUAL for the allowance, the token operator is still revoked
 scripts test: ok 35 - missing AllowanceCreated event: MANUAL for the allowance, the token operator is still revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.1785
+scripts test:   duration_ms: 0.245208
 scripts test:   ...
 scripts test: # Subtest: an AllowanceCreated event for another agent is not the run's allowance: MANUAL, not revoked
 scripts test: ok 36 - an AllowanceCreated event for another agent is not the run's allowance: MANUAL, not revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.138667
+scripts test:   duration_ms: 0.135541
 scripts test:   ...
 scripts test: # Subtest: allowance already revoked (by the owner): nothing sent for it
 scripts test: ok 37 - allowance already revoked (by the owner): nothing sent for it
 scripts test:   ---
-scripts test:   duration_ms: 0.291
+scripts test:   duration_ms: 0.243792
 scripts test:   ...
 scripts test: # Subtest: owner externally EXTENDED the grant after the run: left alone, MANUAL_CLEANUP_REQUIRED
 scripts test: ok 38 - owner externally EXTENDED the grant after the run: left alone, MANUAL_CLEANUP_REQUIRED
 scripts test:   ---
-scripts test:   duration_ms: 0.151542
+scripts test:   duration_ms: 0.141792
 scripts test:   ...
 scripts test: # Subtest: owner externally REPLACED the grant (revoke then a new grant, same block as ours): left alone, MANUAL
 scripts test: ok 39 - owner externally REPLACED the grant (revoke then a new grant, same block as ours): left alone, MANUAL
 scripts test:   ---
-scripts test:   duration_ms: 0.102542
+scripts test:   duration_ms: 0.097083
 scripts test:   ...
 scripts test: # Subtest: owner externally revoked the grant: nothing left to revoke, COMPLETE
 scripts test: ok 40 - owner externally revoked the grant: nothing left to revoke, COMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 0.108167
+scripts test:   duration_ms: 0.101834
 scripts test:   ...
 scripts test: # Subtest: the grant expired: nothing to revoke
 scripts test: ok 41 - the grant expired: nothing to revoke
 scripts test:   ---
-scripts test:   duration_ms: 0.086333
+scripts test:   duration_ms: 0.085292
 scripts test:   ...
 scripts test: # Subtest: a grant receipt without the run's OperatorSet event (or another until) is not the run's: MANUAL
 scripts test: ok 42 - a grant receipt without the run's OperatorSet event (or another until) is not the run's: MANUAL
 scripts test:   ---
-scripts test:   duration_ms: 0.353542
+scripts test:   duration_ms: 0.195541
 scripts test:   ...
 scripts test: # Subtest: a grant journaled without the run's prior-state record is never revoked
 scripts test: ok 43 - a grant journaled without the run's prior-state record is never revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.240542
+scripts test:   duration_ms: 0.076875
 scripts test:   ...
 scripts test: # Subtest: cleanup interrupted halfway (allowance revoked, crash before the token revoke): the re-run finishes it
 scripts test: ok 44 - cleanup interrupted halfway (allowance revoked, crash before the token revoke): the re-run finishes it
 scripts test:   ---
-scripts test:   duration_ms: 0.743542
+scripts test:   duration_ms: 0.239333
 scripts test:   ...
 scripts test: # Subtest: final review L2: a revoke refused outright at broadcast (journaled rejected) does not block the cleanup forever
 scripts test: ok 45 - final review L2: a revoke refused outright at broadcast (journaled rejected) does not block the cleanup forever
 scripts test:   ---
-scripts test:   duration_ms: 0.259625
+scripts test:   duration_ms: 0.223875
+scripts test:   ...
+scripts test: # Subtest: final review re-review: a rejected grant whose hash nevertheless mined counts as the run's grant
+scripts test: ok 46 - final review re-review: a rejected grant whose hash nevertheless mined counts as the run's grant
+scripts test:   ---
+scripts test:   duration_ms: 0.112417
 scripts test:   ...
 scripts test: # Subtest: unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
-scripts test: ok 46 - unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
+scripts test: ok 47 - unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 0.131958
+scripts test:   duration_ms: 0.134083
 scripts test:   ...
 scripts test: # Subtest: a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
-scripts test: ok 47 - a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
+scripts test: ok 48 - a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
 scripts test:   ---
-scripts test:   duration_ms: 0.218084
+scripts test:   duration_ms: 0.224
 scripts test:   ...
 scripts test: # Subtest: a reverted revoke is reported MANUAL (not retried forever)
-scripts test: ok 48 - a reverted revoke is reported MANUAL (not retried forever)
+scripts test: ok 49 - a reverted revoke is reported MANUAL (not retried forever)
 scripts test:   ---
-scripts test:   duration_ms: 0.337833
+scripts test:   duration_ms: 0.102083
 scripts test:   ...
 scripts test: # Subtest: the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
-scripts test: ok 49 - the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
+scripts test: ok 50 - the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
 scripts test:   ---
-scripts test:   duration_ms: 0.863625
+scripts test:   duration_ms: 0.148208
 scripts test:   ...
 scripts test: # Subtest: a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
-scripts test: ok 50 - a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
+scripts test: ok 51 - a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
 scripts test:   ---
-scripts test:   duration_ms: 0.408834
+scripts test:   duration_ms: 0.091875
 scripts test:   ...
 scripts test: # Subtest: a lagging RPC whose head is below the grant block: no revoke on a stale view
-scripts test: ok 51 - a lagging RPC whose head is below the grant block: no revoke on a stale view
+scripts test: ok 52 - a lagging RPC whose head is below the grant block: no revoke on a stale view
 scripts test:   ---
-scripts test:   duration_ms: 0.461541
+scripts test:   duration_ms: 0.119709
 scripts test:   ...
 scripts test: # Subtest: cleanup RPC failures: no revoke without evidence, never COMPLETE
-scripts test: ok 52 - cleanup RPC failures: no revoke without evidence, never COMPLETE
+scripts test: ok 53 - cleanup RPC failures: no revoke without evidence, never COMPLETE
 scripts test:   ---
-scripts test:   duration_ms: 1.106
+scripts test:   duration_ms: 1.605333
 scripts test:   ...
 scripts test: # Subtest: a revoke that mined but leaves the permission active is not reported as done
-scripts test: ok 53 - a revoke that mined but leaves the permission active is not reported as done
+scripts test: ok 54 - a revoke that mined but leaves the permission active is not reported as done
 scripts test:   ---
-scripts test:   duration_ms: 0.13475
+scripts test:   duration_ms: 0.158
 scripts test:   ...
 scripts test: # Subtest: --keep-permissions: assessed and reported, nothing sent
-scripts test: ok 54 - --keep-permissions: assessed and reported, nothing sent
+scripts test: ok 55 - --keep-permissions: assessed and reported, nothing sent
 scripts test:   ---
-scripts test:   duration_ms: 0.069792
+scripts test:   duration_ms: 0.079958
 scripts test:   ...
 scripts test: # Subtest: an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
-scripts test: ok 55 - an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
+scripts test: ok 56 - an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
 scripts test:   ---
-scripts test:   duration_ms: 0.113709
+scripts test:   duration_ms: 0.212458
 scripts test:   ...
 scripts test: # Subtest: assessTokenOperator never proposes a revoke without the run's own mined grant
-scripts test: ok 56 - assessTokenOperator never proposes a revoke without the run's own mined grant
+scripts test: ok 57 - assessTokenOperator never proposes a revoke without the run's own mined grant
 scripts test:   ---
-scripts test:   duration_ms: 0.173333
+scripts test:   duration_ms: 0.168666
 scripts test:   ...
 scripts test: # Subtest: review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
-scripts test: ok 57 - review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
+scripts test: ok 58 - review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
 scripts test:   ---
-scripts test:   duration_ms: 0.20725
+scripts test:   duration_ms: 0.172167
 scripts test:   ...
 scripts test: # Subtest: review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
-scripts test: ok 58 - review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
+scripts test: ok 59 - review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
 scripts test:   ---
-scripts test:   duration_ms: 0.104333
+scripts test:   duration_ms: 0.097208
 scripts test:   ...
 packages/sdk test:  RUN  v5.1.2 <repo>/packages/sdk
 scripts test: # Subtest: new run from the repository root, resumed from scripts/ with the printed path: the same journal
-scripts test: ok 59 - new run from the repository root, resumed from scripts/ with the printed path: the same journal
+scripts test: ok 60 - new run from the repository root, resumed from scripts/ with the printed path: the same journal
 scripts test:   ---
-scripts test:   duration_ms: 1494.211042
+scripts test:   duration_ms: 1129.383
 scripts test:   ...
 scripts test: # Subtest: new run from scripts/ (default results directory), resumed from the repository root: the same journal
-scripts test: ok 60 - new run from scripts/ (default results directory), resumed from the repository root: the same journal
+scripts test: ok 61 - new run from scripts/ (default results directory), resumed from the repository root: the same journal
 scripts test:   ---
-scripts test:   duration_ms: 671.945084
+scripts test:   duration_ms: 626.56925
 scripts test:   ...
 scripts test: # Subtest: resume with a valid relative path (relative to the working directory)
-scripts test: ok 61 - resume with a valid relative path (relative to the working directory)
+scripts test: ok 62 - resume with a valid relative path (relative to the working directory)
 scripts test:   ---
-scripts test:   duration_ms: 1042.704875
+scripts test:   duration_ms: 933.147417
 scripts test:   ...
 scripts test: # Subtest: the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
-scripts test: ok 62 - the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
+scripts test: ok 63 - the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
 scripts test:   ---
-scripts test:   duration_ms: 767.172291
+scripts test:   duration_ms: 585.789542
 scripts test:   ...
 packages/sdk test:  Test Files  7 passed (7)
 packages/sdk test:       Tests  137 passed (137)
-packages/sdk test:    Start at  12:16:51
-packages/sdk test:    Duration  4.30s (import 63%, tests 35%, transform 2%)
+packages/sdk test:    Start at  12:25:18
+packages/sdk test:    Duration  4.03s (import 58%, tests 40%, transform 2%)
 packages/sdk test: Done
 scripts test: # Subtest: missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
-scripts test: ok 63 - missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
+scripts test: ok 64 - missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
 scripts test:   ---
-scripts test:   duration_ms: 3198.475875
+scripts test:   duration_ms: 2858.413375
 scripts test:   ...
 scripts test: # Subtest: --cleanup-only without a journal is refused (and never creates one)
-scripts test: ok 64 - --cleanup-only without a journal is refused (and never creates one)
+scripts test: ok 65 - --cleanup-only without a journal is refused (and never creates one)
 scripts test:   ---
-scripts test:   duration_ms: 595.473458
+scripts test:   duration_ms: 484.75325
 scripts test:   ...
 scripts test: # Subtest: valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
-scripts test: ok 65 - valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
+scripts test: ok 66 - valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
 scripts test:   ---
-scripts test:   duration_ms: 702.829375
+scripts test:   duration_ms: 587.913916
 scripts test:   ...
 scripts test: # Subtest: wrong chain: a new run and a cleanup-only stop before any journal or write
-scripts test: ok 66 - wrong chain: a new run and a cleanup-only stop before any journal or write
+scripts test: ok 67 - wrong chain: a new run and a cleanup-only stop before any journal or write
 scripts test:   ---
-scripts test:   duration_ms: 1242.91625
+scripts test:   duration_ms: 1134.127292
 scripts test:   ...
 scripts test: # Subtest: wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
-scripts test: ok 67 - wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
+scripts test: ok 68 - wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
 scripts test:   ---
-scripts test:   duration_ms: 2496.951125
+scripts test:   duration_ms: 2367.49575
 scripts test:   ...
 scripts test: # Subtest: different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
-scripts test: ok 68 - different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
+scripts test: ok 69 - different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
 scripts test:   ---
-scripts test:   duration_ms: 1454.766
+scripts test:   duration_ms: 1394.717834
 scripts test:   ...
 scripts test: # Subtest: concurrent runners on one journal: the second is refused while the first runs; the lock is released after
-scripts test: ok 69 - concurrent runners on one journal: the second is refused while the first runs; the lock is released after
+scripts test: ok 70 - concurrent runners on one journal: the second is refused while the first runs; the lock is released after
 scripts test:   ---
-scripts test:   duration_ms: 9801.878542
+scripts test:   duration_ms: 9651.591917
 scripts test:   ...
 scripts test: # Subtest: a lock left by a crashed runner is never broken automatically
-scripts test: ok 70 - a lock left by a crashed runner is never broken automatically
+scripts test: ok 71 - a lock left by a crashed runner is never broken automatically
 scripts test:   ---
-scripts test:   duration_ms: 603.432875
+scripts test:   duration_ms: 580.148459
 scripts test:   ...
 scripts test: # Subtest: dry run of a new run: no journal, no seller key file, nothing signed
-scripts test: ok 71 - dry run of a new run: no journal, no seller key file, nothing signed
+scripts test: ok 72 - dry run of a new run: no journal, no seller key file, nothing signed
 scripts test:   ---
-scripts test:   duration_ms: 301.986
+scripts test:   duration_ms: 295.6135
 scripts test:   ...
 scripts test: # Subtest: dry run of a resume checks the journal read-only (no lock, nothing signed)
-scripts test: ok 72 - dry run of a resume checks the journal read-only (no lock, nothing signed)
+scripts test: ok 73 - dry run of a resume checks the journal read-only (no lock, nothing signed)
 scripts test:   ---
-scripts test:   duration_ms: 607.11325
+scripts test:   duration_ms: 563.03725
 scripts test:   ...
 scripts test: # Subtest: --inspect-journal lists entries without signed bytes, without keys or network
-scripts test: ok 73 - --inspect-journal lists entries without signed bytes, without keys or network
+scripts test: ok 74 - --inspect-journal lists entries without signed bytes, without keys or network
 scripts test:   ---
-scripts test:   duration_ms: 228.037333
+scripts test:   duration_ms: 228.848458
 scripts test:   ...
 scripts test: # Subtest: results files hold a repository-relative or redacted journal path, never an absolute local path
-scripts test: ok 74 - results files hold a repository-relative or redacted journal path, never an absolute local path
+scripts test: ok 75 - results files hold a repository-relative or redacted journal path, never an absolute local path
 scripts test:   ---
-scripts test:   duration_ms: 336.273292
+scripts test:   duration_ms: 302.46025
 scripts test:   ...
 scripts test: # Subtest: unknown arguments and a flag without its value are refused before anything
-scripts test: ok 75 - unknown arguments and a flag without its value are refused before anything
+scripts test: ok 76 - unknown arguments and a flag without its value are refused before anything
 scripts test:   ---
-scripts test:   duration_ms: 498.375166
+scripts test:   duration_ms: 451.299541
 scripts test:   ...
 scripts test: # Subtest: review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
-scripts test: ok 76 - review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
+scripts test: ok 77 - review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
 scripts test:   ---
-scripts test:   duration_ms: 864.415542
+scripts test:   duration_ms: 791.271125
 scripts test:   ...
 scripts test: # Subtest: review M1: an error carrying local paths and the host name is redacted in the results file
-scripts test: ok 77 - review M1: an error carrying local paths and the host name is redacted in the results file
+scripts test: ok 78 - review M1: an error carrying local paths and the host name is redacted in the results file
 scripts test:   ---
-scripts test:   duration_ms: 302.748042
+scripts test:   duration_ms: 297.665917
 scripts test:   ...
 scripts test: # Subtest: review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
-scripts test: ok 78 - review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
+scripts test: ok 79 - review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
 scripts test:   ---
-scripts test:   duration_ms: 9959.25275
+scripts test:   duration_ms: 9964.698583
 scripts test:   ...
 scripts test: # Subtest: cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
-scripts test: ok 79 - cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
+scripts test: ok 80 - cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
 scripts test:   ---
-scripts test:   duration_ms: 1157.840875
+scripts test:   duration_ms: 1044.41175
 scripts test:   ...
 scripts test: # Subtest: the runner's journal holds no private key and no RPC URL
-scripts test: ok 80 - the runner's journal holds no private key and no RPC URL
+scripts test: ok 81 - the runner's journal holds no private key and no RPC URL
 scripts test:   ---
-scripts test:   duration_ms: 324.440208
+scripts test:   duration_ms: 299.14625
 scripts test:   ...
 scripts test: # Subtest: path: a new run gets an absolute path, whatever the working directory
-scripts test: ok 81 - path: a new run gets an absolute path, whatever the working directory
+scripts test: ok 82 - path: a new run gets an absolute path, whatever the working directory
 scripts test:   ---
-scripts test:   duration_ms: 0.905416
+scripts test:   duration_ms: 1.060334
 scripts test:   ...
 scripts test: # Subtest: path: the printed absolute path resumes the same file from any directory
-scripts test: ok 82 - path: the printed absolute path resumes the same file from any directory
+scripts test: ok 83 - path: the printed absolute path resumes the same file from any directory
 scripts test:   ---
-scripts test:   duration_ms: 0.595625
+scripts test:   duration_ms: 0.093208
 scripts test:   ...
 scripts test: # Subtest: path: a relative --journal is resolved against the working directory (as typed)
-scripts test: ok 83 - path: a relative --journal is resolved against the working directory (as typed)
+scripts test: ok 84 - path: a relative --journal is resolved against the working directory (as typed)
 scripts test:   ---
-scripts test:   duration_ms: 0.401458
+scripts test:   duration_ms: 0.391291
 scripts test:   ...
 scripts test: # Subtest: resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
-scripts test: ok 84 - resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
+scripts test: ok 85 - resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
 scripts test:   ---
-scripts test:   duration_ms: 3.350458
+scripts test:   duration_ms: 2.983458
 scripts test:   ...
 scripts test: # Subtest: legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
-scripts test: ok 85 - legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
+scripts test: ok 86 - legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
 scripts test:   ---
-scripts test:   duration_ms: 1.480125
+scripts test:   duration_ms: 0.918708
 scripts test:   ...
 scripts test: # Subtest: manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
-scripts test: ok 86 - manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
+scripts test: ok 87 - manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
 scripts test:   ---
-scripts test:   duration_ms: 0.415459
+scripts test:   duration_ms: 0.254541
 scripts test:   ...
 scripts test: # Subtest: manifest: a journal of another configuration is refused before anything (resume and cleanup)
-scripts test: ok 87 - manifest: a journal of another configuration is refused before anything (resume and cleanup)
+scripts test: ok 88 - manifest: a journal of another configuration is refused before anything (resume and cleanup)
 scripts test:   ---
-scripts test:   duration_ms: 9.985833
+scripts test:   duration_ms: 9.825792
 scripts test:   ...
 scripts test: # Subtest: create is exclusive: a second new run with the same path is refused, the first journal is kept
-scripts test: ok 88 - create is exclusive: a second new run with the same path is refused, the first journal is kept
+scripts test: ok 89 - create is exclusive: a second new run with the same path is refused, the first journal is kept
 scripts test:   ---
-scripts test:   duration_ms: 16.713208
+scripts test:   duration_ms: 15.760667
 scripts test:   ...
 scripts test: # Subtest: interrupted journal persistence: the old journal stays intact and valid, the write throws
-scripts test: ok 89 - interrupted journal persistence: the old journal stays intact and valid, the write throws
+scripts test: ok 90 - interrupted journal persistence: the old journal stays intact and valid, the write throws
 scripts test:   ---
-scripts test:   duration_ms: 40.826125
+scripts test:   duration_ms: 38.863208
 scripts test:   ...
 scripts test: # Subtest: a write that does not read back identically is a persistence failure
-scripts test: ok 90 - a write that does not read back identically is a persistence failure
+scripts test: ok 91 - a write that does not read back identically is a persistence failure
 scripts test:   ---
-scripts test:   duration_ms: 6.017667
+scripts test:   duration_ms: 7.449875
 scripts test:   ...
 scripts test: # Subtest: no broadcast when the journal cannot persist the signed transaction
-scripts test: ok 91 - no broadcast when the journal cannot persist the signed transaction
+scripts test: ok 92 - no broadcast when the journal cannot persist the signed transaction
 scripts test:   ---
-scripts test:   duration_ms: 10.509292
+scripts test:   duration_ms: 11.184125
 scripts test:   ...
 scripts test: # Subtest: lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
-scripts test: ok 92 - lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
+scripts test: ok 93 - lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
 scripts test:   ---
-scripts test:   duration_ms: 13.549334
+scripts test:   duration_ms: 9.67075
 scripts test:   ...
 scripts test: # Subtest: intent: a journaled entry with the same label but another intent is refused before any read or send
-scripts test: ok 93 - intent: a journaled entry with the same label but another intent is refused before any read or send
+scripts test: ok 94 - intent: a journaled entry with the same label but another intent is refused before any read or send
 scripts test:   ---
-scripts test:   duration_ms: 0.35275
+scripts test:   duration_ms: 0.340167
 scripts test:   ...
 scripts test: # Subtest: intent: journaled bytes that are not this account's call to the target are never re-broadcast
-scripts test: ok 94 - intent: journaled bytes that are not this account's call to the target are never re-broadcast
+scripts test: ok 95 - intent: journaled bytes that are not this account's call to the target are never re-broadcast
 scripts test:   ---
-scripts test:   duration_ms: 0.115375
+scripts test:   duration_ms: 0.113333
 scripts test:   ...
 scripts test: # Subtest: intent: a receipt from another account or contract is never accepted (journal unchanged)
-scripts test: ok 95 - intent: a receipt from another account or contract is never accepted (journal unchanged)
+scripts test: ok 96 - intent: a receipt from another account or contract is never accepted (journal unchanged)
 scripts test:   ---
-scripts test:   duration_ms: 0.153
+scripts test:   duration_ms: 0.151542
 scripts test:   ...
 scripts test: # Subtest: journal records broadcastAttempted before the bytes leave
-scripts test: ok 96 - journal records broadcastAttempted before the bytes leave
+scripts test: ok 97 - journal records broadcastAttempted before the bytes leave
 scripts test:   ---
-scripts test:   duration_ms: 0.187542
+scripts test:   duration_ms: 0.185625
 scripts test:   ...
 scripts test: # Subtest: final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs
-scripts test: ok 97 - final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs
+scripts test: ok 98 - final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs
 scripts test:   ---
-scripts test:   duration_ms: 0.356166
+scripts test:   duration_ms: 0.382167
 scripts test:   ...
 scripts test: # Subtest: final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected
-scripts test: ok 98 - final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected
+scripts test: ok 99 - final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected
 scripts test:   ---
-scripts test:   duration_ms: 0.133792
+scripts test:   duration_ms: 0.135208
+scripts test:   ...
+scripts test: # Subtest: final review re-review: resume-path rejection voids only bytes that never left; a rejected hash seen on chain is followed
+scripts test: ok 100 - final review re-review: resume-path rejection voids only bytes that never left; a rejected hash seen on chain is followed
+scripts test:   ---
+scripts test:   duration_ms: 0.209333
 scripts test:   ...
 scripts test: # Subtest: a journal file never contains a private key or an RPC URL from the manifest helpers
-scripts test: ok 99 - a journal file never contains a private key or an RPC URL from the manifest helpers
+scripts test: ok 101 - a journal file never contains a private key or an RPC URL from the manifest helpers
 scripts test:   ---
-scripts test:   duration_ms: 12.402375
+scripts test:   duration_ms: 12.528125
 scripts test:   ...
 scripts test: # Subtest: interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
-scripts test: ok 100 - interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
+scripts test: ok 102 - interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
 scripts test:   ---
-scripts test:   duration_ms: 212.183208
+scripts test:   duration_ms: 215.6745
 scripts test:   ...
 scripts test: # Subtest: review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
-scripts test: ok 101 - review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
+scripts test: ok 103 - review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
 scripts test:   ---
-scripts test:   duration_ms: 0.214042
+scripts test:   duration_ms: 0.365167
 scripts test:   ...
-scripts test: 1..101
-scripts test: # tests 101
+scripts test: 1..103
+scripts test: # tests 103
 scripts test: # suites 0
-scripts test: # pass 101
+scripts test: # pass 103
 scripts test: # fail 0
 scripts test: # cancelled 0
 scripts test: # skipped 0
 scripts test: # todo 0
-scripts test: # duration_ms 38782.681
+scripts test: # duration_ms 36677.251167
 scripts test: Done
 apps/web test$ vitest run
 packages/mcp test$ vitest run
@@ -533,12 +543,12 @@ packages/mcp test:  RUN  v5.1.2 <repo>/packages/mcp
 apps/web test:  RUN  v5.1.2 <repo>/apps/web
 packages/mcp test:  Test Files  2 passed (2)
 packages/mcp test:       Tests  23 passed (23)
-packages/mcp test:    Start at  12:17:29
-packages/mcp test:    Duration  1.23s (import 90%, tests 5%, transform 4%, worker 1%)
+packages/mcp test:    Start at  12:25:55
+packages/mcp test:    Duration  1.06s (import 90%, tests 6%, transform 4%, worker 1%)
 packages/mcp test: Done
 apps/web test:  Test Files  15 passed (15)
 apps/web test:       Tests  78 passed (78)
-apps/web test:    Start at  12:17:29
-apps/web test:    Duration  1.22s (import 89%, tests 5%, transform 5%, worker 1%)
+apps/web test:    Start at  12:25:55
+apps/web test:    Duration  1.06s (import 89%, tests 5%, transform 4%, worker 1%)
 apps/web test: Done
-pnpm test  38.54s user 14.72s system 130% cpu 40.705 total
+pnpm test  35.68s user 12.79s system 126% cpu 38.313 total
