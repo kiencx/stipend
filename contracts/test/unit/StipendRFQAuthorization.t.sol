@@ -208,7 +208,8 @@ contract StipendRFQAuthorizationTest is StipendRFQTestBase {
         assertEq(none.operator(), address(0));
     }
 
-    /// @dev A seller that quoted, is revoked, and becomes the operator: it cannot settle its way to a payout.
+    /// @dev A seller that quoted, is revoked, and becomes the operator: it cannot settle its way to a payout. What
+    ///      stops it is the approval epoch (the revoke), checked before the defence-in-depth operator check.
     function test_H01_revokedSellerRotatedToOperator_cannotBePaid() public {
         uint256 rfqId = _openQuote3(30e6, 20e6, 25e6);
         _approve(s[1], false);
@@ -318,6 +319,27 @@ contract StipendRFQAuthorizationTest is StipendRFQTestBase {
         vm.warp(block.timestamp + 1 hours);
         _settleExpectRevert(other, abi.encodeWithSelector(StipendRFQ.AllowanceRebound.selector, other));
         _assertNothingMoved(a);
+    }
+
+    /// @dev Review L-1: an RFQ cut off by a re-bind refuses new quotes too (it could never settle).
+    function test_H02_rebindAlsoStopsQuotes() public {
+        uint256 rfqId = _open(3, StipendRFQ.Pricing.FirstPrice);
+        vm.prank(owner);
+        rfq.bindAllowance(allowanceId);
+        (externalEuint64 h, bytes memory proof) = encryptUint64(5e6, address(rfq), s[0]);
+        vm.prank(s[0]);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.AllowanceRebound.selector, rfqId));
+        rfq.submitQuote(rfqId, h, proof);
+        assertFalse(rfq.isSellerAuthorized(rfqId, 7), "out of range is false, not a panic");
+    }
+
+    /// @dev Review I-4: with Stipend's allowlist on and the escrow not on it, no RFQ can be opened.
+    function test_H02_allowlistWithoutTheEscrowRefusesOpen() public {
+        vm.prank(owner);
+        stipend.setAllowlistEnabled(allowanceId, true);
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(StipendRFQ.AllowanceNotUsable.selector, allowanceId));
+        _openRaw(rfq, _sellers(2), uint48(block.timestamp + 1 hours), StipendRFQ.Pricing.FirstPrice);
     }
 
     function test_H02_settleBy() public {

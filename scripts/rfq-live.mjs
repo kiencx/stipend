@@ -255,7 +255,7 @@ async function main() {
   const deadline = head.timestamp + 180n;
   results.deadline = deadline;
   for (const p of plan) {
-    const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), p.pricing, keccak256(toHex(`spec ${p.name}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);
+    const rcpt = await send(operator, { address: RFQ, abi: rfqAbi, functionName: "openRfq", args: [sellers.map((s) => s.address), Number(deadline), Number(deadline + 3600n), p.pricing, keccak256(toHex(`spec ${p.name}`))] }, `operator: openRfq ${p.name} (${p.pricing === SP ? "second" : "first"} price)`);
     p.rfqId = parseEventLogs({ abi: rfqAbi, logs: rcpt.logs, eventName: "RfqOpened" })[0].args.rfqId;
   }
 

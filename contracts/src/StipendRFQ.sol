@@ -131,11 +131,14 @@ contract StipendRFQ is ZamaBscConfig {
     error AllowanceRebound(uint256 rfqId);
     error InvalidSettleBy(uint48 settleBy);
     error SettlementExpired(uint256 rfqId, uint48 settleBy);
-    /// @notice The seller was revoked (possibly re-approved since) after the RFQ was opened, or is now the owner or
-    ///         the operator. The RFQ must be cancelled and quoted again without it.
+    /// @notice The seller was revoked (possibly re-approved since) after the RFQ was opened. The RFQ must be
+    ///         cancelled and quoted again without it. (The check also refuses a seller equal to the owner or the
+    ///         current operator; `setSellers`/`setOperator` already make that impossible: defence in depth.)
     error SellerNotAuthorized(uint256 rfqId, address seller);
-    /// @notice `who` (the operator or a seller) is a Stipend viewer of the allowance: it would see the caps and the
-    ///         receipts. Remove the viewer (old grants stay) or change roles first.
+    /// @notice `who` (the operator or a seller) is a CURRENT Stipend viewer of the allowance: it would be granted
+    ///         every new receipt and cap. Recoverable: remove the viewer, then rotate the caps (`updateCaps`), because
+    ///         ACL grants are permanent and a removed viewer keeps the caps it was given. Stipend's viewer history is
+    ///         not readable on chain, so a FORMER viewer is not detected here (owner's responsibility, documented).
     error RoleOverlap(address who);
     error InvalidSellerCount(uint256 count);
     error SellerNotApproved(address seller);
@@ -269,6 +272,7 @@ contract StipendRFQ is ZamaBscConfig {
     function submitQuote(uint256 rfqId, externalEuint64 encQuote, bytes calldata inputProof) external {
         Request storage r = _open(rfqId);
         if (block.timestamp >= r.deadline) revert DeadlinePassed(rfqId, r.deadline);
+        if (r.bindingEpoch != bindingEpoch) revert AllowanceRebound(rfqId); // can never settle: refuse early
         uint256 i = _sellerIndex(r, rfqId, msg.sender);
         _checkSeller(r, rfqId, i);
         if (inputProof.length == 0) revert EmptyProof();
@@ -292,8 +296,9 @@ contract StipendRFQ is ZamaBscConfig {
     ///         to every seller that quoted `isWinner ? received : 0`. Reverts (and the RFQ stays open) if Stipend
     ///         refuses publicly (paused, revoked, expired, payment limit reached, operator missing), if the RFQ's
     ///         allowance binding was replaced, if `settleBy` has passed, or if a seller that quoted is no longer
-    ///         authorized (revoked, now the owner or operator, or a Stipend viewer). The last three are final: cancel
-    ///         the RFQ and quote again. Stipend's caps, tripwire and period are those in force AT SETTLEMENT: the RFQ
+    ///         authorized (revoked), or if the operator or a seller that quoted is a current Stipend viewer. A
+    ///         replaced binding, an expired `settleBy` and a revoked seller are final (cancel and quote again); a
+    ///         viewer overlap is recoverable (`removeViewer`). Stipend's caps, tripwire and period are those in force AT SETTLEMENT: the RFQ
     ///         reserves no budget at open, and a settlement after a period rollover is charged to the new period.
     /// @dev No branch depends on an encrypted value. The only public branches are on the number of quotes and the
     ///      pricing mode, both public. With a single quote there is no second price: the sole seller is paid its
@@ -361,7 +366,7 @@ contract StipendRFQ is ZamaBscConfig {
     ///         open, and neither the owner nor the current operator). Viewer overlap is checked at settle.
     function isSellerAuthorized(uint256 rfqId, uint256 i) external view returns (bool) {
         Request storage r = _existing(rfqId);
-        return _sellerAuthorized(r, i);
+        return i < r.sellers.length && _sellerAuthorized(r, i);
     }
 
     /// @notice Encrypted handles of an RFQ. Quotes: decryptable only by their own seller (context: this contract).
@@ -413,6 +418,9 @@ contract StipendRFQ is ZamaBscConfig {
         if (id == 0) revert AllowanceNotBound();
         Stipend.AllowanceInfo memory info = stipend.getAllowance(id);
         if (info.revoked || info.paused || settleBy > info.expiry) revert AllowanceNotUsable(id);
+        // With Stipend's merchant allowlist on, this contract (the escrow merchant) must be on it, else every settle
+        // reverts. The owner can still change the allowlist later; settle then reverts publicly (MerchantNotAllowed).
+        if (info.allowlistEnabled && !stipend.isMerchantAllowed(id, address(this))) revert AllowanceNotUsable(id);
         address[] memory viewers = stipend.getViewers(id);
         _checkNotViewer(operator, viewers);
 
