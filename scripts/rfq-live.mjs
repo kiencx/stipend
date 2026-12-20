@@ -28,8 +28,8 @@
 // pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
 //
 // Transactions (finding M-04): each one is signed locally, its hash journaled, then broadcast; a retry re-sends the
-// SAME signed bytes. A new nonce is used only once it is proven that another transaction took the old one and
-// ours is neither mined nor pending. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
+// SAME signed bytes. A new nonce is used only when another transaction took the old one: our bytes never reached
+// a node (every broadcast was answered), or the transaction found on chain at that account and nonce is not ours. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
 // instead of re-sending: inspect the hash, then re-run with the same --journal.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -151,8 +151,18 @@ async function readHcu(blockNumber) {
 }
 
 if (!DRY_RUN) mkdirSync(dirname(JOURNAL_PATH), { recursive: true });
-const journal = DRY_RUN ? { get: () => undefined, set: () => {} } : fileJournal(JOURNAL_PATH, { existsSync, readFileSync, writeFileSync });
+const journal = DRY_RUN ? { get: () => undefined, set: () => {}, all: () => ({}) } : fileJournal(JOURNAL_PATH, { existsSync, readFileSync, writeFileSync });
+// A journal whose run already revoked its allowance or operator grant cannot be resumed (it would continue against
+// revoked permissions): start a new run instead.
+if (Object.keys(journal.all()).some((k) => k.startsWith("cleanup:"))) {
+  throw new Error("this journal's run already ran its cleanup: start a new run (without --journal)");
+}
+const journaled = (label) => {
+  const e = journal.get(label);
+  return Boolean(e) && e.status !== "superseded";
+};
 
+const NONCE_SEARCH_BLOCKS = 20_000n;
 const notFound = (e, cls) => e instanceof cls || e?.name === cls.name;
 
 // The minimal client sendSafely needs, for one account and one request. `sign` prepares (gas, fees) and signs
@@ -184,6 +194,25 @@ function txClient(account, req, deploy) {
         if (notFound(e, TransactionNotFoundError)) return null;
         throw e;
       }),
+    // The mined transaction of this account that used `nonce`: the first block (binary search over the last
+    // NONCE_SEARCH_BLOCKS) where the account's nonce exceeds it, then that block's transaction from the account
+    // with that nonce. null if the node does not show the nonce as used (lag), so no rebuild happens.
+    findNonceTx: async (nonce) => {
+      const head = await pub.getBlockNumber();
+      const countAt = (blockNumber) => pub.getTransactionCount({ address: account.address, blockNumber });
+      if ((await countAt(head)) <= nonce) return null;
+      let lo = head > NONCE_SEARCH_BLOCKS ? head - NONCE_SEARCH_BLOCKS : 0n; // countAt(lo) <= nonce must hold
+      if ((await countAt(lo)) > nonce) return null;
+      let hi = head; // countAt(hi) > nonce
+      while (hi - lo > 1n) {
+        const mid = (lo + hi) / 2n;
+        if ((await countAt(mid)) > nonce) hi = mid;
+        else lo = mid;
+      }
+      const block = await pub.getBlock({ blockNumber: hi, includeTransactions: true });
+      const tx = block.transactions.find((t) => t.from.toLowerCase() === account.address.toLowerCase() && Number(t.nonce) === nonce);
+      return tx?.hash ?? null;
+    },
   };
 }
 
@@ -293,7 +322,7 @@ async function main() {
   const RFQ = deployRcpt.contractAddress;
   results.addresses.rfq = RFQ;
   const claimLabel = "faucet.claim (owner, +100 cUSDCMock)";
-  let claimDue = Boolean(journal.get(claimLabel)); // journaled: follow it, whatever the faucet says now
+  let claimDue = journaled(claimLabel); // journaled: follow it, whatever the faucet says now
   if (!claimDue) {
     try {
       await pub.simulateContract({ address: FAUCET, abi: faucetAbi, functionName: "claim", account: owner.address });
@@ -306,7 +335,7 @@ async function main() {
   // The token operator grant: a pre-existing one is used as is and never revoked; one made here is temporary
   // (until now + 1 day) and revoked at the end unless --keep-permissions.
   const grantLabel = "cUSDCMock.setOperator(Stipend v3, now+1d)";
-  const grantJournaled = Boolean(journal.get(grantLabel)); // a resumed run: the grant is ours even if now visible
+  const grantJournaled = journaled(grantLabel); // a resumed run: the grant is ours even if now visible
   const operatorNow = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] });
   if (grantJournaled || !operatorNow) {
     const until = BigInt(Math.floor(Date.now() / 1000) + 86400);
@@ -346,8 +375,10 @@ async function main() {
     { name: "B", pricing: SP, quotes: [700n, 650n, 800n], winner: 1, paid: 0n },
     { name: "C", pricing: SP, quotes: [300n, 350n, 290n], winner: 2, paid: 0n },
   ].map((p) => ({ ...p, quotes: p.quotes.map((q) => (q * U) / 100n), paid: (p.paid * U) / 100n }));
-  // The deadline is part of the openRfq calldata: a resumed run reuses the journaled one.
-  const deadline = journal.get("_deadline") ? BigInt(journal.get("_deadline")) : (await pub.getBlock()).timestamp + 180n;
+  // The deadline is part of the openRfq calldata: a resumed run reuses the journaled one, but only if an openRfq
+  // with it was journaled (otherwise a fresh deadline).
+  const openJournaled = Object.keys(journal.all()).some((k) => k.startsWith("operator: openRfq") && journaled(k));
+  const deadline = openJournaled && journal.get("_deadline") ? BigInt(journal.get("_deadline")) : (await pub.getBlock()).timestamp + 180n;
   journal.set("_deadline", deadline.toString());
   results.deadline = deadline;
   for (const p of plan) {

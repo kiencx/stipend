@@ -40,7 +40,7 @@ function fakeChain({ startNonce = 5 } = {}) {
   };
   c.addForeign = (nonce, { mined }) => {
     if (mined) {
-      c.mined.set(`foreign-${nonce}`, { status: "success" });
+      c.mined.set(`foreign-${nonce}`, { status: "success", transactionHash: `foreign-${nonce}`, nonce });
       c.latest = Math.max(c.latest, nonce + 1);
     } else c.pool.set(`foreign-${nonce}`, nonce);
   };
@@ -64,6 +64,11 @@ function fakeChain({ startNonce = 5 } = {}) {
     },
     getReceipt: async (hash) => c.mined.get(hash) ?? null,
     getTx: async (hash) => (c.pool.has(hash) ? { hash } : null),
+    findNonceTx: async (nonce) => {
+      if (c.latest <= nonce) return null;
+      for (const [hash, r] of c.mined) if (r.nonce === nonce) return hash;
+      return null;
+    },
   };
   c.opts = {
     pollMs: 1,
@@ -188,9 +193,62 @@ test("a failed read while deciding whose transaction holds the nonce aborts inst
     throw new Error("HTTP request failed. Status: 503");
   };
   const j = memoryJournal();
-  await assert.rejects(sendSafely({ label: "deploy", client: c.client, journal: j, opts: c.opts }), /503/);
+  await assert.rejects(
+    sendSafely({ label: "deploy", client: c.client, journal: j, opts: c.opts }),
+    (e) => e instanceof TransactionOutcomeUnknown && /503/.test(e.message),
+  );
   assert.deepEqual(c.signed, [5], "no second signature");
   assert.equal(j.get("deploy").status, "signed", "the journal still holds the transaction for a resume");
+});
+
+test("lagging RPC: our lost broadcast was mined, the reads are a block behind: no second transaction", async () => {
+  const c = fakeChain();
+  c.behaviour.push((raw, hash, nonce) => {
+    c.pool.set(hash, nonce); // reached the mempool...
+    throw new Error("fetch failed: ECONNRESET"); // ...the response was lost
+  });
+  const real = c.client.getReceipt;
+  let lag = 2; // the receipt reads hit a backend one block behind, twice
+  c.client.getReceipt = async (h) => (lag-- > 0 ? null : real(h));
+  await sendSafely({ label: "fund", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.deepEqual(ours(c), ["ours-5"], "exactly one funding transaction lands");
+  assert.deepEqual(c.signed, [5]);
+});
+
+test("lagging RPC and the taker of the nonce cannot be found: TransactionOutcomeUnknown, no rebuild", async () => {
+  const c = fakeChain();
+  c.behaviour.push((raw, hash, nonce) => {
+    c.pool.set(hash, nonce);
+    throw new Error("socket hang up");
+  });
+  c.client.getReceipt = async () => null; // a backend that never sees the receipt
+  c.client.findNonceTx = async () => null;
+  await assert.rejects(
+    sendSafely({ label: "openRfq A", client: c.client, journal: memoryJournal(), opts: c.opts }),
+    TransactionOutcomeUnknown,
+  );
+  assert.deepEqual(c.signed, [5]);
+});
+
+test("a lost broadcast whose nonce was provably taken by a foreign transaction is rebuilt once", async () => {
+  const c = fakeChain();
+  c.behaviour.push((raw, hash, nonce) => {
+    c.addForeign(nonce, { mined: true }); // a sharer of the key wins the nonce; our bytes are rejected...
+    throw new Error("socket hang up"); // ...but we never hear about it
+  });
+  await sendSafely({ label: "deploy", client: c.client, journal: memoryJournal(), opts: c.opts });
+  assert.deepEqual(c.signed, [5, 6]);
+  assert.deepEqual(ours(c), ["ours-6"]);
+});
+
+test("resume: a journaled transaction whose nonce another transaction took is superseded, then rebuilt", async () => {
+  const c = fakeChain();
+  c.addForeign(5, { mined: true });
+  const j = memoryJournal({ fund: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed" } });
+  await sendSafely({ label: "fund", client: c.client, journal: j, opts: c.opts });
+  assert.deepEqual(c.signed, [6]);
+  assert.deepEqual(ours(c), ["ours-6"]);
+  assert.equal(j.get("fund").hash, "ours-6");
 });
 
 test("flaky receipt reads while waiting are tolerated", async () => {
@@ -266,6 +324,7 @@ test("refusal: PASS only for NotEntitledError about the expected account, handle
   assert.equal(classifyRefusal({ ok: false, error: notEntitled({ account: undefined }) }, exp).verdict, "INCONCLUSIVE");
   assert.equal(classifyRefusal({ ok: false, error: notEntitled({ encryptedValue: "" }) }, exp).verdict, "INCONCLUSIVE");
   assert.equal(classifyRefusal({ ok: true, value: 5n }, exp).verdict, "FAIL");
+  assert.equal(classifyRefusal({ ok: true, value: undefined }, exp).verdict, "INCONCLUSIVE");
 });
 
 test("refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS", () => {

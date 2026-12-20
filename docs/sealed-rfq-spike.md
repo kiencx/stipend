@@ -91,7 +91,7 @@ facts listed below to the parties listed.
 
 | Party | ACL (can decrypt) | Learns by inference or from public data | Does not learn |
 |---|---|---|---|
-| Winning seller, paid, **second price** | Its own quote and payout (= p2) | That it won, and the **exact second-lowest quote**. With k = 2, that quote is the single rival's, and the rival's identity is public (the only other seller that quoted). With k = 3 it learns one rival's quote but not which rival. Also that p2 fit within the caps at settlement. | The third quote, the caps |
+| Winning seller, paid, **second price** | Its own quote and payout (= max(p2, 1 unit): the price floor) | That it won, and the **exact second-lowest quote** (a payout of exactly 1 unit may also mean p2 = 0). With k = 2, that quote is the single rival's, and the rival's identity is public (the only other seller that quoted). With k = 3 it learns one rival's quote but not which rival. Also that p2 fit within the caps at settlement. | The third quote, the caps |
 | Winning seller, paid, first price | Its own quote and payout (= its own quote, or 1 unit if it quoted 0: the price floor) | That it won, and that its quote fit within the caps | Any other quote |
 | Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or, before hardening phase 3, it won with a quote of 0 (since phase 3 the paid price is never below 1 unit, even for a winning quote of 0, see `docs/qa/sealed-rfq-hardening/ECONOMIC-DESIGN.md`). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
 | The only seller that quoted (k = 1) | Its quote and payout | That it was alone (`quoteCount` is public). A 0 means refusal. | |
@@ -290,9 +290,12 @@ node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json   # spen
 ```
 
 The live runner (hardening phase 4) signs each transaction locally and journals its hash before broadcasting it
-(`scripts/results/journal/`, git-ignored). A retry re-sends the same signed bytes; a new nonce is used only when
-another transaction provably took the old one. A receipt that does not arrive stops the run instead of re-sending:
-re-run with `--journal <file>` to resume without a duplicate deployment, funding, allowance or `openRfq`. Results go
+(`scripts/results/journal/`, git-ignored). A retry re-sends the same signed bytes. A new nonce is used only when
+another transaction took the old one: either no broadcast of our bytes was lost (each got a definite answer), or the
+transaction found on chain at that account and nonce is not ours; a lagging RPC read is never taken as "not ours".
+Without that proof, or when a receipt does not arrive, the run stops (`TransactionOutcomeUnknown`) instead of
+re-sending: re-run with `--journal <file>` to resume without a duplicate deployment, funding, allowance or
+`openRfq`. A journal whose run already ran its cleanup cannot be resumed. Results go
 to a new `scripts/results/rfq-live-<timestamp>.json` (the archived `rfq-live.json` is never overwritten), with
 sanitized errors and no keys or RPC URL. A token operator grant that existed before the run is used and left alone;
 one the run makes, and the run's allowance, are revoked at the end (`--keep-permissions` keeps them).

@@ -7,8 +7,10 @@
 //   2. sendSafely (finding M-04): one logical operation is never re-sent with a NEW nonce while the fate of an
 //      earlier signed transaction for it is unknown. Each transaction is signed locally first, so its hash is
 //      known and journaled before broadcast; a retry re-broadcasts the SAME signed bytes (same nonce and hash,
-//      so idempotent). A new nonce is used only after proving that the old nonce went to ANOTHER transaction and
-//      that ours is neither mined nor pending.
+//      so idempotent). A new nonce is used only when the old nonce went to ANOTHER transaction: either our bytes
+//      never reached a node (every broadcast of them got a definite answer), or the transaction that took the nonce
+//      was found on chain (account + nonce) and its hash is not ours. Reads from a lagging, load-balanced RPC are
+//      therefore never taken as "not ours"; when there is no proof the run stops (TransactionOutcomeUnknown).
 
 // ---------------------------------------------------------------------------------------------------------------
 // Error sanitizing
@@ -48,7 +50,10 @@ const TRANSIENT =
  * @returns {{verdict: "PASS"|"FAIL"|"INCONCLUSIVE", reason: string}}
  */
 export function classifyRefusal(outcome, expected) {
-  if (outcome.ok) return { verdict: "FAIL", reason: "decryption succeeded: the account is entitled" };
+  if (outcome.ok) {
+    if (outcome.value === undefined) return { verdict: "INCONCLUSIVE", reason: "decryption returned no value for the handle" };
+    return { verdict: "FAIL", reason: "decryption succeeded: the account is entitled" };
+  }
   const e = outcome.error;
   if (isNotEntitled(e)) {
     if (missing(e.encryptedValue) || missing(e.account) || missing(e.contractAddress)) {
@@ -106,7 +111,9 @@ const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {object} p
  * @param {string} p.label  Unique, stable name of the logical operation (the journal key).
  * @param {object} p.client {getPendingNonce(), getLatestNonce(), sign(nonce) -> {raw, hash}, broadcast(raw),
- *                          getReceipt(hash) -> receipt|null, getTx(hash) -> tx|null}
+ *                          getReceipt(hash) -> receipt|null, getTx(hash) -> tx|null,
+ *                          findNonceTx(nonce) -> hash of the MINED transaction of this account with this nonce, or
+ *                          null if the node does not show the nonce as used yet}
  * @param {object} p.journal {get(label), set(label, entry)}: persisted BEFORE every broadcast.
  * @param {object} [p.opts] {receiptTimeoutMs, pollMs, maxRebuilds, maxRebroadcasts, dryRun, sleep, now}
  * @returns {Promise<object>} the receipt (status may be "reverted": the caller decides)
@@ -123,33 +130,56 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
   } = opts;
   if (dryRun) throw new Error(`${label}: --dry-run, nothing is broadcast`);
 
-  // Resume: a journaled transaction for this operation is followed to its end, never replaced.
+  // Resume: a journaled transaction for this operation is followed to its end. It is replaced only with proof
+  // that another transaction took its nonce (it may have reached a node in the earlier run).
   const prior = journal.get(label);
   if (prior?.hash && prior.status !== "superseded") {
     const r = await client.getReceipt(prior.hash);
     if (r) return done(prior.hash, prior.nonce, r);
-    if (!(await client.getTx(prior.hash)) && prior.raw) await broadcastOnce(prior.raw); // same bytes: idempotent
-    return await waitFor(prior.hash, prior.nonce);
+    if ((await client.getTx(prior.hash)) || !prior.raw) return await waitFor(prior.hash, prior.nonce);
+    const outcome = await broadcastOnce(prior.raw); // same bytes: idempotent
+    if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(prior.hash, prior.nonce);
+    const mine = await resolveTakenNonce(prior.hash, prior.nonce, outcome, true);
+    if (mine) return mine;
   }
 
   for (let rebuilds = 0; ; rebuilds++) {
     const nonce = await client.getPendingNonce();
     const { raw, hash } = await client.sign(nonce);
     journal.set(label, { hash, nonce, raw, status: "signed" });
-    const outcome = await broadcastOnce(raw);
+    let mayHaveArrived = false; // set when a broadcast of these bytes had an unknown fate
+    const outcome = await broadcastOnce(raw, () => (mayHaveArrived = true));
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(hash, nonce);
-
-    // The nonce is taken. By our own transaction (an earlier broadcast that did arrive)? These reads must
-    // succeed: a failed read propagates (the journal keeps the transaction) instead of being taken as "not ours".
-    let r = await client.getReceipt(hash);
-    if (r) return done(hash, nonce, r);
-    if (await client.getTx(hash)) return await waitFor(hash, nonce);
-    if (outcome === "replacement-underpriced") await waitNonceConsumed(nonce);
-    r = await client.getReceipt(hash);
-    if (r) return done(hash, nonce, r);
-    // Proven: another transaction consumed the nonce and ours is neither mined nor pending. Safe to rebuild.
-    journal.set(label, { hash, nonce, status: "superseded" });
+    const mine = await resolveTakenNonce(hash, nonce, outcome, mayHaveArrived);
+    if (mine) return mine;
     if (rebuilds + 1 >= maxRebuilds) throw new Error(`${label}: nonce taken by other transactions ${rebuilds + 1} times`);
+  }
+
+  // The nonce of our signed transaction is taken. Returns the receipt if the taker is ours; null once it is PROVEN
+  // that another transaction took it (the journal entry is then superseded); throws TransactionOutcomeUnknown when
+  // neither can be established (including any failed read).
+  async function resolveTakenNonce(hash, nonce, outcome, mayHaveArrived) {
+    try {
+      const r = await client.getReceipt(hash);
+      if (r) return done(hash, nonce, r);
+      if (await client.getTx(hash)) return await waitFor(hash, nonce);
+      if (outcome === "replacement-underpriced") await waitNonceConsumed(nonce);
+      if (mayHaveArrived) {
+        // Our bytes may be on chain while this RPC backend lags: find who took the nonce.
+        const taker = await client.findNonceTx(nonce);
+        if (!taker) throw new TransactionOutcomeUnknown(label, hash, `nonce ${nonce} is taken but its transaction was not found`);
+        if (taker.toLowerCase() === hash.toLowerCase()) return await waitFor(hash, nonce);
+      } else {
+        // Every broadcast of these bytes was answered (none got lost): they never entered a mempool.
+        const again = await client.getReceipt(hash);
+        if (again) return done(hash, nonce, again);
+      }
+    } catch (e) {
+      if (e instanceof TransactionOutcomeUnknown) throw e;
+      throw new TransactionOutcomeUnknown(label, hash, `read failed while checking who took nonce ${nonce}: ${e?.shortMessage || e?.message || e}`);
+    }
+    journal.set(label, { hash, nonce, status: "superseded" });
+    return null;
   }
 
   function done(hash, nonce, r) {
@@ -157,7 +187,7 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
     return r;
   }
 
-  async function broadcastOnce(raw) {
+  async function broadcastOnce(raw, onUnknown = () => {}) {
     for (let i = 0; i < maxRebroadcasts; i++) {
       try {
         await client.broadcast(raw);
@@ -166,6 +196,7 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
         const kind = classifySendError(e);
         if (kind === "fatal") throw e;
         if (kind !== "unknown") return kind;
+        onUnknown(); // the bytes may have reached a node
         await sleep(pollMs); // unknown fate: re-send the SAME bytes
       }
     }
