@@ -7,6 +7,7 @@ import { Logo } from "./logo";
 import { cx } from "./ui";
 
 const NAV = [
+  { href: "/procurement", label: "Procurement" },
   { href: "/leak-lab", label: "Leak Lab" },
   { href: "/app", label: "Owner console" },
   { href: "/app/agent", label: "Demo agent" },
@@ -40,7 +41,7 @@ export function SiteHeader() {
           <ConnectButton align="right" />
         </div>
       </div>
-      {/* Fits 375 px wide phones (about 355 px of links); narrower screens scroll it sideways. */}
+      {/* Compact mobile nav scrolls smoothly sideways on narrow phones without overflowing the page. */}
       <nav aria-label="Main (compact)" className="flex justify-between gap-0.5 overflow-x-auto border-t border-line/60 px-2 py-2 sm:justify-start sm:gap-1 sm:px-3 lg:hidden">
         {NAV.map((n) => (
           <Link

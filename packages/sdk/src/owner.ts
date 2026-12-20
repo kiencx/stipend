@@ -71,7 +71,7 @@ export interface StipendOwner {
   /** `token.setOperator(stipend, 0)`: Stipend can no longer move any of the owner's funds (all allowances). */
   removeOperator(): Promise<TxResult>;
   /** Encrypts both caps under one proof and creates the allowance. */
-  createAllowance(params: CreateAllowanceParams): Promise<TxResult & { id: bigint }>;
+  createAllowance(params: CreateAllowanceParams, hooks?: { beforeSend?: () => void; onSubmitted?: (hash: Hex) => void }): Promise<TxResult & { id: bigint }>;
   updateCaps(id: bigint, caps: { perTxCap: bigint; periodCap: bigint }): Promise<TxResult>;
   pause(id: bigint): Promise<TxResult>;
   unpause(id: bigint): Promise<TxResult>;
@@ -173,7 +173,7 @@ export function createStipendOwner(options: StipendOwnerOptions): StipendOwner {
 
     removeOperator: () => setOperator(0),
 
-    async createAllowance(p) {
+    async createAllowance(p, hooks) {
       if (p.agent === zeroAddress || isAddressEqual(p.agent, address)) throw new ConfigError("agent must be another address");
       if (!Number.isInteger(p.periodSeconds) || p.periodSeconds <= 0 || p.periodSeconds >= 2 ** 32) {
         throw new ConfigError("periodSeconds out of range");
@@ -192,6 +192,7 @@ export function createStipendOwner(options: StipendOwnerOptions): StipendOwner {
           ...(p.gasForAgent ? { value: p.gasForAgent } : {}),
         },
         "createAllowance",
+        hooks,
       );
       const ev = parseEventLogs({ abi: stipendAbi, eventName: "AllowanceCreated", logs: r.receipt.logs }).find((l) =>
         isAddressEqual(l.address, d.stipend),

@@ -16,6 +16,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "scan:keys": "node scripts/scan-keys.mjs",
+    "scan:keys:strict": "node scripts/scan-keys.mjs --strict",
     "seed:ledger": "node scripts/seed-ledger.mjs"
   },
   "dependencies": {

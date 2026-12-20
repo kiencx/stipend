@@ -70,9 +70,17 @@ const TONES: Record<Tone, string> = {
   ink: "border-ink bg-ink text-paper",
 };
 
-export function Badge({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+export function Badge({
+  tone = "neutral",
+  children,
+  className,
+  ...rest
+}: { tone?: Tone; children: ReactNode } & Omit<ComponentProps<"span">, "children">) {
   return (
-    <span className={cx("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]", TONES[tone], className)}>
+    <span
+      {...rest}
+      className={cx("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]", TONES[tone], className)}
+    >
       {children}
     </span>
   );

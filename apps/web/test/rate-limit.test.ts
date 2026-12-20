@@ -10,9 +10,10 @@ describe("per-IP rate limit (per instance)", () => {
   });
 
   it("covers every public API route, each within the platform firewall's 30 per minute or close to it", () => {
-    expect(Object.keys(LIMITS).sort()).toEqual(["catalog", "item", "ledger", "merchant", "seller"]);
+    expect(Object.keys(LIMITS).sort()).toEqual(["catalog", "item", "ledger", "merchant", "procurementDelivery", "seller"]);
     expect(LIMITS.merchant).toBeLessThanOrEqual(30);
     expect(LIMITS.ledger).toBeLessThanOrEqual(30);
+    expect(LIMITS.procurementDelivery).toBeLessThanOrEqual(30);
   });
 
   it("lets the CDN serve the ledger briefly", () => {

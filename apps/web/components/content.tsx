@@ -90,6 +90,7 @@ export function WhoDecryptsTable({ compact }: { compact?: boolean }) {
 export function ContractList() {
   const items: [string, string, string][] = [
     ["Stipend (policy contract, v3)", ADDRESSES.stipend, "Non-upgradeable, no admin. Holds encrypted caps and spending; checks them with FHE."],
+    ["StipendRFQ (sealed procurement, v4 reference)", ADDRESSES.rfq, "Owner-bound sealed-bid RFQ escrow over Stipend v3. Compares up to 3 encrypted quotes and pays the winner inside FHE."],
     ["StipendFaucet", ADDRESSES.faucet, "One transaction: mint USDCMock, wrap into your cUSDCMock balance. Once per 24 h."],
     ["cUSDCMock (ERC-7984, legacy)", ADDRESSES.token, "The confidential test token Stipend pays with. 6 decimals."],
     ["Zama ACL", ADDRESSES.acl, "Who may use or decrypt each ciphertext handle."],

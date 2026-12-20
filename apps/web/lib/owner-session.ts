@@ -45,7 +45,7 @@ export async function withDecryptSteps<T>(ctl: RunControl, account: string, fn: 
   ctl.step("decrypt", "Preparing the decryption request");
   const off = onPermit((acct, phase) => {
     if (acct.toLowerCase() !== account.toLowerCase()) return;
-    if (phase === "requested") ctl.step("permit", "Sign the decryption permit in your wallet (one per contract: Stipend for caps, the token for receipts; reused afterwards)");
+    if (phase === "requested") ctl.step("permit", "Sign the decryption permit in your wallet (one per contract: Stipend, StipendRFQ, or the token; reused afterwards)");
     if (phase === "signed") ctl.step("decrypt2", "Decrypting through the Zama relayer");
   });
   try {

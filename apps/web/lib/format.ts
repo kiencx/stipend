@@ -1,5 +1,6 @@
 // Formatting and parsing helpers. Pure functions (unit tested in test/format.test.ts).
 import { formatUnits, parseUnits } from "viem";
+import { RFQ_CONTRACT_ERRORS } from "@stipend/sdk";
 import { TOKEN_DECIMALS } from "./config";
 
 /** "0x1234…abcd". */
@@ -126,8 +127,9 @@ export function relativeTime(unixSeconds: number, nowSeconds = Math.floor(Date.n
   return d > 0 ? `in ${formatDuration(d)}` : `${formatDuration(-d)} ago`;
 }
 
-/** Plain-language messages for every custom error the app can decode (Stipend and faucet ABIs). */
+/** Plain-language messages for every custom error the app can decode (Stipend, StipendRFQ, and faucet ABIs). */
 export const CONTRACT_ERRORS: Readonly<Record<string, string>> = {
+  ...RFQ_CONTRACT_ERRORS,
   ZeroAddress: "An address is missing (the zero address cannot be used here).",
   UnknownAllowance: "There is no allowance with this id.",
   NotOwner: "Only the wallet that created this allowance can change it.",

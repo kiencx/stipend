@@ -1,0 +1,38 @@
+BENCH|openRfq, 2 sellers|0|0|278108
+BENCH|openRfq, 3 sellers|0|0|309207
+BENCH|submitQuote, first quote|0|0|420386
+BENCH|submitQuote, replacement|0|0|399957
+BENCH|settle 2, FP, paid, winner 0|3468162|1565000|1854168
+BENCH|settle 2, FP, paid, winner 1|3468162|1565000|1854168
+BENCH|settle 2, SP, paid, winner 0|3467162|1565000|1854331
+BENCH|settle 2, SP, paid, winner 1|3467162|1565000|1854331
+BENCH|settle 3, FP, equal quotes|4700196|1988000|2444776
+BENCH|settle 3, SP, equal quotes|5136196|2205000|2484897
+BENCH|settle 3, FP, winning quote 0|4700196|1988000|2444776
+BENCH|settle 2, FP, refused (cap)|3468162|1565000|1854168
+BENCH|settle 3, FP, refused (cap)|4700196|1988000|2444776
+BENCH|settle 3, SP, refused (cap)|5136196|2205000|2484897
+BENCH|settle 3, FP, refused (owner balance)|4700196|1988000|2444776
+BENCH|settle 3, SP, refused (owner balance)|5136196|2205000|2484897
+BENCH|settle 3, SP, fresh escrow, fresh sellers|5136324|2205000|2593877
+BENCH|settle 3, SP, used escrow, used sellers|5136196|2205000|2484897
+BENCH|settle 3, SP, used escrow, fresh sellers|5136292|2205000|2566632
+BENCH|settle 3, FP, used escrow, fresh sellers|4700292|1988000|2526511
+BENCH|settle 3, FP, paid, winner 0|4700196|1988000|2444776
+BENCH|settle 3, FP, paid, winner 1|4700196|1988000|2444776
+BENCH|settle 3, FP, paid, winner 2|4700196|1988000|2444776
+BENCH|settle 3, SP, paid, winner 0|5136196|2205000|2484897
+BENCH|settle 3, SP, paid, winner 1|5136196|2205000|2484897
+BENCH|settle 3, SP, paid, winner 2|5136196|2205000|2484897
+BENCH|settle 3, SP, tripwire off (reference)|5136196|2205000|2484897
+BENCH|settle 3, SP, tripwire on, paid|5161196|2230000|2569382
+BENCH|settle 3, FP, tripwire on, paid|4725196|2013000|2529261
+BENCH|settle 3, SP, tripwire on, trips (cap)|5161196|2230000|2569382
+BENCH|settle 3, SP, tripwire already locked|5161196|2230000|2569382
+BENCH|settle 3, FP, tripwire already locked|4725196|2013000|2529261
+BENCH|settle 3, SP, tripwire on, period rollover|5443196|2230000|2656854
+BENCH|settle 3, SP, period rollover|5298196|2205000|2553835
+BENCH|settle 3, FP, period rollover|4862196|1988000|2513714
+BENCH|settle 3, SP, 3 viewers (max)|5136196|2205000|2689894
+BENCH|settle 3, SP, worst case: fresh escrow + viewers 3 + tripwire + rollover + fresh sellers, paid|5443324|2230000|3123681
+BENCH|settle 3, SP, worst case: viewers 3 + tripwire + rollover + fresh sellers, trips|5443292|2230000|3096436

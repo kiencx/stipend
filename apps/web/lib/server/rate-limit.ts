@@ -19,6 +19,8 @@ export const LIMITS = {
   seller: 12,
   /** /api/leak-lab/item. */
   item: 40,
+  /** /api/procurement/delivery and /api/procurement/delivery/retrieve. */
+  procurementDelivery: 30,
 } as const;
 
 /** The ledger is the same for every visitor: the CDN may serve it for 5 s, and a stale copy for 5 s more while it

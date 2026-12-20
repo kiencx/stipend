@@ -15,6 +15,7 @@ const TOC = [
   ["architecture", "Architecture and the 402 flow"],
   ["integrate", "Integrate the SDK"],
   ["mcp", "Use it from an AI agent (MCP)"],
+  ["v4-procurement", "V4: Confidential AI Procurement"],
   ["leak-lab", "How the Leak Lab works"],
   ["merchant-storage", "Merchant invoices without a database"],
   ["addresses", "Contracts and endpoints"],
@@ -250,6 +251,58 @@ export async function GET(request: Request) {
               The package README has the Claude Desktop configuration and the guardrails in detail. The caps stay encrypted: the server reports
               the allowance&apos;s public state, never the caps, because the agent cannot decrypt them.
             </P>
+          </section>
+
+          <section>
+            <H2 id="v4-procurement">V4: Confidential AI Procurement</H2>
+            <P>
+              <Link href="/procurement" className="underline">Stipend V4</Link> adds sealed-bid multi-supplier procurement on top of the
+              unchanged Stipend V3 contract via <C>StipendRFQ.sol</C> (owner-bound, non-upgradeable, 2–3 approved sellers per RFQ). An AI
+              operator opens an RFQ, collects locally encrypted quotes from competing suppliers, settles the auction inside FHE, and triggers
+              service delivery once the winning seller independently verifies a positive decrypted payout.
+            </P>
+            <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-ink-2">
+              <li>
+                <strong>Encrypted winner selection &amp; pricing:</strong> <C>settle()</C> compares raw encrypted quotes pairwise with{" "}
+                <C>FHE.le</C> (earliest-index tie-breaking), applies a single <C>MIN_PRICE = 1</C> base-unit floor after ranking, defaults to{" "}
+                <strong>first-price</strong> (second-price requires explicit owner opt-in via <C>operatorMaySecondPrice</C>), pays into{" "}
+                <C>StipendRFQ</C> escrow through <C>Stipend.pay()</C> under the encrypted caps and tripwire, and executes one confidential
+                transfer per quoting seller (winning slot receives <C>received</C>; losing slots receive encrypted <C>0</C>).
+              </li>
+              <li>
+                <strong>Three Zama ACL contexts:</strong> (1) <C>Stipend</C> holds caps, spending, and tripwire (owner + viewers); (2){" "}
+                <C>StipendRFQ</C> holds each seller&apos;s quote (that seller only) and post-settlement winner flags (owner only); (3){" "}
+                <C>cUSDCMock</C> holds escrow <C>received</C> (owner + viewers) and each seller&apos;s <C>payout[i]</C> (that seller only —
+                never the owner). The AI operator holds <strong>zero</strong> FHE ACL grants.
+              </li>
+              <li>
+                <strong>Explicit inference &amp; privacy limits:</strong> FHE hides quote amounts, clearing prices, and caps, not public
+                metadata (seller addresses, participation, timing, gas). A winning seller learns its own payout (in second-price mode, the
+                second-lowest quote); a losing seller learns only that its payout is 0 (outbid, lost an index tie, over cap, tripwire locked,
+                or owner balance short). Delivery happens off chain, so observing who delivers reveals the winner to the AI operator. Gas is{" "}
+                <em>not</em> a privacy guarantee (cold/warm storage differs slightly); HCU is outcome-independent.
+              </li>
+              <li>
+                <strong>Measured FHE costs (chain 97 fork &amp; live):</strong> 3-seller first-price + tripwire settles at{" "}
+                <C>4,725,196</C> HCU (<C>2,013,000</C> depth); second-price + tripwire at <C>5,161,196</C>–<C>5,161,292</C> HCU (
+                <C>2,230,000</C> depth, 44.6% of the 5M depth cap); worst-case 3-viewer + period rollover + fresh sellers at <C>5,443,324</C>{" "}
+                HCU (27.2% of the 20M per-tx cap).
+              </li>
+              <li>
+                <strong>MCP procurement tools &amp; trust boundary:</strong> When configured with <C>STIPEND_RFQ_ADDRESS</C> and pre-approved
+                provider profiles, <C>@stipend/mcp</C> exposes seven narrowly scoped tools (<C>stipend_rfq_list_providers</C>,{" "}
+                <C>stipend_rfq_create_request</C>, <C>stipend_rfq_status</C>, <C>stipend_rfq_request_quotes</C>,{" "}
+                <C>stipend_rfq_settle</C>, <C>stipend_rfq_receipt</C>, <C>stipend_rfq_retrieve_service</C>). It refuses owner or seller
+                private keys, strips forbidden plaintext price fields, persists crash-recovery journals by <C>orderRef</C>, and wraps
+                delivered reports in <C>trustBoundary: &quot;untrusted_supplier_data&quot;</C>.
+              </li>
+              <li>
+                <strong>Owner-bound deployment:</strong> The reference contract <C>{ADDRESSES.rfq}</C> is permanently bound to its deployer.
+                Any buyer wallet can deploy its own dedicated <C>StipendRFQ</C> directly from{" "}
+                <Link href="/procurement" className="underline">/procurement</Link>, while suppliers quote and verify payouts on{" "}
+                <Link href="/procurement/seller" className="underline">/procurement/seller</Link>.
+              </li>
+            </ul>
           </section>
 
           <section>

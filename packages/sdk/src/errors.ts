@@ -39,7 +39,18 @@ export type StipendErrorCode =
   // HTTP 402 client
   | "payment_rejected"
   | "payment_delivery"
-  | "merchant_protocol";
+  | "merchant_protocol"
+  // RFQ procurement
+  | "rfq_wrong_owner"
+  | "rfq_wrong_operator"
+  | "rfq_unauthorized_seller"
+  | "rfq_stale_binding"
+  | "rfq_not_ready"
+  | "rfq_expired"
+  | "rfq_duplicate_order"
+  | "rfq_quote_handle_reused"
+  | "rfq_recovery_required"
+  | "rfq_unverified_contract";
 
 export class StipendError extends Error {
   readonly code: StipendErrorCode;

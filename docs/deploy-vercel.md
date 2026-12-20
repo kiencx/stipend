@@ -20,6 +20,10 @@ stateless (signed into the invoice secret), see `/docs#merchant-storage` on the 
 and Leak Lab routes' function bundles (`outputFileTracingIncludes` for `/api/merchant/**` and `/api/leak-lab/**`); the Zama
 packages are `serverExternalPackages`. These routes run on the Node.js runtime with `maxDuration = 60`.
 
+The build runs the web bundle scanner after Next.js. Production uses strict mode and requires configured secrets for value matching. Preview builds run static checks even when secrets are absent.
+
+For V4 report delivery across serverless instances, configure both `KV_REST_API_URL` and `KV_REST_API_TOKEN` on the server. Without them the demo uses process memory. Cold starts or requests routed to different instances can lose reports and replay protection is local to one instance.
+
 ## Environment variables
 
 | Name | Secret | Required | What |

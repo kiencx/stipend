@@ -42,6 +42,12 @@ export function OwnerConsole() {
     const k = loadDemoAgentKey();
     if (k) keep.push(demoAgentAddress(k));
     forgetAccounts(keep);
+    return () => {
+      const unmountKeep: string[] = [];
+      const dk = loadDemoAgentKey();
+      if (dk) unmountKeep.push(demoAgentAddress(dk));
+      forgetAccounts(unmountKeep);
+    };
   }, [address]);
 
   if (!mounted || status === "reconnecting" || (reconnectPending && status !== "connected")) {

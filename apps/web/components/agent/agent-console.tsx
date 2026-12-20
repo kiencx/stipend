@@ -13,7 +13,7 @@ import { useCatalog } from "@/lib/catalog";
 import { ADDRESSES, CHAIN_ID, DEMO_AGENT_GAS, TOKEN_SYMBOL } from "@/lib/config";
 import { clearDemoAgentKey, createDemoAgentKey, demoAgentAddress, demoAgentWalletClient } from "@/lib/demo-agent";
 import { useDemoAgent } from "@/lib/use-demo-agent";
-import { fheFor } from "@/lib/fhe-runtime";
+import { fheFor, forgetAccounts } from "@/lib/fhe-runtime";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
 import { contractErrorMessage, errorMessage, formatBnb, formatDate, formatMs, formatToken, parseTokenInput, currentPeriodPhrase, perPeriodPhrase, shortHex } from "@/lib/format";
 import { trackedWallet, useRefreshAfterTx } from "@/lib/owner-session";
@@ -114,6 +114,7 @@ function NoAgentKey() {
 }
 
 function AgentWorkspace({ agentKey }: { agentKey: Hex }) {
+  const { address: connectedWallet } = useConnection();
   const address = useMemo(() => demoAgentAddress(agentKey), [agentKey]);
   const walletClient = useMemo(() => demoAgentWalletClient(agentKey), [agentKey]);
   const now = useNowSeconds(15_000);
@@ -159,7 +160,14 @@ function AgentWorkspace({ agentKey }: { agentKey: Hex }) {
             </dl>
             <FundGas agent={address} />
             <div className="mt-4 border-t border-line pt-3">
-              <Button size="sm" variant="ghost" onClick={() => clearDemoAgentKey()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  clearDemoAgentKey();
+                  forgetAccounts(connectedWallet ? [connectedWallet] : []);
+                }}
+              >
                 Forget this key
               </Button>
             </div>

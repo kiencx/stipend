@@ -1,0 +1,112 @@
+Compiling 117 files with Solc 0.8.27
+Solc 0.8.27 finished in 10.80s
+Compiler run successful!
+2026-12-20T04:53:47.315286Z ERROR sharedbackend: Failed to send/recv `storage` err=failed to get storage for 0x9Adac873Ae2f737AF011f0778305Cff0B220ac36 at 68112084572609466289679477105146192438334641410994686530328752368412089222262: server returned an error response: error code -32603: overlay block source is being pruned; retry with a fresh reader address=0x9Adac873Ae2f737AF011f0778305Cff0B220ac36 index=68112084572609466289679477105146192438334641410994686530328752368412089222262
+
+Warning: the following cheatcode(s) are deprecated and will be removed in future versions:
+  lastCallGas(): replaced by `lastFrameGas`
+Ran 13 tests for test/fork/StipendRFQFork.t.sol:StipendRFQForkTest
+[PASS] test_fork_bench_core() (gas: 14528152)
+Logs:
+  BENCH|openRfq, 2 sellers|0|0|278108
+  BENCH|openRfq, 3 sellers|0|0|309207
+  BENCH|submitQuote, first quote|0|0|420386
+  BENCH|submitQuote, replacement|0|0|399957
+  BENCH|settle 2, FP, paid, winner 0|3468162|1565000|1854168
+  BENCH|settle 2, FP, paid, winner 1|3468162|1565000|1854168
+  BENCH|settle 2, SP, paid, winner 0|3467162|1565000|1854331
+  BENCH|settle 2, SP, paid, winner 1|3467162|1565000|1854331
+
+[PASS] test_fork_bench_edges() (gas: 28467713)
+Logs:
+  BENCH|settle 3, FP, equal quotes|4700196|1988000|2444776
+  BENCH|settle 3, SP, equal quotes|5136196|2205000|2484897
+  BENCH|settle 3, FP, winning quote 0|4700196|1988000|2444776
+  BENCH|settle 2, FP, refused (cap)|3468162|1565000|1854168
+  BENCH|settle 3, FP, refused (cap)|4700196|1988000|2444776
+  BENCH|settle 3, SP, refused (cap)|5136196|2205000|2484897
+  BENCH|settle 3, FP, refused (owner balance)|4700196|1988000|2444776
+  BENCH|settle 3, SP, refused (owner balance)|5136196|2205000|2484897
+
+[PASS] test_fork_bench_freshness() (gas: 12754946)
+Logs:
+  BENCH|settle 3, SP, fresh escrow, fresh sellers|5136324|2205000|2593877
+  BENCH|settle 3, SP, used escrow, used sellers|5136196|2205000|2484897
+  BENCH|settle 3, SP, used escrow, fresh sellers|5136292|2205000|2566632
+  BENCH|settle 3, FP, used escrow, fresh sellers|4700292|1988000|2526511
+
+[PASS] test_fork_bench_positions() (gas: 22383679)
+Logs:
+  BENCH|settle 3, FP, paid, winner 0|4700196|1988000|2444776
+  BENCH|settle 3, FP, paid, winner 1|4700196|1988000|2444776
+  BENCH|settle 3, FP, paid, winner 2|4700196|1988000|2444776
+  BENCH|settle 3, SP, paid, winner 0|5136196|2205000|2484897
+  BENCH|settle 3, SP, paid, winner 1|5136196|2205000|2484897
+  BENCH|settle 3, SP, paid, winner 2|5136196|2205000|2484897
+
+[PASS] test_fork_bench_tripwireAndRollover() (gas: 36853080)
+Logs:
+  BENCH|settle 3, SP, tripwire off (reference)|5136196|2205000|2484897
+  BENCH|settle 3, SP, tripwire on, paid|5161196|2230000|2569382
+  BENCH|settle 3, FP, tripwire on, paid|4725196|2013000|2529261
+  BENCH|settle 3, SP, tripwire on, trips (cap)|5161196|2230000|2569382
+  BENCH|settle 3, SP, tripwire already locked|5161196|2230000|2569382
+  BENCH|settle 3, FP, tripwire already locked|4725196|2013000|2529261
+  BENCH|settle 3, SP, tripwire on, period rollover|5443196|2230000|2656854
+  BENCH|settle 3, SP, period rollover|5298196|2205000|2553835
+  BENCH|settle 3, FP, period rollover|4862196|1988000|2513714
+
+[PASS] test_fork_bench_viewersAndWorstCase() (gas: 16830699)
+Logs:
+  BENCH|settle 3, SP, 3 viewers (max)|5136196|2205000|2689894
+  BENCH|settle 3, SP, worst case: fresh escrow + viewers 3 + tripwire + rollover + fresh sellers, paid|5443324|2230000|3123681
+  BENCH|settle 3, SP, worst case: viewers 3 + tripwire + rollover + fresh sellers, trips|5443292|2230000|3096436
+
+[PASS] test_fork_budgetBelowEveryQuote_everyoneGetsZero() (gas: 3441732)
+[PASS] test_fork_composesWithDeployedV3() (gas: 22563)
+[PASS] test_fork_firstPrice_fullFlow() (gas: 3401422)
+[FAIL: EvmError: Revert] test_fork_hcuAndGas() (block: 149515999) (gas: 19051178)
+Logs:
+  openRfq (3 sellers): HCU tx: 0
+  openRfq (3 sellers): HCU depth: 0
+  openRfq (3 sellers): gas (cleartext host code, not real): 289067
+  submitQuote: HCU tx: 0
+  submitQuote: HCU depth: 0
+  submitQuote: gas (cleartext host code, not real): 420350
+  settle 3 sellers, second price: HCU tx: 5136196
+  settle 3 sellers, second price: HCU depth: 2205000
+  settle 3 sellers, second price: gas (cleartext host code, not real): 2484893
+  settle 3 sellers, first price: HCU tx: 4700196
+  settle 3 sellers, first price: HCU depth: 1988000
+  settle 3 sellers, first price: gas (cleartext host code, not real): 2444772
+  settle 2 sellers, second price: HCU tx: 3467162
+  settle 2 sellers, second price: HCU depth: 1565000
+  settle 2 sellers, second price: gas (cleartext host code, not real): 1854327
+  settle 2 sellers, first price: HCU tx: 3468162
+  settle 2 sellers, first price: HCU depth: 1565000
+  settle 2 sellers, first price: gas (cleartext host code, not real): 1854164
+  settle 3 sellers, second price, with Stipend period rollover: HCU tx: 5298196
+  settle 3 sellers, second price, with Stipend period rollover: HCU depth: 2205000
+  settle 3 sellers, second price, with Stipend period rollover: gas (cleartext host code, not real): 2553831
+
+[PASS] test_fork_hcu_freshSellers() (gas: 3446876)
+Logs:
+  settle 3 sellers, second price, fresh escrow and sellers: HCU tx: 5136324
+  settle 3 sellers, second price, fresh escrow and sellers: HCU depth: 2205000
+  settle 3 sellers, second price, fresh escrow and sellers: gas (cleartext host code, not real): 2593873
+
+[PASS] test_fork_secondPrice_fullFlow() (gas: 3441675)
+[PASS] test_fork_tripwire() (gas: 7290292)
+Suite result: FAILED. 12 passed; 1 failed; 0 skipped; finished in 249.84s (908.25s CPU time)
+
+Ran 1 test suite in 249.85s (249.84s CPU time): 12 tests passed, 1 failed, 0 skipped (13 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/fork/StipendRFQFork.t.sol:StipendRFQForkTest
+[FAIL: EvmError: Revert] test_fork_hcuAndGas() (block: 149515999) (gas: 19051178)
+
+Encountered a total of 1 failing tests, 12 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+Tip: Run `forge test --debug --match-test <TEST_NAME>` to inspect one failing test in the debugger
+$S/withrpc.sh forge test --match-contract StipendRFQForkTest -vv  31.29s user 4.05s system 13% cpu 4:21.67 total

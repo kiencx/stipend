@@ -1,0 +1,179 @@
+{
+  "chainId": 97,
+  "rfqAddress": "0xD8505C19d13F09D05fa44D1b838557B9fc85898D",
+  "rfqId": 5,
+  "allowanceId": 13,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "tools": [
+    {
+      "event": "result",
+      "time": "2026-12-20T14:46:07.356Z",
+      "k": "listProvidersTool",
+      "ok": true
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:46:25.549Z",
+      "k": "createRequestTool",
+      "ok": true,
+      "id": "5"
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:46:50.847Z",
+      "k": "requestQuotesTool",
+      "ok": true,
+      "id": "5"
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:46:59.042Z",
+      "k": "requestQuotesTool",
+      "ok": true,
+      "id": "5"
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:47:47.797Z",
+      "k": "settleTool",
+      "ok": true,
+      "id": "5",
+      "quotes": 3
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:47:56.693Z",
+      "k": "receiptTool",
+      "ok": true,
+      "id": "5",
+      "quotes": 3
+    },
+    {
+      "event": "result",
+      "time": "2026-12-20T14:48:15.601Z",
+      "k": "retrieveServiceTool",
+      "ok": true,
+      "id": "5",
+      "delivered": true
+    }
+  ],
+  "verification": [
+    {
+      "event": "ownerResult",
+      "time": "2026-12-20T14:48:06.871Z",
+      "rfqId": "5",
+      "escrowReceived": "2400000",
+      "escrowFunded": true,
+      "atPriceFloor": false,
+      "winnerFlags": [
+        {
+          "seller": "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3",
+          "quoted": true,
+          "isWinner": false
+        },
+        {
+          "seller": "0x6bEfDc670E25466205104d1a6397370C9241e090",
+          "quoted": true,
+          "isWinner": true
+        },
+        {
+          "seller": "0x033026ffDb6C488eDe7afdF85A9b761b74D08115",
+          "quoted": true,
+          "isWinner": false
+        }
+      ],
+      "auctionWinner": "0x6bEfDc670E25466205104d1a6397370C9241e090",
+      "floorNote": null
+    },
+    {
+      "event": "delivered",
+      "time": "2026-12-20T14:48:15.413Z",
+      "seller": "0x6bEfDc670E25466205104d1a6397370C9241e090",
+      "id": "5",
+      "title": "BSC Market Intelligence Report — Capital & Credit Flows"
+    },
+    {
+      "event": "sellerVerified",
+      "time": "2026-12-20T14:48:32.788Z",
+      "payout": "2400000"
+    },
+    {
+      "event": "buyerRetrieved",
+      "time": "2026-12-20T14:48:38.836Z",
+      "role": "owner",
+      "storage": "memory",
+      "title": "BSC Market Intelligence Report — Capital & Credit Flows"
+    },
+    {
+      "event": "revoked",
+      "time": "2026-12-20T14:48:39.715Z",
+      "txHash": "0x80c1703a1aee16c42f1b096ec01cdb1cd567cf91a1a1f326d27141d9b27c9a81",
+      "blockNumber": "149595557"
+    },
+    {
+      "event": "nonBuyerDenied",
+      "time": "2026-12-20T14:48:40.219Z",
+      "status": 403
+    },
+    {
+      "event": "verified",
+      "time": "2026-12-20T14:48:41.949Z",
+      "txs": [
+        {
+          "hash": "0x437c34c67221ee96fc7c46576891f846c0489b778169afb296687995d3c67fc9",
+          "block": 149595174,
+          "fee": "73635000000000"
+        },
+        {
+          "hash": "0x02c9be421f7caa2edfb29328ef38c933df7f996b87541efc012b1e038307f131",
+          "block": 149595178,
+          "fee": "20566800000000"
+        },
+        {
+          "hash": "0x630026358c05d8df1d22b7b90118c379ff1ce37a68011800fef8a939e3d96aba",
+          "block": 149595190,
+          "fee": "5271240000000"
+        },
+        {
+          "hash": "0x80c1703a1aee16c42f1b096ec01cdb1cd567cf91a1a1f326d27141d9b27c9a81",
+          "block": 149595557,
+          "fee": "3636120000000"
+        },
+        {
+          "hash": "0xf91d8b3d8c292c0b462fd52886697b9d732089f74b59c373e4871c897502db8e",
+          "block": 149595258,
+          "fee": "42211320000000"
+        },
+        {
+          "hash": "0xfd9ef6e4fc182867c9f2ab1e4045f971934ab4160bf230d9fc4f87a27a0621c2",
+          "block": 149595307,
+          "fee": "42813960000000"
+        },
+        {
+          "hash": "0xbac29ca877484e44512eec18aaaad631506c8db97712ecc3e7cd32d21c9d7bcc",
+          "block": 149595307,
+          "fee": "43111440000000"
+        },
+        {
+          "hash": "0x5ce779128c9a51db05f360d9d96b970c5ac27dfb12562d2467b7796098e5b670",
+          "block": 149595308,
+          "fee": "43397160000000"
+        },
+        {
+          "hash": "0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb",
+          "block": 149595435,
+          "fee": "285903360000000"
+        }
+      ],
+      "feeWei": "560546400000000",
+      "deltas": [
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

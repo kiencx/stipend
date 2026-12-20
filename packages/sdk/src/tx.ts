@@ -2,7 +2,7 @@ import { BaseError, ContractFunctionRevertedError, ExecutionRevertedError, decod
 import type { Abi, Account, Address, Hex, PublicClient, TransactionReceipt, WalletClient } from "viem";
 import { DEFAULT_GAS_PRICE } from "./chain.js";
 import { ConfigError, ContractRevertError, TransactionError } from "./errors.js";
-import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "./generated/abis.js";
+import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi, stipendRfqAbi } from "./generated/abis.js";
 
 /** Everything a role needs to send transactions. */
 export interface Writer {
@@ -25,7 +25,9 @@ export interface SentTransaction {
   readonly receipt: TransactionReceipt;
 }
 
-const ALL_ERRORS = [...stipendAbi, ...stipendFaucetAbi, ...confidentialTokenAbi].filter((x) => x.type === "error") as Abi;
+const ALL_ERRORS = [...stipendAbi, ...stipendFaucetAbi, ...confidentialTokenAbi, ...stipendRfqAbi].filter(
+  (x) => x.type === "error",
+) as Abi;
 
 export function accountOf(walletClient: WalletClient): Account {
   const account = walletClient.account;
@@ -78,7 +80,7 @@ export async function sendContract(
   w: Writer,
   req: WriteRequest,
   label: string,
-  hooks: { onSubmitted?: (hash: Hex) => void } = {},
+  hooks: { beforeSend?: () => void; onSubmitted?: (hash: Hex) => void } = {},
 ): Promise<SentTransaction> {
   const account = accountOf(w.walletClient);
   const base = {
@@ -94,6 +96,7 @@ export async function sendContract(
   } catch (e) {
     throw toRevertError(e, label);
   }
+  hooks.beforeSend?.();
   let hash: Hex;
   try {
     hash = await w.walletClient.writeContract({

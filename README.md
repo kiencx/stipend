@@ -1,9 +1,21 @@
-# Stipend
+# Stipend V4 · Confidential AI Procurement
 
 [![CI](https://github.com/kiencx/stipend/actions/workflows/ci.yml/badge.svg)](https://github.com/kiencx/stipend/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Encrypted spending allowances for AI agents**, on BNB Smart Chain testnet (chain 97) with the Zama Protocol (FHEVM).
+**[Try the sealed auction replay](https://stipend-theta.vercel.app/procurement)** · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Run locally](docs/v4/GUIDES.md)
+
+An AI agent can buy a report without disclosing its budget to suppliers. Two or three approved sellers submit encrypted quotes. On BSC testnet (97), Zama FHEVM ranks the bids, checks the owner's encrypted spending policy and routes payment in one settlement transaction. First-price is the default. Opting into second-price reveals the clearing price to the paid winner.
+
+### Verify V4
+
+1. Open the replay without a wallet and switch between owner, operator and seller views. The replay uses recorded test data.
+2. Inspect the [live Claude MCP run](docs/qa/stipend-v4-codex-live/live.json) and [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb) on the reference contract.
+3. Compare the [separate MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md) on a buyer deployment. A bid of 1.70 won 2.40 in second-price mode. With a 5.00 cap, bids of 6.00 and 7.00 paid zero and tripped the lock. [Test results and benchmarks](docs/v4/EVIDENCE-AND-BENCHMARKS.md).
+
+Addresses, timing and participation are public. The signed off-chain report identifies its supplier. The seller checks its own payout before delivery. The server authenticates signatures and does not decrypt amounts. Demo reports use temporary memory unless shared KV is configured, so they may disappear between requests. Use synthetic data and test tokens only.
+
+### Encrypted spending allowances for AI agents
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
 Pitch video (v3): https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911

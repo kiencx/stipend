@@ -1,0 +1,19 @@
+import type { Metadata } from "next";
+import { FheWarmUp } from "@/components/fhe-status";
+import { BuyerProcurementDashboard } from "@/components/procurement/buyer-dashboard";
+import { SealedAuctionViz } from "@/components/procurement/sealed-auction-viz";
+
+export const metadata: Metadata = {
+  title: "Confidential Procurement",
+  description:
+    "Stipend V4 confidential AI procurement: collect encrypted quotes from approved suppliers, settle via Zama FHE, and pay within an encrypted Stipend allowance.",
+};
+
+export default function ProcurementPage() {
+  return (
+    <>
+      <FheWarmUp />
+      <BuyerProcurementDashboard visualizationSlot={<SealedAuctionViz />} />
+    </>
+  );
+}

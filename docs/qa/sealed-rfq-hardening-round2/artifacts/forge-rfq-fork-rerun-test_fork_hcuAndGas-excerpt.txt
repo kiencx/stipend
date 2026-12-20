@@ -1,0 +1,5 @@
+8:[PASS] test_fork_hcuAndGas() (gas: 3737514)
+4322:[PASS] test_fork_hcuAndGas_tripwire() (gas: 6509242)
+12098:Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 92.63s (44.25s CPU time)
+12103:[PASS] test_fork_hcuAndGas() (gas: 21622000)
+38808:Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 178.15s (108.22s CPU time)

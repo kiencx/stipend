@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ALLOWANCE_HEADER,
   MerchantProtocolError,
@@ -320,7 +320,10 @@ describe("presenter secret (finding S1)", () => {
     expect(ok.paid).toBe(true);
   });
 
-  it("a fake-tx probe of a known invoice id reveals nothing about the stored invoice", async () => {
+  it("a fake-tx probe of a known invoice id reveals nothing about the stored invoice", async ({ onTestFinished }) => {
+    // A public Unix timestamp can contain the same digits as the hidden price.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_797_777_000_000);
+    onTestFinished(() => clock.mockRestore());
     const { gate, merchant } = setup(1_000n);
     const known = await merchant.createInvoice(777n, { resource: "/secret-resource", allowanceId: 5n });
     const r = await gate.check({
@@ -334,7 +337,9 @@ describe("presenter secret (finding S1)", () => {
     expect(r.body.reason).toBe("invalid_payment_proof");
     const text = JSON.stringify(r.body);
     expect(text).not.toContain(known.invoiceId);
-    expect(text).not.toContain("777");
+    expect(String(r.body.invoice.expiresAt)).toContain("777");
+    // Match complete JSON scalar values, including nested fields, not substrings of timestamps or IDs.
+    expect(text).not.toMatch(/[:,\[](?:"777"|777)(?=[,}\]])/);
     expect(text).not.toContain("secret-resource");
     expect(r.body.invoice.price).toBe("1000"); // the gate's own fresh quote
     // An unknown invoice id answers exactly the same way.

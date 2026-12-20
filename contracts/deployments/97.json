@@ -10,6 +10,10 @@
   "stipendDeployBlock": 149220180,
   "stipendFaucetDeployTx": "0x939b3ff63fb62b24d40272e48e5088da3b20ec5ab8de1dc883f04e6d36cadecd",
   "stipendFaucetDeployBlock": 148939304,
+  "rfq": "0xD8505C19d13F09D05fa44D1b838557B9fc85898D",
+  "rfqDeployTx": "0x8d178b879e67577d7536fac50b33c0005da8c24f8fe340931a2734432f3e3ef2",
+  "rfqDeployBlock": 149531984,
+  "rfqOwner": "0x358aC78450594066376737E1bad32a22e772aB5B",
   "superseded": [
     {
       "stipend": "0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30",

@@ -1,7 +1,8 @@
 # CI for Stipend. No secrets are stored in this file. Actions are pinned to commit SHAs.
 #
 #   js         install, forge build (the SDK's tests check its generated ABIs against contracts/out), SDK/MCP build,
-#              typecheck, lint, unit tests (SDK, web, MCP; no network), web production build
+#              typecheck, lint, unit tests (SDK, web incl. strict synthetic-canary secret scanner tests, MCP; no network),
+#              web production build, and static client-bundle secret-hygiene scan
 #   contracts  forge build and the UNIT suites (test/unit, in-memory FHEVM, no RPC)
 #   fork       the FULL contract suite (plain `forge test`: unit + fork tests against the real cUSDCMock on chain 97).
 #              Always runs. RPC: the repository secret BNB_SMART_CHAIN_TESTNET_RPC_URL if set, else the repository
@@ -51,6 +52,11 @@ jobs:
         run: pnpm test
       - name: Web production build
         run: pnpm --filter @stipend/web build
+      # PR CI has 0 deployment secrets configured: `scan:keys` enforces static client-bundle exposure checks and exits
+      # non-zero on FAIL (1) or ERROR (3) while reporting INCONCLUSIVE (0) for value matching. Deployment/release
+      # pipelines with real runtime secrets configured MUST run `pnpm --filter @stipend/web scan:keys:strict` (exit 2 on INCONCLUSIVE).
+      - name: Web production bundle static secret-hygiene scan
+        run: pnpm --filter @stipend/web scan:keys
 
   contracts:
     runs-on: ubuntu-latest

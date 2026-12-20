@@ -1,0 +1,140 @@
+# Stipend V4 — Developer, Buyer, Seller & MCP Integration Guides
+
+## 1. Developer Setup Guide
+
+### Prerequisites
+- Node.js `>= 22.12` (verified on `v22.13.0`)
+- `pnpm 10` (`corepack enable`)
+- Foundry (`forge` / `cast`, Solc `0.8.27`)
+
+### Build & Run Locally (Zero Blockchain Cost)
+```sh
+git clone https://github.com/kiencx/stipend.git
+cd stipend
+pnpm install
+
+# Build contracts and verify SDK ABI/bytecode generation matches contracts/out
+(cd contracts && forge soldeer install && forge build)
+pnpm --filter @stipend/sdk gen:check
+pnpm build
+pnpm --filter @stipend/mcp build
+
+# Run all offline automated suites (618 tests, zero network/RPC needed)
+(cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
+node --test scripts/test/*.test.mjs
+pnpm test
+pnpm typecheck
+pnpm lint
+
+# Production web build & local server
+pnpm --filter @stipend/web build
+pnpm --filter @stipend/web scan:keys
+pnpm --filter @stipend/web start
+# Open http://localhost:3000/procurement and http://localhost:3000/procurement/seller
+```
+
+### Read-Only Fork & Browser E2E Verification (Zero Transactions)
+```sh
+# Read-only fork tests against live BSC Testnet cUSDCMock + Stipend V3 (13 tests)
+(cd contracts && BNB_SMART_CHAIN_TESTNET_RPC_URL=https://bsc-testnet-rpc.publicnode.com forge test --match-contract StipendRFQForkTest)
+
+# Read-only V4 Playwright desktop + 390px mobile E2E (zero .env, zero txs)
+# (with `pnpm --filter @stipend/web start --port 3107` running locally)
+E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright test e2e/v4-procurement.spec.ts
+```
+
+---
+
+## 2. Buyer & Owner Usage Guide (`/procurement`)
+
+### Option A: Zero-Wallet Verified Evidence Replay (Default)
+1. Visit `/procurement`. The page opens in **Verified Evidence Replay** mode so anyone can explore real Dec 20, 2026 BSC Testnet settlements without connecting a wallet.
+2. Scroll to **Inside the Sealed Auction (`#sealed-auction`)**:
+   - Step through Stages `1`–`7` (or click **Play walkthrough**).
+   - Switch between **Scenario D** (first-price paid `1.90`), **Scenario A** (opt-in second-price paid `2.75`), **Scenario B** (over-cap refusal), and **Scenario C** (tripwire-locked refusal).
+   - Switch viewer roles (**Observer**, **AI Operator**, **Owner**, **Seller 0/1/2**, or explicitly labeled **Test Audit**) to inspect Zama's exact 3-context ACL boundaries.
+
+### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
+1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
+2. **Deploy your dedicated `StipendRFQ`:** Because `StipendRFQ.owner` is immutable, click **Deploy your own StipendRFQ** (the reference contract `0xD850…898D` is read-only for other wallets).
+3. **Authorize & Bind:**
+   - Authorize `Stipend` V3 as your `cUSDCMock` operator (short expiry recommended on a dedicated spending wallet).
+   - Create a Stipend V3 allowance with `agent = your StipendRFQ address` (enable **Tripwire** for probing protection), then click **Bind allowance** on `StipendRFQ`.
+   - Optionally set a dedicated **AI Operator** wallet (`setOperator`) — never use your owner key or any seller's key as operator.
+   - Approve 2–3 **seller addresses** (`setSellers`) and review **Policy** (`minQuotes`, `operatorMaySecondPrice` — keep second-price OFF unless explicitly desired).
+4. **Open & Settle an RFQ:**
+   - Select 2–3 approved suppliers in **tie-priority order** (index `0` wins ties before `1` before `2`), enter a service description and deadlines, keep **First-price (default)**, and submit `openRfq`.
+   - Wait for suppliers to submit locally encrypted quotes before `deadline`, then call **Settle via FHE** before `settleBy`.
+5. **Owner Private Reveal & Recovery:**
+   - Click **Decrypt owner result** to explicitly sign KMS user decryption for `isWinner[0..2]` (`StipendRFQ` context) and `escrowReceived` (`cUSDCMock` context).
+   - Remember **R2-L03**: a `true` winner flag means lowest bid, **not** proof of payment; verify `escrowReceived > 0`.
+   - If `escrowReceived == 0`, you can call **Release order** (`releaseOrder(orderRef, expectedRfqId)`) to free `orderRef` for a retry. If the browser refreshes mid-tx, pending transactions are restored per `(chainId, account, rfqAddress)`.
+
+---
+
+## 3. Seller Portal Usage Guide (`/procurement/seller`)
+
+1. Open `/procurement/seller`. You can immediately inspect **Verified Seller Evidence** (real Dec 20 quote/settle transactions and KMS `NotEntitledError` ACL refusals) without a wallet.
+2. In **Live Seller Workspace**, connect an approved supplier wallet on chain 97 and select the buyer's `StipendRFQ` address.
+3. Verify your status badge shows **Approved** and check your `sellerEpoch` matches each invited RFQ's snapshot.
+4. For an open invited RFQ (before `deadline`):
+   - Inspect the full `specHash` (copyable) and deadline countdown.
+   - Enter your quote in `cUSDCMock`, encrypt locally in the browser under Zama FHE, and submit `submitQuote` (replacing a quote before deadline overwrites your encrypted handle).
+5. After settlement:
+   - Click **Verify own payout** to decrypt **only** your own `payoutHandle` (`cUSDCMock` context).
+   - If `payout > 0`, the portal shows **Payment verified** and unlocks recording service delivery.
+   - If `payout == 0`, the portal shows **Zero payout · do not deliver** and blocks delivery. You cannot tell on chain whether you were outbid, lost an index tie, exceeded caps, hit a locked tripwire, or hit an owner balance shortfall.
+6. Switching wallets or navigating between Buyer and Seller views drops cached FHE clients and permits symmetrically so private state never leaks across accounts.
+
+---
+
+## 4. MCP Integration Guide (`@stipend/mcp`)
+
+### Seven V4 Procurement Tools
+When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are provided, `@stipend/mcp` exposes:
+
+| Tool | Purpose | Key Safety Guardrail |
+|---|---|---|
+| `stipend_rfq_list_providers` | Lists pre-approved providers, approval status, and public RFQ policy | Read-only; never exposes caps or private keys |
+| `stipend_rfq_create_request` | Opens an RFQ with deterministic `order_id -> orderRef` idempotency | Defaults to `first_price`; `second_price` requires `confirm_second_price=true` AND owner on-chain opt-in |
+| `stipend_rfq_status` | Reads public lifecycle state, quote count vs quorum, deadlines, seller epochs | Public metadata only; zero encrypted values |
+| `stipend_rfq_request_quotes` | Calls pre-configured provider `/quote` endpoints (`redirect: "error"`) | Strips forbidden plaintext price fields; verifies on-chain `quoteHandle` match before journaling |
+| `stipend_rfq_settle` | Calls `StipendRFQ.settle(rfqId)` after deadline once quorum is met | Idempotent across retries; explicitly returns `paymentOutcomeKnownToAgent: false` |
+| `stipend_rfq_receipt` | Returns verified contract addresses, tx hashes, explorer links, and handles | Tags every handle with exact `aclAuthorized` scope (owner CANNOT decrypt seller `payoutHandle`s) |
+| `stipend_rfq_retrieve_service` | Requests delivery from quoting providers after settlement | Provider self-verifies `payout > 0`; output wrapped in `trustBoundary: "untrusted_supplier_data"` with prompt-injection signals; marks `operatorVerifiedPayout: false` |
+
+### Example Claude Code / MCP Configuration (Standalone Operator Mode)
+```sh
+claude mcp add stipend-rfq \
+  --env STIPEND_RFQ_ADDRESS=0x<your-deployed-StipendRFQ> \
+  --env STIPEND_OPERATOR_PRIVATE_KEY=0x<dedicated-operator-key> \
+  --env STIPEND_RFQ_PROVIDERS_FILE=/path/to/providers.json \
+  --env STIPEND_RFQ_JOURNAL_PATH=/path/to/rfq-journal.json \
+  -- node packages/mcp/dist/index.js
+```
+
+### Trust Boundary Rules
+- **Operator-only signing:** `@stipend/mcp` refuses RFQ writes if the configured key matches `StipendRFQ.owner` or any configured seller address.
+- **Fail-closed journal:** `STIPEND_RFQ_JOURNAL_PATH` (mode `0600`) stores public metadata and tx hashes only, keyed by `orderRef` hex, and fails closed on corrupt JSON or mismatched `rfqAddress`.
+- **Local demo harness (`packages/mcp/scripts/local-ai-mcp-server.mjs`):** Boots three local HTTP demo providers (`AlphaFlow Research`, `Meridian Onchain Desk`, `Keystone Liquidity Labs`, `demoLocalProvider: true`) + a faithful local simulated FHE chain for zero-cost headless LLM testing (`STIPEND_DEMO_SCENARIO=first_price_paid|over_cap_and_tripwire|prompt_injection`).
+
+---
+
+## 5. V3 to V4 Migration Notes
+
+- **Zero breaking changes to V3:** `contracts/src/Stipend.sol` (`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`) is **not modified and not redeployed**. All existing V3 allowances, Leak Lab, Owner Console, Demo Agent, Merchant Ledger, SDK methods, and 3 V3 MCP tools continue to work identically.
+- **Additive contract layer:** `StipendRFQ.sol` acts as the `agent` of a standard V3 Stipend allowance and acts as the `merchant` receiving `Stipend.pay()` escrow before forwarding encrypted payouts to sellers.
+- **Additive SDK exports:** `@stipend/sdk` exports `createStipendRfqOwner`, `createStipendRfqOperator`, `createStipendRfqSeller`, `deployStipendRfq`, `assessRfqLifecycle`, `orderRefOf`, `hashRfqSpec`, and `stipendRfqAbi` alongside all existing V3 exports.
+- **Additive MCP mode:** Existing V3 MCP deployments that do not set `STIPEND_RFQ_ADDRESS` expose only the original 3 V3 tools unchanged.
+
+---
+
+## 6. Known Limitations
+
+1. **Testnet only & unaudited:** Deployed only on BSC Testnet (chain 97) with `cUSDCMock`; not externally audited.
+2. **2–3 seller cap per RFQ:** Fixed by design to guarantee safe HCU (`<= 5.44M / 20M`) and FHE depth (`<= 2.23M / 5M`) margins.
+3. **Owner-bound deployment:** Each buyer deploys their own `StipendRFQ` instance; arbitrary browser wallets cannot transact against the reference deployment `0xD850…898D`.
+4. **Legacy ERC-7984 operator scope:** `cUSDCMock` operator permission is balance-wide until expiry; use a dedicated spending wallet and short authorization window.
+5. **Inference & metadata channels:** Public addresses, timing, quote participation, earliest-index tie priority, second-price winning-seller inference of the second-lowest bid, off-chain delivery observation, and EVM gas variance are not hidden by FHE (see `ARCHITECTURE.md` §4).
+6. **Demo providers are locally controlled:** The three bundled HTTP providers in `packages/mcp/src/providers.ts` are local demonstration services, not independent commercial businesses.
+7. **Live chain-97 AI execution status:** On-chain `StipendRFQ` + `Stipend` V3 settlement was validated live on chain 97 (Dec 20, 29 txs), and real headless `claude-opus-5-5` MCP execution was validated end-to-end against the local simulated FHE chain + 3 real local HTTP providers. Broadcasting a *new* live chain-97 AI run requires explicit user approval and fresh tBNB/allowance setup.

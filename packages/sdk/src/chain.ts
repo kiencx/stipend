@@ -29,6 +29,12 @@ export interface StipendDeployment {
   readonly token: Address;
   /** First block to scan for Stipend events. */
   readonly stipendDeployBlock: bigint;
+  /** Optional validated reference StipendRFQ deployment (bound to its original `rfqOwner`). */
+  readonly rfq?: Address;
+  /** First block to scan for reference StipendRFQ events. */
+  readonly rfqDeployBlock?: bigint;
+  /** Original owner of the reference StipendRFQ deployment (cannot be used as owner by other wallets). */
+  readonly rfqOwner?: Address;
 }
 
 /** The current deployment on chain 97, generated from contracts/deployments/97.json. */

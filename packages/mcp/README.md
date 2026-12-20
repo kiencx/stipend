@@ -117,3 +117,33 @@ pnpm --filter @stipend/mcp build && node packages/mcp/scripts/live-run.mjs   # l
 ```
 
 The live run's record is in [`docs/leak-lab-mcp.md`](../../docs/leak-lab-mcp.md) and `packages/mcp/results/live-run.json`.
+
+## Stipend V4 — Confidential AI Procurement (Sealed RFQ)
+
+When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are set, `@stipend/mcp` exposes seven narrowly scoped procurement tools (either standalone via `STIPEND_OPERATOR_PRIVATE_KEY` or alongside the three V3 tools):
+
+| Tool | What it does |
+|---|---|
+| `stipend_rfq_list_providers()` | Lists pre-configured procurement providers, their specialties, on-chain owner approval status, and public RFQ policy. |
+| `stipend_rfq_create_request(order_id, service_description, provider_ids?, quote_window_seconds?, settle_window_seconds?, pricing?, confirm_second_price?)` | Opens a sealed RFQ for 2–3 approved providers using deterministic `order_id -> orderRef` idempotency and optional persistent journal recovery. Defaults to `first_price`; `second_price` requires `confirm_second_price=true` AND owner on-chain opt-in (`operatorMaySecondPrice`). |
+| `stipend_rfq_status(rfq_id)` | Returns public lifecycle status, quote count vs quorum, deadlines, seller authorization flags, and public allowance metadata (never caps, quotes, or payouts). |
+| `stipend_rfq_request_quotes(rfq_id, service_description?)` | Requests encrypted quotes from invited pre-configured provider endpoints (`redirect: "error"`), re-reads on-chain RFQ state to verify submission, and strips any forbidden plaintext price fields. |
+| `stipend_rfq_settle(rfq_id)` | Settles an open RFQ via FHE after the deadline once quorum is met. Idempotent across retries; a confirmed settlement does NOT prove positive payment. |
+| `stipend_rfq_receipt(rfq_id)` | Returns verifiable contract addresses, confirmed transaction hashes, explorer URLs, and encrypted handles. |
+| `stipend_rfq_retrieve_service(rfq_id)` | Requests delivery from quoting providers after settlement. Each provider independently decrypts its own payout and delivers only if `payout > 0`. Delivered supplier text is wrapped in `trustBoundary: "untrusted_supplier_data"` with prompt-injection signal detection. |
+
+### V4 Environment Variables
+
+| Variable | Required for RFQ | What |
+|---|---|---|
+| `STIPEND_RFQ_ADDRESS` | yes | Deployed `StipendRFQ` address on chain 97. |
+| `STIPEND_OPERATOR_PRIVATE_KEY` | standalone yes; combined optional | Dedicated RFQ operator private key (never the owner or a seller key). Falls back to `STIPEND_AGENT_PRIVATE_KEY` when unset. |
+| `STIPEND_RFQ_PROVIDERS_JSON` / `STIPEND_RFQ_PROVIDERS_FILE` | one required | JSON array of pre-configured providers (`id`, `name`, `specialty`, `serviceTitle`, `sellerAddress`, `endpointUrl`, `demoLocalProvider`). The AI model cannot supply arbitrary provider URLs. |
+| `STIPEND_RFQ_JOURNAL_PATH` | no | Local JSON file (mode `0600`) for safe retry/resume across interrupted sessions. Stores public metadata and tx hashes only; fails closed on corrupt JSON or mismatched `rfqAddress`. |
+| `STIPEND_EXPLORER_URL` | no | Explorer base URL (default `https://testnet.bscscan.com`). |
+
+### Trust Boundary & Demo Providers
+
+- **Operator-only key:** The MCP server refuses to execute RFQ writes if configured with the contract owner's key or a configured seller's key. The operator has zero FHE ACL grants on quotes, winner flags, spending caps, escrow receipts, or payouts.
+- **Untrusted supplier content:** All delivered reports are isolated as passive data (`trustBoundary: "untrusted_supplier_data"`) and never treated as tool instructions.
+- **Local demo providers (`providers.ts`):** `createDemoProvider` and `startDemoProviderServer` implement three locally controlled demo providers (AlphaFlow Research, Meridian Onchain Desk, Keystone Liquidity Labs) for end-to-end testing and demonstration. They are not independent commercial vendors.

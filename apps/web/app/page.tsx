@@ -38,22 +38,69 @@ export default function Landing() {
           </p>
           {RECORDED_RUN && <HeroProof run={RECORDED_RUN} />}
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/leak-lab" className="inline-flex h-12 items-center rounded-full bg-seal px-6 text-[15px] font-medium text-white hover:bg-seal-2" data-testid="cta-leak-lab">
+            <Link href="/procurement" className="inline-flex h-12 items-center rounded-full bg-seal px-6 text-[15px] font-medium text-white hover:bg-seal-2" data-testid="cta-procurement">
+              Explore V4 Sealed Procurement
+            </Link>
+            <Link href="/leak-lab" className="inline-flex h-12 items-center rounded-full bg-ink px-6 text-[15px] font-medium text-paper hover:bg-ink-2" data-testid="cta-leak-lab">
               See the leak in the Leak Lab
             </Link>
-            <Link href="/app" className="inline-flex h-12 items-center rounded-full bg-ink px-6 text-[15px] font-medium text-paper hover:bg-ink-2">
-              Open the app
-            </Link>
-            <Link href="#how" className="inline-flex h-12 items-center rounded-full border border-line-2 bg-card px-6 text-[15px] font-medium text-ink hover:border-ink">
-              How it works
+            <Link href="/app" className="inline-flex h-12 items-center rounded-full border border-line-2 bg-card px-6 text-[15px] font-medium text-ink hover:border-ink">
+              Open V3 Owner Console
             </Link>
           </div>
           <p className="mt-4 text-[13px] text-muted">
-            The Leak Lab needs no wallet. To run it live or use the app, bring any browser wallet with a little tBNB; test cUSDC comes from the
-            built-in faucet.
+            Both V4 Procurement Evidence Replay and the Leak Lab work without a wallet. To run live on chain 97, bring any browser wallet
+            with a little tBNB; test cUSDC comes from the built-in faucet.
           </p>
         </div>
         <AllowanceSlip />
+      </section>
+
+      {/* V4 Flagship: Confidential AI Procurement */}
+      <section className="border-t border-line bg-paper-2/40">
+        <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-14 sm:px-6 lg:grid-cols-[1.2fr_0.8fr]">
+          <div>
+            <Eyebrow>New in Stipend V4 · Confidential AI Procurement</Eyebrow>
+            <h2 className="mt-2 font-display text-3xl font-medium tracking-tight sm:text-4xl">
+              Three encrypted quotes. One FHE winner. Budgets stay encrypted on chain.
+            </h2>
+            <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-2">
+              Tell your AI agent to buy the best market intelligence report within your private budget.{" "}
+              <code className="font-mono text-[13px]">StipendRFQ</code> collects competing encrypted quotes from up to three approved
+              suppliers, selects the lowest valid bid inside Zama FHE, enforces your encrypted Stipend caps and tripwire without reverting,
+              and forwards payment confidentially to all quoting slots so outsiders cannot see who won.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                href="/procurement#sealed-auction"
+                className="inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-medium text-paper hover:bg-ink-2"
+              >
+                Step inside the Sealed Auction →
+              </Link>
+              <Link
+                href="/procurement/seller"
+                className="inline-flex h-10 items-center rounded-full border border-line-2 bg-card px-5 text-sm font-medium text-ink hover:border-ink"
+              >
+                Open Seller Portal
+              </Link>
+            </div>
+          </div>
+          <Card className="p-5 text-[13.5px] text-ink-2">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-moss">Verified on BSC Testnet · Dec 20, 2026</p>
+            <ul className="mt-3 space-y-2">
+              <li>
+                <strong className="text-ink">29 live transactions</strong> across first-price, second-price, over-cap refusal, and tripwire lock.
+              </li>
+              <li>
+                <strong className="text-ink">43 / 43 decryption checks</strong> matched; <strong className="text-seal-ink">6 / 6 unauthorized decryptions</strong> denied by Zama KMS.
+              </li>
+              <li>
+                <strong className="text-ink">4.73M – 5.16M HCU</strong> per settlement (20M cap) and{" "}
+                <strong className="text-ink">2.01M – 2.23M</strong> fork depth (5M depth cap).
+              </li>
+            </ul>
+          </Card>
+        </div>
       </section>
 
       {/* Problem */}
