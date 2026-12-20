@@ -92,11 +92,45 @@ contract MockConfidentialToken is ZamaBscConfig {
 
     /// @dev ERC7984 0.5.3 `confidentialTransfer(address,euint64)` (selector 0x5bebed7e on the deployed token):
     ///      the caller must be allowed on `amount`; then `_update(msg.sender, to, amount)`. Used by StipendRFQ.
+    ///      Test hook (off unless `setForwardHook` is called; never used by the Stipend suites): for transfers FROM
+    ///      `hookFrom`, behave like a faulty or hostile token: move 0, revert, or call back into `hookTarget`.
     function confidentialTransfer(address to, euint64 amount) external returns (euint64 transferred) {
         require(FHE.isAllowed(amount, msg.sender), ERC7984UnauthorizedUseOfEncryptedAmount(amount, msg.sender));
         require(to != address(0), ERC7984InvalidReceiver(address(0)));
+        if (hookFrom != address(0) && msg.sender == hookFrom) {
+            if (hookMode == HookMode.Revert) revert ForwardFailed();
+            if (hookMode == HookMode.MoveZero) amount = FHE.asEuint64(0);
+            if (hookMode == HookMode.CallBack) {
+                (bool ok, bytes memory ret) = hookTarget.call(hookData);
+                hookCallSucceeded = ok;
+                hookCallReturn = ret;
+            }
+        }
         transferred = _update(msg.sender, to, amount);
         FHE.allowTransient(transferred, msg.sender);
+    }
+
+    enum HookMode {
+        None,
+        MoveZero,
+        Revert,
+        CallBack
+    }
+
+    error ForwardFailed();
+
+    HookMode public hookMode;
+    address public hookFrom;
+    address public hookTarget;
+    bytes public hookData;
+    bool public hookCallSucceeded;
+    bytes public hookCallReturn;
+
+    function setForwardHook(HookMode mode, address from, address target, bytes calldata data) external {
+        hookMode = mode;
+        hookFrom = from;
+        hookTarget = target;
+        hookData = data;
     }
 
     function _update(address from, address to, euint64 amount) private returns (euint64 transferred) {

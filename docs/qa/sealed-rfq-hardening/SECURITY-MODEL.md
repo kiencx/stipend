@@ -25,7 +25,7 @@ which is deployed and unchanged, and the cUSDCMock token. The per-handle ACL is 
 | 4 | The same RFQ never settles twice | `status = Settled` before any external call; `nonReentrant`; unique invoice id per RFQ | `test_rules_settle`, reentrancy test |
 | 5 | No unauthorized allowance migration | Each RFQ stores the allowance id and the binding epoch at open; any `bindAllowance` invalidates it | `test_H02_*` |
 | 6 | A revoked seller is never paid | Approval epoch, checked at `submitQuote` and `settle` | `test_H01_*`, `testFuzz_H01_noRevokedSellerIsEverPaid` |
-| 7 | The operator gets no decryption right | The RFQ never grants it anything; it cannot be a seller or a viewer | `StipendRFQAcl.t.sol` |
+| 7 | The operator gets no decryption right from the RFQ | The RFQ never grants it anything; it can never be a seller; open and settle refuse while it is a current Stipend viewer; a former viewer keeps the caps until they are rotated (residual risk 1) | `StipendRFQAcl.t.sol`, `test_H01_viewerOverlap_operator` |
 | 8 | A seller cannot decrypt another seller's quote or payout | Quotes are granted only to their seller; payouts only to their recipient | `test_matrix_quotes`, `test_matrix_payouts` |
 | 9 | No accidental permanent ACL grant | The RFQ makes exactly 4 kinds of persistent grant: `allowThis(q)`, `allow(q, seller)`, `allowThis(w)`, `allow(w, owner)`. Everything else is transient. | ACL matrix tests |
 | 10 | Stipend v3 caps still apply | The RFQ pays only through `Stipend.pay` as the allowance's agent | cap, tripwire and payment-limit tests |

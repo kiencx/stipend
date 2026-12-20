@@ -213,6 +213,7 @@ contract StipendRFQTest is StipendRFQTestBase {
             }
         }
         uint64 price = second ? sorted[1] : sorted[0];
+        if (price < rfq.MIN_PRICE()) price = rfq.MIN_PRICE(); // phase 3: a winning 0 is paid 1 unit
         uint64 paid = price <= cap ? price : 0;
 
         uint256 rfqId = _run(second ? StipendRFQ.Pricing.SecondPrice : StipendRFQ.Pricing.FirstPrice, _q3(q0, q1, q2));

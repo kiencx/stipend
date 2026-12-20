@@ -19,8 +19,10 @@ interface IERC7984Transfer {
 ///         sellers the owner approved. Each seller submits an encrypted quote made for this contract. After the
 ///         deadline one `settle` transaction, with no decryption at all:
 ///         1. computes under FHE the lowest quote p1, the second-lowest p2 and a one-hot encrypted winner flag;
-///         2. calls `Stipend.pay` ONCE with merchant = this contract (escrow) and amount = p2 (second price, default)
-///            or p1 (first price). Stipend's encrypted caps (and tripwire) turn an over-cap price into a moved 0;
+///         2. calls `Stipend.pay` ONCE with merchant = this contract (escrow) and amount = max(price, 1 unit), where
+///            price = p1 (first price: the product default, the only mode an operator may use unless the owner opts
+///            in) or p2 (second price, advanced). Stipend's encrypted caps (and tripwire) turn an over-cap price into
+///            a moved 0, so `received == 0` means "not paid" and nothing else;
 ///         3. forwards to EVERY seller that quoted `select(isWinner_i, received, 0)`, where `received` is the
 ///            receipt Stipend returned (what actually moved into escrow). The payouts sum to `received`, so the
 ///            escrow never pays out more than it received for this RFQ.
@@ -48,10 +50,15 @@ contract StipendRFQ is ZamaBscConfig {
     /// @notice Longest time between the quote deadline and `settleBy`. Bounds how stale a settlement can be (which
     ///         Stipend period and which caps it meets) and how long a quote can stay pending.
     uint48 public constant MAX_SETTLEMENT_WINDOW = 7 days;
+    /// @notice The smallest amount a settlement pays (1 base unit = 0.000001 cUSDC). A winning quote of 0 is paid
+    ///         this, so a paid winner always receives > 0 and a payout or `received` of 0 always means "not paid".
+    uint64 public constant MIN_PRICE = 1;
 
+    /// @dev Numeric values are ABI and are kept from the spike (0 = SecondPrice). The product default is FirstPrice:
+    ///      clients must pass it explicitly, and an operator passing 0 is refused unless the owner opted in.
     enum Pricing {
-        SecondPrice, // Vickrey: the winner is paid the second-lowest quote
-        FirstPrice // the winner is paid its own quote
+        SecondPrice, // advanced, owner opt-in for the operator: the winner is paid the second-lowest quote
+        FirstPrice // default: the winner is paid its own quote
     }
 
     enum Status {
@@ -67,9 +74,11 @@ contract StipendRFQ is ZamaBscConfig {
         uint48 deadline; // quotes accepted while block.timestamp < deadline; settle from deadline on
         uint48 settleBy; // settle only while block.timestamp < settleBy (deadline < settleBy <= deadline + window)
         uint8 quoteCount;
+        uint8 minQuotes; // owner's quorum at open; settle needs max(this, the quorum at settlement) quotes
         uint64 bindingEpoch; // `bindingEpoch` at open: a later bindAllowance (even of the same id) invalidates the RFQ
         uint256 allowanceId; // the Stipend allowance bound at open; settle pays only from this one
         bytes32 specHash; // public hash of what is being bought (the order spec lives off chain)
+        bytes32 orderRef; // optional idempotency key of the business order (0 = none)
         address[] sellers;
         uint64[] sellerEpochs; // index-aligned: `sellerEpoch[seller]` at open; a revoke bumps it for good
         euint64[] quotes; // index-aligned with sellers; zero handle = no quote
@@ -95,6 +104,15 @@ contract StipendRFQ is ZamaBscConfig {
     ///         approved AND its epoch is unchanged, so a revoke is final for every RFQ opened before it, even if the
     ///         seller is approved again later. O(1) per change: no loop over RFQs.
     mapping(address seller => uint64) public sellerEpoch;
+
+    /// @notice Owner policy: quotes needed to settle (default 2; 1 enables single-seller fallback). Only the owner
+    ///         changes it; an RFQ needs the larger of the quorum at its opening and at its settlement.
+    uint8 public minQuotes = 2;
+    /// @notice Owner policy: whether the operator may open second-price RFQs (default false). The owner always may.
+    bool public operatorMaySecondPrice;
+    /// @notice Business-order idempotency: the RFQ currently holding an order reference (0 = free). A reference is
+    ///         freed when its RFQ is cancelled, or by the owner (`releaseOrder`) after a refused settlement.
+    mapping(bytes32 orderRef => uint256 rfqId) public rfqOfOrder;
     mapping(uint256 rfqId => Request) private _requests;
     /// @dev Every quote handle ever accepted (M-03). The input proof binds a ciphertext to (this contract, seller)
     ///      but not to an RFQ, so without this a seller could submit the same handle in several RFQs (or again in
@@ -114,6 +132,7 @@ contract StipendRFQ is ZamaBscConfig {
     event RfqOpened(
         uint256 indexed rfqId,
         uint256 indexed allowanceId,
+        bytes32 indexed orderRef,
         Pricing pricing,
         uint48 deadline,
         uint48 settleBy,
@@ -122,6 +141,11 @@ contract StipendRFQ is ZamaBscConfig {
     );
     event QuoteSubmitted(uint256 indexed rfqId, address indexed seller, bool replaced);
     event RfqCancelled(uint256 indexed rfqId);
+    event PolicySet(uint8 minQuotes, bool operatorMaySecondPrice);
+    event OrderReleased(bytes32 indexed orderRef, uint256 indexed rfqId);
+    /// @notice The owner moved the escrow's whole balance (unsolicited deposits only: see `recoverStrayBalance`) to
+    ///         itself. `received` is the token's receipt (encrypted).
+    event StrayBalanceRecovered(euint64 received);
     /// @notice `received` is the encrypted amount that moved from the owner into escrow (0 if a cap refused it).
     event RfqSettled(uint256 indexed rfqId, uint8 quoteCount, euint64 received);
 
@@ -163,6 +187,13 @@ contract StipendRFQ is ZamaBscConfig {
     error QuoteHandleReused(bytes32 handle);
     error NoQuotes(uint256 rfqId);
     error Reentrancy();
+    error InvalidPolicy(uint8 minQuotes);
+    error PricingNotAllowed(Pricing pricing);
+    error QuorumUnreachable(uint256 sellers, uint8 minQuotes);
+    error QuorumNotMet(uint256 rfqId, uint256 quoteCount, uint256 required);
+    error DuplicateOrder(bytes32 orderRef, uint256 rfqId);
+    error OrderNotHeld(bytes32 orderRef);
+    error NothingToRecover();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner(msg.sender);
@@ -247,6 +278,38 @@ contract StipendRFQ is ZamaBscConfig {
         }
     }
 
+    /// @notice Set the owner's policy. `minQuotes_` in 1..MAX_SELLERS; 1 allows a single-seller settlement (the sole
+    ///         seller is paid its own quote, and everyone sees who it was). The operator cannot change it.
+    function setPolicy(uint8 minQuotes_, bool operatorMaySecondPrice_) external onlyOwner {
+        if (minQuotes_ == 0 || minQuotes_ > MAX_SELLERS) revert InvalidPolicy(minQuotes_);
+        minQuotes = minQuotes_;
+        operatorMaySecondPrice = operatorMaySecondPrice_;
+        emit PolicySet(minQuotes_, operatorMaySecondPrice_);
+    }
+
+    /// @notice Free an order reference held by a SETTLED RFQ, so the same business order can be quoted again. For the
+    ///         owner only: it is the one who can decrypt `received` and see that the settlement was refused (paid 0).
+    ///         The operator cannot tell paid from refused, so it must not be able to re-buy an order on its own.
+    function releaseOrder(bytes32 orderRef) external onlyOwner {
+        uint256 rfqId = rfqOfOrder[orderRef];
+        if (rfqId == 0) revert OrderNotHeld(orderRef);
+        delete rfqOfOrder[orderRef];
+        emit OrderReleased(orderRef, rfqId);
+    }
+
+    /// @notice L-04: move the escrow's whole confidential balance to the owner. Settlement is atomic (pay in, forward
+    ///         out in one transaction, payouts summing to `received`), so between transactions the escrow holds only
+    ///         unsolicited deposits (a direct transfer by mistake, or what a token that under-forwards left behind).
+    ///         The recipient is fixed to the owner: no arbitrary withdrawal, and nothing owed to a pending RFQ is ever
+    ///         in escrow. The owner returns a stranger's deposit off chain if it wants to.
+    function recoverStrayBalance() external onlyOwner nonReentrant returns (euint64 recovered) {
+        euint64 bal = token.confidentialBalanceOf(address(this));
+        if (!FHE.isInitialized(bal)) revert NothingToRecover();
+        FHE.allowTransient(bal, address(token));
+        recovered = IERC7984Transfer(address(token)).confidentialTransfer(owner, bal);
+        emit StrayBalanceRecovered(recovered);
+    }
+
     // -----------------------------------------------------------------------------------------------------------------
     // RFQ lifecycle
     // -----------------------------------------------------------------------------------------------------------------
@@ -256,13 +319,24 @@ contract StipendRFQ is ZamaBscConfig {
     /// @param settleBy Settlement is possible while `deadline <= block.timestamp < settleBy`; afterwards the RFQ can
     ///        only be cancelled. `deadline < settleBy <= deadline + MAX_SETTLEMENT_WINDOW` and `settleBy` must not
     ///        be after the allowance's expiry.
-    function openRfq(address[] calldata sellers, uint48 deadline, uint48 settleBy, Pricing pricing, bytes32 specHash)
-        external
-        onlyOwnerOrOperator
-        returns (uint256 rfqId)
-    {
+    /// @param pricing FirstPrice is the default. The operator may use SecondPrice only if `operatorMaySecondPrice`.
+    /// @param orderRef Idempotency key of the business order, e.g. keccak256 of the client's order id (0 = none, for
+    ///        intentional repeat purchases without a key). Refused while another RFQ that is open or settled holds it.
+    function openRfq(
+        address[] calldata sellers,
+        uint48 deadline,
+        uint48 settleBy,
+        Pricing pricing,
+        bytes32 specHash,
+        bytes32 orderRef
+    ) external onlyOwnerOrOperator returns (uint256 rfqId) {
+        if (pricing == Pricing.SecondPrice && msg.sender != owner && !operatorMaySecondPrice) {
+            revert PricingNotAllowed(pricing);
+        }
+        if (sellers.length < minQuotes) revert QuorumUnreachable(sellers.length, minQuotes);
         (uint256 id, uint64[] memory epochs) = _validateOpen(sellers, deadline, settleBy);
         rfqId = nextRfqId++;
+        _claimOrder(orderRef, rfqId);
         Request storage r = _requests[rfqId];
         r.status = Status.Open;
         r.pricing = pricing;
@@ -271,6 +345,8 @@ contract StipendRFQ is ZamaBscConfig {
         r.bindingEpoch = bindingEpoch;
         r.allowanceId = id;
         r.specHash = specHash;
+        r.orderRef = orderRef;
+        r.minQuotes = minQuotes;
         r.sellers = sellers;
         r.sellerEpochs = epochs;
         r.quotes = new euint64[](sellers.length);
@@ -306,6 +382,8 @@ contract StipendRFQ is ZamaBscConfig {
     function cancel(uint256 rfqId) external onlyOwnerOrOperator {
         Request storage r = _open(rfqId);
         r.status = Status.Cancelled;
+        bytes32 ref = r.orderRef;
+        if (ref != bytes32(0) && rfqOfOrder[ref] == rfqId) delete rfqOfOrder[ref]; // the order may be quoted again
         emit RfqCancelled(rfqId);
     }
 
@@ -319,34 +397,24 @@ contract StipendRFQ is ZamaBscConfig {
     ///         AT SETTLEMENT: the RFQ reserves no budget at open, and a settlement after a period rollover is charged
     ///         to the new period.
     /// @dev No branch depends on an encrypted value. The only public branches are on the number of quotes and the
-    ///      pricing mode, both public. With a single quote there is no second price: the sole seller is paid its
-    ///      own quote (first price), and it knows it was alone because `quoteCount` is public.
+    ///      pricing mode, both public. With a single quote (only if the owner set `minQuotes = 1`) there is no second
+    ///      price: the sole seller is paid its own quote, and everyone knows it was alone (`quoteCount` is public).
     function settle(uint256 rfqId) external onlyOwnerOrOperator nonReentrant returns (euint64 received) {
         Request storage r = _open(rfqId);
-        if (block.timestamp < r.deadline) revert DeadlineNotReached(rfqId, r.deadline);
-        if (block.timestamp >= r.settleBy) revert SettlementExpired(rfqId, r.settleBy);
-        uint256 k = r.quoteCount;
-        if (k == 0) revert NoQuotes(rfqId);
-        if (r.bindingEpoch != bindingEpoch) revert AllowanceRebound(rfqId);
-        uint256 id = r.allowanceId;
-
-        (uint256[] memory idx, euint64[] memory q) = _quoted(r, k);
-        address[] memory viewers = stipend.getViewers(id);
-        _checkNotViewer(operator, viewers);
-        for (uint256 j = 0; j < k; ++j) {
-            _checkSeller(r, rfqId, idx[j]);
-            _checkNotViewer(r.sellers[idx[j]], viewers);
-        }
+        (uint256[] memory idx, euint64[] memory q) = _validateSettle(r, rfqId);
         r.status = Status.Settled; // before any external call that moves value
 
         (ebool[] memory win, euint64 price) = _rank(q, r.pricing);
+        // Zero-price policy: pay at least MIN_PRICE. One scalar max, no branch on the encrypted price. It also makes
+        // `price` a fresh handle for k = 1 (L-01).
+        price = FHE.max(price, MIN_PRICE);
 
         // One Stipend payment into escrow, then forward.
-        received = _payEscrow(id, price, invoiceIdOf(rfqId));
+        received = _payEscrow(r.allowanceId, price, invoiceIdOf(rfqId));
         r.received = received;
 
         _forward(r, idx, win, received);
-        emit RfqSettled(rfqId, uint8(k), received);
+        emit RfqSettled(rfqId, uint8(idx.length), received);
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -367,6 +435,12 @@ contract StipendRFQ is ZamaBscConfig {
     {
         Request storage r = _existing(rfqId);
         return (r.status, r.pricing, r.deadline, r.quoteCount, r.specHash, r.sellers);
+    }
+
+    /// @notice Policy and idempotency data of an RFQ: the quorum recorded at open and the order reference.
+    function getRfqPolicy(uint256 rfqId) external view returns (uint8 minQuotesAtOpen, bytes32 orderRef) {
+        Request storage r = _existing(rfqId);
+        return (r.minQuotes, r.orderRef);
     }
 
     /// @notice What an RFQ is bound to: the allowance and binding epoch at open, `settleBy`, and each seller's
@@ -418,8 +492,39 @@ contract StipendRFQ is ZamaBscConfig {
         if (r.status != Status.Open) revert NotOpen(rfqId);
     }
 
+    /// @dev Every public check of `settle`; returns the sellers that quoted (public) and their quotes.
+    function _validateSettle(Request storage r, uint256 rfqId)
+        private
+        view
+        returns (uint256[] memory idx, euint64[] memory q)
+    {
+        if (block.timestamp < r.deadline) revert DeadlineNotReached(rfqId, r.deadline);
+        if (block.timestamp >= r.settleBy) revert SettlementExpired(rfqId, r.settleBy);
+        uint256 k = r.quoteCount;
+        if (k == 0) revert NoQuotes(rfqId);
+        uint256 required = r.minQuotes > minQuotes ? r.minQuotes : minQuotes;
+        if (k < required) revert QuorumNotMet(rfqId, k, required);
+        if (r.bindingEpoch != bindingEpoch) revert AllowanceRebound(rfqId);
+
+        (idx, q) = _quoted(r, k);
+        address[] memory viewers = stipend.getViewers(r.allowanceId);
+        _checkNotViewer(operator, viewers);
+        for (uint256 j = 0; j < k; ++j) {
+            _checkSeller(r, rfqId, idx[j]);
+            _checkNotViewer(r.sellers[idx[j]], viewers);
+        }
+    }
+
+    function _claimOrder(bytes32 orderRef, uint256 rfqId) private {
+        if (orderRef == bytes32(0)) return;
+        uint256 holder = rfqOfOrder[orderRef];
+        // A holder is always Open or Settled: cancel and releaseOrder free the reference.
+        if (holder != 0) revert DuplicateOrder(orderRef, holder);
+        rfqOfOrder[orderRef] = rfqId;
+    }
+
     function _emitOpened(uint256 rfqId, Request storage r) private {
-        emit RfqOpened(rfqId, r.allowanceId, r.pricing, r.deadline, r.settleBy, r.specHash, r.sellers);
+        emit RfqOpened(rfqId, r.allowanceId, r.orderRef, r.pricing, r.deadline, r.settleBy, r.specHash, r.sellers);
     }
 
     /// @dev Every public check of `openRfq`; returns the bound allowance and each seller's approval epoch.

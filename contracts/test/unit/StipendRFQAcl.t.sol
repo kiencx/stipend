@@ -263,24 +263,27 @@ contract StipendRFQAclTest is StipendRFQTestBase {
     // L-01 and M-03
     // =================================================================================================================
 
-    /// @dev L-01: with one quote the price handed to Stipend IS the stored quote handle. Stipend only ever holds it
-    ///      transiently: after settlement neither Stipend nor the token holds it persistently.
-    function test_L01_singleQuote_stipendNeverHoldsTheQuotePersistently() public {
+    /// @dev L-01: before phase 3, with one quote the price handed to Stipend was the stored quote handle itself
+    ///      (transient access for Stipend only). Since phase 3 the price is `max(price, MIN_PRICE)`, a fresh handle:
+    ///      Stipend never touches the quote handle, and after settlement no one but its seller and the RFQ holds it.
+    function test_L01_singleQuote_priceIsAFreshHandle() public {
         uint256 id1 = _open(3, StipendRFQ.Pricing.FirstPrice);
         _quote(id1, 1, 8e6);
         (euint64[] memory q,,,) = _enc(id1);
-        // The handle handed to Stipend.pay is the stored quote itself.
         vm.expectCall(
             address(stipend),
             abi.encodeCall(
                 stipend.pay,
                 (allowanceId, address(rfq), externalEuint64.wrap(euint64.unwrap(q[1])), "", rfq.invoiceIdOf(id1))
-            )
+            ),
+            0 // never with the quote handle
         );
         _settle(id1);
         _contracts(euint64.unwrap(q[1]), true, false, false, "single quote after settle");
         assertFalse(IACL(acl).persistAllowed(euint64.unwrap(q[1]), owner));
         assertFalse(IACL(acl).persistAllowed(euint64.unwrap(q[1]), operator));
+        (,,, euint64[] memory payouts) = _enc(id1);
+        assertEq(decrypt(payouts[1], address(token), sk[1]), 8e6, "still paid its quote");
     }
 
     /// @dev M-03: the proof binds (contract, seller) but not the RFQ. A seller re-submitting the same handle and

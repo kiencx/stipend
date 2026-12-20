@@ -346,12 +346,12 @@ contract StipendRFQAuthorizationTest is StipendRFQTestBase {
         uint48 deadline = uint48(block.timestamp + 1 hours);
         vm.startPrank(operator);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.InvalidSettleBy.selector, deadline));
-        rfq.openRfq(_sellers(2), deadline, deadline, StipendRFQ.Pricing.FirstPrice, 0);
+        rfq.openRfq(_sellers(2), deadline, deadline, StipendRFQ.Pricing.FirstPrice, 0, 0);
         uint48 tooLate = deadline + rfq.MAX_SETTLEMENT_WINDOW() + 1;
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.InvalidSettleBy.selector, tooLate));
-        rfq.openRfq(_sellers(2), deadline, tooLate, StipendRFQ.Pricing.FirstPrice, 0);
-        uint256 rfqId = rfq.openRfq(_sellers(2), deadline, deadline + 10 minutes, StipendRFQ.Pricing.FirstPrice, 0);
-        uint256 other = rfq.openRfq(_sellers(2), deadline, deadline + 10 minutes, StipendRFQ.Pricing.FirstPrice, 0);
+        rfq.openRfq(_sellers(2), deadline, tooLate, StipendRFQ.Pricing.FirstPrice, 0, 0);
+        uint256 rfqId = rfq.openRfq(_sellers(2), deadline, deadline + 10 minutes, StipendRFQ.Pricing.FirstPrice, 0, 0);
+        uint256 other = rfq.openRfq(_sellers(2), deadline, deadline + 10 minutes, StipendRFQ.Pricing.FirstPrice, 0, 0);
         vm.stopPrank();
         _quote(rfqId, 0, 3e6);
         _quote(rfqId, 1, 4e6);
@@ -375,9 +375,9 @@ contract StipendRFQAuthorizationTest is StipendRFQTestBase {
         uint48 deadline = uint48(block.timestamp + 1 hours);
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(StipendRFQ.AllowanceNotUsable.selector, shortLived));
-        rfq.openRfq(_sellers(2), deadline, deadline + 1 hours + 1, StipendRFQ.Pricing.FirstPrice, 0);
+        rfq.openRfq(_sellers(2), deadline, deadline + 1 hours + 1, StipendRFQ.Pricing.FirstPrice, 0, 0);
         vm.prank(operator);
-        rfq.openRfq(_sellers(2), deadline, deadline + 1 hours, StipendRFQ.Pricing.FirstPrice, 0); // == expiry: ok
+        rfq.openRfq(_sellers(2), deadline, deadline + 1 hours, StipendRFQ.Pricing.FirstPrice, 0, 0); // == expiry: ok
     }
 
     function test_H02_pausedAllowance() public {

@@ -64,8 +64,10 @@ contract StipendRFQForkTest is TestFhevm {
         allowanceId = _createFor(50e6, 90e6, false);
         address[] memory list = new address[](3);
         (list[0], list[1], list[2]) = (s[0], s[1], s[2]);
-        vm.prank(owner);
+        vm.startPrank(owner);
         rfq.setSellers(list, true);
+        rfq.setPolicy(2, true); // the operator may open second-price RFQs here (benchmarks cover both modes)
+        vm.stopPrank();
     }
 
     function _createFor(uint64 perTx, uint64 period, bool tripwire) internal returns (uint256 id) {
@@ -102,7 +104,7 @@ contract StipendRFQForkTest is TestFhevm {
         internal
         returns (uint256)
     {
-        return rfq.openRfq(list, deadline, deadline + 2 days, pricing, spec);
+        return rfq.openRfq(list, deadline, deadline + 2 days, pricing, spec, bytes32(0));
     }
 
     function _quote(uint256 rfqId, uint256 i, uint64 price) internal {

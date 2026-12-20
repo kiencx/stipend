@@ -34,8 +34,13 @@ abstract contract StipendRFQTestBase is StipendTestBase {
 
         address[] memory list = new address[](3);
         (list[0], list[1], list[2]) = (s[0], s[1], s[2]);
-        vm.prank(owner);
+        vm.startPrank(owner);
         rfq.setSellers(list, true);
+        // The spike-era suites (StipendRFQ, Authorization, Acl) cover both pricing modes and single quotes through
+        // the operator, so they run under the PERMISSIVE owner policy. The defaults (quorum 2, operator first price
+        // only) are tested in StipendRFQEconomics.t.sol, which resets them in its own setUp.
+        rfq.setPolicy(1, true);
+        vm.stopPrank();
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------------
@@ -65,7 +70,7 @@ abstract contract StipendRFQTestBase is StipendTestBase {
         internal
         returns (uint256)
     {
-        return target.openRfq(list, deadline, deadline + 2 days, pricing, keccak256("spec"));
+        return target.openRfq(list, deadline, deadline + 2 days, pricing, keccak256("spec"), bytes32(0));
     }
 
     function _quote(uint256 rfqId, uint256 i, uint64 price) internal {

@@ -10,11 +10,25 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
 
 ## Design as built
 
-1. **Setup (owner).** Deploy `StipendRFQ(stipend, operator)`; `owner = msg.sender`. Create a Stipend allowance with
-   `agent = the RFQ contract`, then `bindAllowance(id)` (it checks that the allowance's owner is the owner and its
-   agent is the RFQ contract). The tripwire is optional. `setSellers(list, true)` keeps a registry of approved sellers.
-2. **Open (owner or operator).** `openRfq(sellers[2..3], deadline, pricing, specHash)`: only approved sellers, no
-   duplicates. `pricing` is `SecondPrice` (Vickrey, the default) or `FirstPrice`. Everything about an RFQ is public.
+1. **Setup (owner).**
+   - Deploy `StipendRFQ(stipend, operator)`; `owner = msg.sender`. The operator can never be the owner or an
+     approved seller.
+   - Create a Stipend allowance with `agent = the RFQ contract`, then call `bindAllowance(id)`. It checks that the
+     allowance is the owner's, names the RFQ contract as agent, and is neither revoked nor expired. Every bind
+     increments `bindingEpoch`.
+   - The tripwire is optional.
+   - `setSellers(list, true)` keeps a registry of approved sellers. Each approval change bumps that seller's
+     `sellerEpoch`.
+   - `setPolicy(minQuotes, operatorMaySecondPrice)` sets the policy. The defaults are 2 and false.
+2. **Open (owner or operator).** `openRfq(sellers[2..3], deadline, settleBy, pricing, specHash, orderRef)`.
+   - Only approved sellers, no duplicates.
+   - `pricing` is `FirstPrice` (the product default) or `SecondPrice` (advanced). The operator may use
+     `SecondPrice` only if the owner opted in. The numeric enum values are unchanged from the spike.
+   - The RFQ records the bound allowance, the binding epoch, each seller's epoch and the quorum.
+   - `settleBy` is at most 7 days after the deadline, and no later than the allowance's expiry.
+   - `orderRef` is an optional idempotency key.
+   - Everything about an RFQ is public. Details in `docs/qa/sealed-rfq-hardening/ECONOMIC-DESIGN.md` and
+     `SECURITY-MODEL.md`.
 3. **Quote (seller).** `submitQuote(rfqId, externalEuint64, proof)` before the deadline, encrypted for the RFQ
    contract with the seller as the user. A seller can replace its quote before the deadline. **An empty proof is
    refused**, so the input verifier binds every quote to (this RFQ contract, this seller). Copying another seller's
@@ -24,7 +38,12 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
    - Ranking over the k sellers that quoted (k is public), with ties going to the lower index:
      `w0 = q0<=q1 & q0<=q2`, `w1 = !(q0<=q1) & q1<=q2`, `w2 = !(q0<=q2 | q1<=q2)`. Exactly one flag is true for
      any values (fuzzed). `p1 = min(min(q0,q1),q2)`, `p2 = max(min(q0,q1), min(max(q0,q1),q2))`. For k = 2:
-     `w0 = q0<=q1`, `p1 = min`, `p2 = max`. For k = 1 there is no second price: the only seller is paid its own quote.
+     `w0 = q0<=q1`, `p1 = min`, `p2 = max`. For k = 1 (only if the owner set quorum 1) there is no second price:
+     the only seller is paid its own quote.
+   - Before paying, `settle` checks the quorum, `settleBy`, the binding epoch, the authorization of every seller that
+     quoted, and the absence of viewer overlap.
+   - The price is then clamped: `price = max(price, 1 unit)`. This is the zero-price policy: a paid winner always
+     receives > 0.
    - `price = p2` (second price) or `p1` (first price). There is **no separate cap rule in the RFQ**. The RFQ
      contract cannot read the caps, and Stipend already applies `price <= perTxCap && price <= room ? price : 0`,
      with the tripwire on top. So with second pricing the effective rule is `pay = p2 <= caps ? p2 : 0`, and it is
@@ -76,7 +95,7 @@ facts listed below to the parties listed.
 | Winning seller, paid, first price | Its own quote and payout (= its own quote) | That it won, and that its quote fit within the caps | Any other quote |
 | Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or, before hardening phase 3, it won with a quote of 0 (since phase 3 a quote is never below 1 unit, see `docs/qa/sealed-rfq-hardening/ECONOMIC-DESIGN.md`). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
 | The only seller that quoted (k = 1) | Its quote and payout | That it was alone (`quoteCount` is public). A 0 means refusal. | |
-| Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid, and the paid price is **a quote**. First price: the winner's exact quote. Second price: a losing seller's exact quote; with k = 2 the owner also knows which seller (the flags), with k = 3 not which. With the caps and the tripwire state it can usually tell a refusal (`received == 0`) from a paid settlement. | The third quote (k = 3); p1 under second price; any quote when the payment was refused |
+| Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid, and the paid price is **a quote**. First price: the winner's exact quote. Second price: a losing seller's exact quote; with k = 2 the owner also knows which seller (the flags), with k = 3 not which. Whether the payment was refused: since phase 3 the minimum price is 1 unit, so `received == 0` means exactly "refused". | The third quote (k = 3); p1 under second price; any quote when the payment was refused |
 | Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, which is **a quote**: the winner's under first price, a losing one under second price, the sole seller's (whose identity is public) for k = 1. And the caps. | Who won for k >= 2 (no flags); the other quotes |
 | Stipend viewer, removed | Every handle granted before its removal, **including the current caps, until the owner rotates them** (tested) | As above, for the past | Receipts and state created after the removal |
 | Operator (the AI agent's key) and the MCP layer | **Nothing** (no ACL entry on any RFQ or allowance handle; tested) | Public metadata. Under role separation, nothing on chain tells it paid from refused. **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. | Quotes, winner, amount (on chain) |
