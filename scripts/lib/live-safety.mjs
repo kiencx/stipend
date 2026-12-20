@@ -134,9 +134,15 @@ export async function sendSafely({ label, client, journal, opts = {} }) {
   // that another transaction took its nonce (it may have reached a node in the earlier run).
   const prior = journal.get(label);
   if (prior?.hash && prior.status !== "superseded") {
-    const r = await client.getReceipt(prior.hash);
+    let r, pending;
+    try {
+      r = await client.getReceipt(prior.hash);
+      pending = r ? null : await client.getTx(prior.hash);
+    } catch (e) {
+      throw new TransactionOutcomeUnknown(label, prior.hash, `read failed on resume: ${e?.shortMessage || e?.message || e}`);
+    }
     if (r) return done(prior.hash, prior.nonce, r);
-    if ((await client.getTx(prior.hash)) || !prior.raw) return await waitFor(prior.hash, prior.nonce);
+    if (pending || !prior.raw) return await waitFor(prior.hash, prior.nonce);
     const outcome = await broadcastOnce(prior.raw); // same bytes: idempotent
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(prior.hash, prior.nonce);
     const mine = await resolveTakenNonce(prior.hash, prior.nonce, outcome, true);

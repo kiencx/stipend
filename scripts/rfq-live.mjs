@@ -7,6 +7,7 @@
 //                     [--dry-run]            # read-only preflight: checks and the plan, broadcasts nothing
 //                     [--keep-permissions]   # do not revoke, at the end, the token operator grant and the allowance
 //                                            # that THIS run created (grants that existed before are never touched)
+//                     [--journal <file> --cleanup-only]   # only revoke what that journaled run granted
 //
 // Composes a freshly deployed StipendRFQ with the DEPLOYED Stipend v3 (contracts/deployments/97.json), as-is.
 // Roles: owner = DEPLOYER (creates the allowance, agent = the RFQ contract, tripwire ON), operator = SPIKE_AGENT
@@ -28,8 +29,9 @@
 // pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
 //
 // Transactions (finding M-04): each one is signed locally, its hash journaled, then broadcast; a retry re-sends the
-// SAME signed bytes. A new nonce is used only when another transaction took the old one: our bytes never reached
-// a node (every broadcast was answered), or the transaction found on chain at that account and nonce is not ours. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
+// SAME signed bytes. A new nonce is used only when another transaction took the old one: our bytes never
+// reached a node (every broadcast was answered), or the transaction found on chain at that account and nonce
+// is not ours. A receipt that does not come in time stops the run (TransactionOutcomeUnknown)
 // instead of re-sending: inspect the hash, then re-run with the same --journal.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -152,10 +154,17 @@ async function readHcu(blockNumber) {
 
 if (!DRY_RUN) mkdirSync(dirname(JOURNAL_PATH), { recursive: true });
 const journal = DRY_RUN ? { get: () => undefined, set: () => {}, all: () => ({}) } : fileJournal(JOURNAL_PATH, { existsSync, readFileSync, writeFileSync });
-// A journal whose run already revoked its allowance or operator grant cannot be resumed (it would continue against
-// revoked permissions): start a new run instead.
-if (Object.keys(journal.all()).some((k) => k.startsWith("cleanup:"))) {
-  throw new Error("this journal's run already ran its cleanup: start a new run (without --journal)");
+// A journal whose run already revoked its allowance and operator grant cannot be resumed (it would continue against
+// revoked permissions): start a new run instead. A cleanup that did not complete (an entry not mined) is resumed
+// with --cleanup-only, which follows the journaled revocations and sends the missing ones.
+const CLEANUP_ONLY = args.includes("--cleanup-only");
+const cleanupEntries = Object.entries(journal.all()).filter(([k]) => k.startsWith("cleanup:"));
+if (!CLEANUP_ONLY && cleanupEntries.length) {
+  throw new Error(
+    cleanupEntries.every(([, e]) => e.status === "mined")
+      ? "this journal's run already ran its cleanup: start a new run (without --journal)"
+      : "this journal's cleanup did not complete: re-run with --journal <file> --cleanup-only",
+  );
 }
 const journaled = (label) => {
   const e = journal.get(label);
@@ -201,9 +210,20 @@ function txClient(account, req, deploy) {
       const head = await pub.getBlockNumber();
       const countAt = (blockNumber) => pub.getTransactionCount({ address: account.address, blockNumber });
       if ((await countAt(head)) <= nonce) return null;
-      let lo = head > NONCE_SEARCH_BLOCKS ? head - NONCE_SEARCH_BLOCKS : 0n; // countAt(lo) <= nonce must hold
-      if ((await countAt(lo)) > nonce) return null;
-      let hi = head; // countAt(hi) > nonce
+      // Step back exponentially (the nonce is almost always recent, which also suits RPCs with little history),
+      // then binary-search: countAt(lo) <= nonce < countAt(hi).
+      let hi = head;
+      let lo;
+      for (let step = 1n; ; step *= 2n) {
+        if (step > NONCE_SEARCH_BLOCKS) return null;
+        const b = head > step ? head - step : 0n;
+        if ((await countAt(b)) <= nonce) {
+          lo = b;
+          break;
+        }
+        hi = b;
+        if (b === 0n) return null;
+      }
       while (hi - lo > 1n) {
         const mid = (lo + hi) / 2n;
         if ((await countAt(mid)) > nonce) hi = mid;
@@ -289,7 +309,25 @@ async function expectRefused(sdk, account, h, ctx, label) {
   if (verdict.verdict === "INCONCLUSIVE") results.inconclusive.push(`refusal ${label}: ${verdict.reason}`);
 }
 
+// --cleanup-only: rebuild the run's permission record from its journal (the createAllowance and grant receipts),
+// then revoke exactly those. Nothing else is sent.
+async function cleanupOnly() {
+  const createLabel = Object.keys(journal.all()).find((k) => k.startsWith("Stipend.createAllowance") && journaled(k));
+  if (createLabel) {
+    const rcpt = await pub.getTransactionReceipt({ hash: journal.get(createLabel).hash });
+    const id = parseEventLogs({ abi: stipendAbi, logs: rcpt.logs, eventName: "AllowanceCreated" })[0].args.id;
+    const revoked = (await pub.readContract({ address: STIPEND, abi: stipendAbi, functionName: "getAllowance", args: [id] })).revoked;
+    const pendingRevoke = journaled("cleanup: Stipend.revoke(run allowance)");
+    results.permissions.allowance = { id, createdByRun: true, revokedByRun: revoked && !pendingRevoke };
+  }
+  const grantLabel = "cUSDCMock.setOperator(Stipend v3, now+1d)";
+  if (journaled(grantLabel)) results.permissions.tokenOperator = { preexisting: false, grantedByRun: true, revokedByRun: false };
+  await cleanup();
+  writeResults(".cleanup");
+}
+
 async function main() {
+  if (CLEANUP_ONLY) return await cleanupOnly();
   if ((await pub.getChainId()) !== 97) throw new Error("expected chain 97");
   results.checks.hcuAllowlistActivated = await pub.readContract({ address: HCU_LIMIT, abi: hcuAbi, functionName: "isAllowlistActivated" });
   if (results.checks.hcuAllowlistActivated) throw new Error("HCU allowlist is ON: StipendRFQ would revert (not admitted)");

@@ -251,6 +251,17 @@ test("resume: a journaled transaction whose nonce another transaction took is su
   assert.equal(j.get("fund").hash, "ours-6");
 });
 
+test("resume: a failed read is TransactionOutcomeUnknown (no send, no cleanup trigger)", async () => {
+  const c = fakeChain();
+  c.client.getReceipt = async () => {
+    throw new Error("ECONNRESET");
+  };
+  const j = memoryJournal({ fund: { hash: "ours-5", nonce: 5, raw: "raw-5", status: "signed" } });
+  await assert.rejects(sendSafely({ label: "fund", client: c.client, journal: j, opts: c.opts }), TransactionOutcomeUnknown);
+  assert.deepEqual(c.broadcasts, []);
+  assert.deepEqual(c.signed, []);
+});
+
 test("flaky receipt reads while waiting are tolerated", async () => {
   const c = fakeChain();
   const real = c.client.getReceipt;

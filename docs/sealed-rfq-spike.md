@@ -295,7 +295,8 @@ another transaction took the old one: either no broadcast of our bytes was lost 
 transaction found on chain at that account and nonce is not ours; a lagging RPC read is never taken as "not ours".
 Without that proof, or when a receipt does not arrive, the run stops (`TransactionOutcomeUnknown`) instead of
 re-sending: re-run with `--journal <file>` to resume without a duplicate deployment, funding, allowance or
-`openRfq`. A journal whose run already ran its cleanup cannot be resumed. Results go
+`openRfq`. A journal whose run already ran its cleanup cannot be resumed; an incomplete cleanup is finished with
+`--journal <file> --cleanup-only`, which revokes only what that run granted. Results go
 to a new `scripts/results/rfq-live-<timestamp>.json` (the archived `rfq-live.json` is never overwritten), with
 sanitized errors and no keys or RPC URL. A token operator grant that existed before the run is used and left alone;
 one the run makes, and the run's allowance, are revoked at the end (`--keep-permissions` keeps them).
