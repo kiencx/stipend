@@ -2,7 +2,8 @@
 
 > **Round 2 sync (20 Dec 2026).** This is the round 1 record. A second round (R2-H01, R2-M01 to R2-M03, R2-L01 to
 > R2-L03) changed the live runner, `releaseOrder`, the settle-time viewer check and several privacy claims; the
-> statements corrected below are marked "(round 2)". Current status: `docs/qa/sealed-rfq-hardening-round2/FINAL-HANDOFF.md`.
+> statements corrected below are marked "(round 2)". Current status:
+> `docs/qa/sealed-rfq-hardening-round2/FINAL-HANDOFF.md`.
 
 **Status: READY FOR TESTNET VALIDATION.**
 - No Critical or High finding remains.
@@ -68,8 +69,9 @@
    - Cancel frees it; `releaseOrder` frees it after a refused settlement. (Round 2: the signature is now
      `releaseOrder(orderRef, expectedRfqId)` and refuses a stale release; R2-M03.)
    - `specHash` stays non-unique.
-9. **Owner-only `recoverStrayBalance`** (L-04). It is safe because the escrow holds nothing between settlements. (Round 2: with a supported token; an
-   under-forwarding token leaves a residue that only this function recovers, to the owner.)
+9. **Owner-only `recoverStrayBalance`** (L-04). It is safe because the escrow holds nothing between settlements.
+   (Round 2: with a supported token; an under-forwarding token leaves a residue that only this function recovers,
+   to the owner.)
 10. **Live runner** (M-02, M-04).
     - Refusal verdicts are PASS, FAIL or INCONCLUSIVE.
     - Transactions are signed locally, journaled before broadcast, and never rebuilt without proof.
