@@ -54,8 +54,9 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
      the only seller is paid its own quote.
    - Before paying, `settle` checks the quorum, `settleBy`, the binding epoch, the authorization of every seller that
      quoted, and the absence of viewer overlap.
-   - The price is then clamped: `price = max(price, 1 unit)`. This is the zero-price policy: a paid winner always
-     receives > 0.
+   - The price is then clamped: `price = max(price, 1 unit)`. This is the zero-price policy: a paid price is always
+     at least 1 unit, so `received == 0` means refused. With a supported token the winner's payout equals `received`
+     (a faulty token can forward less: see "Delivery rule").
    - `price = p2` (second price) or `p1` (first price). There is **no separate cap rule in the RFQ**. The RFQ
      contract cannot read the caps, and Stipend already applies `price <= perTxCap && price <= room ? price : 0`,
      with the tripwire on top. So with second pricing the effective rule is `pay = max(p2, 1) <= caps ? max(p2, 1) : 0`, and it is
@@ -71,9 +72,11 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
      implementation).
 5. **Accounting.** The payouts are based on `received`, the receipt that Stipend returns. It is the token's own
    handle for what was credited to the escrow, and Stipend's `_checkTransferred` has already validated it. The flags
-   are one-hot, so the payouts add up to exactly `received`: the escrow cannot pay out more than it got for this RFQ.
-   If a cap, the tripwire or the owner's balance refused the payment, `received` is 0 and every payout is 0. Tests:
-   the escrow balance ends at 0 after every settlement (unit, fork, fuzz), and a balance already sitting in the
+   are one-hot, so the requested forwards add up to exactly `received`: the escrow cannot pay out more than it got
+   for this RFQ. With a supported token (it moves exactly the requested amount or reverts) the payouts add up to
+   `received` too; a token that moves less leaves a residue in escrow that only the owner can recover (round 2,
+   R2-L03). If a cap, the tripwire or the owner's balance refused the payment, `received` is 0 and every payout is 0.
+   Tests: with the supported mock token the escrow balance ends at 0 after every settlement (unit, fork, fuzz), and a balance already sitting in the
    escrow is left untouched (`test_escrow_aPrefundedEscrowStillForwardsOnlyWhatThisRfqReceived`). A balance-delta
    check (`newBal - oldBal`) gives the same value with an honest token. It was not used because it costs one more FHE
    subtraction and adds no safety beyond Stipend's checks.
@@ -110,7 +113,7 @@ facts listed below to the parties listed.
 | Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won (the flags) and what reached the escrow (`received`). When paid, `received` = max(price, 1 unit): the **ranked price, floored**, not necessarily an original quote. First price: the winner's quote, exact unless `received` is 1 unit (quote 0 or 1). Second price: p2, a losing seller's quote, with the same floor caveat; with k = 2 the owner also knows which seller (the flags), with k = 3 not which. `received == 0`: refused (cap, tripwire, payment limit, short balance), and then no quote is learnt. `received` > 0 proves the escrow was funded, **not** that the seller was paid (a faulty token can forward 0; R2-L03). | The third quote (k = 3); p1 under second price; any quote when the payment was refused; at the floor, 0 vs 1 |
 | Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid into escrow: the ranked price, floored at 1 unit (the winner's quote under first price, a losing one under second price, the sole seller's for k = 1; a value of 1 unit may stand for a quote of 0 or 1). And the caps. Since round 2 no invited seller and not the operator can be a current viewer at open or at settlement. | Who won for k >= 2 (no flags); the other quotes |
 | Stipend viewer, removed (former viewer) | Every handle granted before its removal (historical grants are permanent: removing a viewer revokes nothing), **including the current caps, until the owner rotates them** (tested) | As above, for the past. A former viewer is not detectable on chain, so it may be invited as a seller or be the operator (tested, `test_R2L01_formerViewerSeller_keepsOldGrantsOnly`) | Receipts and state created after the removal; rotated caps |
-| Operator (the AI agent's key) and the MCP layer | No ACL entry from the RFQ on any quote, flag, receipt or payout, and none from Stipend while it is not a viewer (refused at open and settle if it is a current viewer; a **former** viewer keeps what it was granted) | All the public metadata (below), like anyone: who quoted, `quoteCount`, one `Payment` and the forwards per settlement, `OrderReleased`. Under role separation, nothing on chain tells it paid from refused. **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. An owner `releaseOrder` after a settlement is also a public hint that the owner considered that settlement refused. | Quotes, winner, amount (on chain) |
+| Operator (the AI agent's key) and the MCP layer | No ACL entry from the RFQ on any quote, flag, receipt or payout, and none from Stipend while it is not a viewer (refused at open and settle if it is a current viewer; a **former** viewer keeps what it was granted) | All the public metadata (below), like anyone: who quoted, `quoteCount`, one `Payment` and the forwards per settlement, `OrderReleased`. Under role separation, nothing on chain tells it paid from refused, except an owner `releaseOrder` (below). **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. An owner `releaseOrder` after a settlement is also a public hint that the owner considered that settlement refused. | Quotes, winner, amount (on chain) |
 | Public | Nothing | Seller list, deadline, `settleBy`, pricing mode, `specHash`, the bound allowance, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to escrow) and one `ConfidentialTransfer` per quoting seller per settlement, `OrderReleased(orderRef, rfqId)` when the owner frees an order (a hint that the owner saw a refusal). **k = 1: the winner's identity.** HCU is the same whoever wins and whether refused (tested). Gas is **not** a privacy guarantee: it varies with public conditions (viewers, tripwire, first-time recipients, rollover) and was compared across outcomes only on the fork harness. | Quotes, winner for k >= 2, amounts, refusal (except through the hints above) |
 | RFQ contract (code) | Quotes, flags, `received`, payouts | It never grants a quote or the ranking to anyone, and never decrypts | |
 | Stipend (contract) | Its own state, and transient access to `price` during `pay` | Since hardening phase 3 the price is a fresh `max(p, 1)` for every k, so Stipend never touches a quote handle (L-01, fixed; tested). Transient access lasts until the end of the transaction, never persistent | |
@@ -127,6 +130,10 @@ Enforced on chain since the hardening:
 - `openRfq` and `settle` refuse when the operator, or any invited seller (quoting or silent), is a **current**
   Stipend viewer of the allowance. (Before round 2, `settle` checked only the sellers that quoted: a silent seller
   made a viewer after open would have been granted `received`; R2-L01.)
+
+Liveness (R2-L01): only the owner adds Stipend viewers (`addViewer` is owner-only), so no seller can make `settle`
+refuse. If the owner adds an invited seller or the operator as a viewer, `settle` reverts `RoleOverlap` until the owner
+calls `removeViewer`; if `settleBy` passes first, the RFQ can only be cancelled.
 
 Not enforceable on chain:
 - a **former** viewer keeps the caps it was granted until the owner rotates them;
@@ -284,8 +291,9 @@ public timing); an encrypted floor below which a quote counts as absent; seller 
 3. **Cap probing by sellers** stays possible. A seller that bids low enough to be sure to win learns from its
    payout whether the price fit within the caps, so one comparison per RFQ. This is the same issue as merchant
    probing in Stipend; it is limited by how often the operator opens RFQs, by `maxPaymentsPerPeriod` and by the
-   tripwire. The operator gets no on-chain signal, but it learns paid or refused from the delivery itself (see "Who
-   learns what"), so it can probe too if it consumes the service.
+   tripwire. The operator gets no on-chain signal except `OrderReleased`, which the owner emits when freeing an order
+   after a refusal; it also learns paid or refused from the delivery itself (see "Who learns what"), so it can probe
+   too if it consumes the service.
 4. **Payment before delivery.** The escrow forwards in the same transaction. Recourse for a non-delivery is off chain
    (see Sabotage).
 5. **Metadata.** Who was invited and who quoted is public, so anyone can say "one of these 2 or 3 won". With k = 1

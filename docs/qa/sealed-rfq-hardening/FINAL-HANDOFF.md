@@ -68,7 +68,8 @@
    - Cancel frees it; `releaseOrder` frees it after a refused settlement. (Round 2: the signature is now
      `releaseOrder(orderRef, expectedRfqId)` and refuses a stale release; R2-M03.)
    - `specHash` stays non-unique.
-9. **Owner-only `recoverStrayBalance`** (L-04). It is safe because the escrow holds nothing between settlements.
+9. **Owner-only `recoverStrayBalance`** (L-04). It is safe because the escrow holds nothing between settlements. (Round 2: with a supported token; an
+   under-forwarding token leaves a residue that only this function recovers, to the owner.)
 10. **Live runner** (M-02, M-04).
     - Refusal verdicts are PASS, FAIL or INCONCLUSIVE.
     - Transactions are signed locally, journaled before broadcast, and never rebuilt without proof.

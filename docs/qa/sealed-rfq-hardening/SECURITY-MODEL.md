@@ -34,7 +34,7 @@ which is deployed and unchanged, and the cUSDCMock token. The per-handle ACL is 
 | 9 | No accidental permanent ACL grant | The RFQ makes exactly 4 kinds of persistent grant: `allowThis(q)`, `allow(q, seller)`, `allowThis(w)`, `allow(w, owner)`. Everything else is transient. | ACL matrix tests |
 | 10 | Stipend v3 caps still apply | The RFQ pays only through `Stipend.pay` as the allowance's agent | cap, tripwire and payment-limit tests |
 | 11 | Tripwire behaviour is unchanged | Same | `test_tripwire_*`, fork `test_fork_tripwire` |
-| 12 | A refused payment never authorizes delivery | Delivery rule: deliver only when your own decrypted payout is > 0. With the minimum price of 1 unit (phase 3), payout > 0 happens exactly when you are the paid winner. The owner's flag and `received` > 0 prove the escrow was funded, not that the seller was paid (R2-L03). | `test_inference_zeroPayoutCauses_*`, zero-price tests |
+| 12 | A refused payment never authorizes delivery | Delivery rule: deliver only when your own decrypted payout is > 0. With the minimum price of 1 unit (phase 3) and a supported token, payout > 0 happens exactly when you are the paid winner (a faulty token can leave the funded winner with 0). The owner's flag and `received` > 0 prove the escrow was funded, not that the seller was paid (R2-L03). | `test_inference_zeroPayoutCauses_*`, zero-price tests |
 | 13 | No regression in Stipend | `Stipend.sol` is untouched; its suites run unchanged | Full unit and fork suites |
 
 All 13 are also checked together by the stateful suite `unit/StipendRFQInvariants.t.sol`, invariants I1 to I13 in
@@ -42,6 +42,10 @@ the order of this table. It runs 48 random sequences of up to 5 rounds; each rou
 or re-approves a seller, rebinds, cancels, settles, settles twice and rolls the period over. A cleartext reference
 model of Stipend checks every settlement attempt, the ones that pay and the ones that revert. Three hand-made
 mutants are each killed: ties to the wrong index, a dropped seller-epoch check, and forwarding to every seller.
+
+Round 2 (R2-L01) liveness note: `settle` refuses while the operator or any invited seller is a current viewer. Only
+the owner adds viewers (`addViewer` is owner-only), so no seller can cause this refusal; the owner clears it with
+`removeViewer`, and if `settleBy` passes first the RFQ can only be cancelled.
 
 ## What each party learns
 

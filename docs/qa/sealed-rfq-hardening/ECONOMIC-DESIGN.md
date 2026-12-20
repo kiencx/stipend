@@ -99,7 +99,7 @@ never means "paid".
 | Cancelled RFQ | The cancel frees the key; re-quote with the same key |
 | Re-quote after a revoked seller, a re-bind or an expired `settleBy` | Cancel, which frees the key, then re-open |
 | Failed settlement (Stipend reverted: paused, payment limit, ...) | The RFQ stays open and keeps the key. Retry the settle, or cancel. |
-| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef, expectedRfqId)`, only for a settled RFQ, and only naming the RFQ that holds the key now (`rfqOfOrder`), so a stale release can never free a newer RFQ's key (`StaleOrderRelease`, R2-M03). The contract does not check that the payment was refused: the owner decrypts `received` first. The owner can decrypt `received`; the operator cannot tell paid from refused. An open RFQ frees its key only through `cancel`. |
+| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef, expectedRfqId)`, only for a settled RFQ, and only naming the RFQ that holds the key now (`rfqOfOrder`), so a stale release can never free a newer RFQ's key (`StaleOrderRelease`, R2-M03). The contract does not check that the payment was refused: the owner decrypts `received` first. The owner can decrypt `received`; on chain the operator cannot tell paid from refused, except that `OrderReleased` is a public hint that the owner saw a refusal. An open RFQ frees its key only through `cancel`. |
 
 Scope and limits of `orderRef`:
 - It protects an **honest client against accidental duplicates**, for example a retried MCP call or a double click.
@@ -115,8 +115,8 @@ Scope and limits of `orderRef`:
 | `Stipend.pay` called once per settlement | yes | `test_escrow_onePaymentSumOfForwardsAndNoDoubleSettle` (`expectCall` count 1) |
 | Same RFQ cannot settle twice | `status = Settled` before any external call. Unique invoice id per RFQ. `nonReentrant`. | same test, `test_rules_settle` |
 | Reentrancy | Every value-moving entry point is `onlyOwner` or `onlyOwnerOrOperator`, and `nonReentrant` (one shared lock). The token is never the owner or operator. ERC-7984 `confidentialTransfer` calls no receiver hook. | Role layer: `test_escrow_reentryFromTheTokenIsRefused`. Lock layer: `test_escrow_reentryThroughTheOperatorHitsTheLock` (an operator contract called back by the token gets `Reentrancy()`, and the lock is released afterwards). |
-| Sum of forwards = `received` | one-hot flags | the test above, the fuzz, the invariant suite (phase 6) |
-| Escrow balance before = after | yes | `_assertOutcome` ("escrow keeps nothing") |
+| Sum of requested forwards = `received` (sum of actual payouts = `received` with a supported token; a faulty token leaves an owner-recoverable residue, round 2) | one-hot flags | the test above, the fuzz, the invariant suite (phase 6) |
+| Escrow balance before = after | yes, with a supported token (round 2: not with a token that under-forwards) | `_assertOutcome` ("escrow keeps nothing") |
 | Pre-funded escrow | untouched by settlements | `test_escrow_aPrefundedEscrowStillForwardsOnlyWhatThisRfqReceived`, `test_escrow_strayDepositRecoveredByTheOwnerOnly` |
 | Token returning an encrypted 0 on a forward | The seller gets 0. The money stays in escrow (never more out than in) and the owner can recover it. The owner still sees the flag and `received` > 0: not a proof of payment. | `test_escrow_forwardMovingZero_staysRecoverable`, `test_R2L03_ownerViewIsNotProofThatTheSellerWasPaid` |
 | Failed external transfer (revert) | The whole settlement reverts: no Stipend payment, invoice unused, RFQ open | `test_escrow_forwardRevert_isAtomic` |

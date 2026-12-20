@@ -30,7 +30,8 @@ interface IERC7984Transfer {
 ///            received for this RFQ. `received > 0` proves the escrow was funded, NOT that the seller was paid: a
 ///            seller delivers only on its own payout > 0.
 ///         Publicly visible: one Stipend payment to this contract, one confidential transfer to each seller that
-///         quoted, the same FHE work whoever wins. Who won and how much moved stay encrypted.
+///         quoted, the same FHE work whoever wins. Who won and how much moved stay encrypted (except by inference:
+///         with one quote the winner is public; an owner `releaseOrder` emits `OrderReleased`, a hint of a refusal).
 /// @dev Persistent ACL grants (full matrix: docs/qa/sealed-rfq-hardening/ACL-MATRIX.md; tests: StipendRFQAcl.t.sol):
 ///      - a quote: its seller (for its own convenience) and this contract. This contract never grants a quote, p1, p2
 ///        or the price persistently to anyone. Stipend gets TRANSIENT access to the price (a fresh handle) for the rest of
