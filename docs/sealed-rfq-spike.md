@@ -1,10 +1,16 @@
 # Spike: sealed RFQ with escrow settlement (Stipend V4 candidate)
 
-Branch `spike/sealed-rfq`. Contract `contracts/src/StipendRFQ.sol`, tests `contracts/test/unit/StipendRFQ.t.sol` and
+Branch `spike/sealed-rfq`. Contract `contracts/src/StipendRFQ.sol`, tests `contracts/test/unit/StipendRFQ*.t.sol` and
 `contracts/test/fork/StipendRFQFork.t.sol`, live run `scripts/rfq-live.mjs` (results in `scripts/results/rfq-live.json`).
 `Stipend.sol` and the deployed v3 (`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`) are used as they are.
 
-**Result: GO.** Every acceptance criterion passed on chain 97 (details below). No blocker: the empty-proof hand-off
+**Hardening (20 Dec 2026, from `d832ec1`).** The ten review findings (H-01, H-02, M-01 to M-04, L-01 to L-04) are
+fixed. The record is in `docs/qa/sealed-rfq-hardening/`: `REVIEW-FINDINGS.md`, `SECURITY-MODEL.md`, `ACL-MATRIX.md`,
+`ECONOMIC-DESIGN.md`, `TEST-REPORT.md`, `HCU-GAS-BENCHMARK.md`, `INDEPENDENT-REVIEW.md`, `V4-INTEGRATION-PLAN.md`
+and `FINAL-HANDOFF.md`. The hardened bytecode has **not** been run live yet: the live section below records the
+19 Dec 2026 run of the pre-hardening bytecode. Status: **ready for testnet validation**.
+
+**Spike result (19 Dec 2026, pre-hardening): GO.** Every acceptance criterion passed on chain 97 (details below). No blocker: the empty-proof hand-off
 to Stipend, the ACL across the three contracts, and confidential transfers out of the escrow all work, and a settlement
 uses about 25% of the per-transaction HCU limit and about 42% of the depth limit.
 
@@ -212,19 +218,28 @@ settlement costs about 0.00024 tBNB at 0.1 gwei.
 
 ## Tests
 
-- `test/unit/StipendRFQ.t.sol`: 29 tests, including a 256-run fuzz over quotes, cap and pricing mode. They cover
-  every winner position, ties, 2 sellers, 2 of 3 quoting, a single quote, replaced quotes, a budget below every quote
-  (per-payment cap and period cap), a cap between p1 and p2 (second price refuses, first price pays), the owner short
-  of funds, the tripwire (a refused settlement locks later RFQs, a rollover re-arms it), the payment limit (settle
-  reverts and the RFQ stays open), pause, the allowlist on with only the escrow allowed, a pre-funded escrow, the ACL
-  matrix (quotes, receipt, flags, payouts), viewers, HCU independent of the outcome, and every public rule
-  (open, submit, settle, cancel, bind, owner-only functions, empty proof, proof replay, a proof made for another
-  contract).
-- `test/fork/StipendRFQFork.t.sol`: 7 tests against the **deployed** Stipend v3 bytecode and storage, the real
-  cUSDCMock and the deployed faucet: second price, first price, a budget below every quote, the tripwire, HCU and
-  gas, and HCU with fresh sellers.
-- The existing suites are unchanged and pass. `MockConfidentialToken` gains `confidentialTransfer(address,euint64)`
-  (the 0.5.3 behaviour); nothing that existed before changed.
+Counts and commands: `docs/qa/sealed-rfq-hardening/TEST-REPORT.md`.
+
+- `test/unit/StipendRFQ.t.sol`: 29 tests from the spike, including a 256-run fuzz over quotes, cap and pricing mode:
+  - winner positions, ties, 2 sellers, 2 of 3 quoting, a single quote, replaced quotes;
+  - a budget below every quote (per-payment cap and period cap), a cap between p1 and p2, the owner short of funds;
+  - the tripwire, the payment limit, pause, an allowlist with only the escrow, a pre-funded escrow;
+  - the ACL, viewers, HCU independent of the outcome, and every public rule.
+
+  Three tests changed for intentional behaviour changes (`REVIEW-FINDINGS.md`).
+- Hardening suites:
+  - `StipendRFQAuthorization.t.sol`: 23 tests (H-01, H-02);
+  - `StipendRFQAcl.t.sol`: 13 tests (M-01 matrix and inferences, M-03, L-01);
+  - `StipendRFQEconomics.t.sol`: 26 tests (pricing, quorum, zero price, orders, escrow, L-04);
+  - `StipendRFQInvariants.t.sol`: the 13 invariants over random sequences;
+  - `StipendRFQScaling.t.sol`: the 4 and 5 seller ranking benchmark.
+- `test/fork/StipendRFQFork.t.sol`: 13 tests against the **deployed** Stipend v3 bytecode and storage, the real
+  cUSDCMock and the deployed faucet:
+  - the 7 spike tests;
+  - 6 benchmark-matrix tests, each row checking its outcome and the HCU limits.
+- `scripts/test/live-safety.test.mjs`: 24 node tests for the live runner (M-02 verdicts, M-04 transaction safety).
+- The existing Stipend suites are unchanged and pass. `MockConfidentialToken` gains
+  `confidentialTransfer(address,euint64)` and an opt-in forward hook for the escrow tests.
 
 ## Sabotage: lowball bots
 
@@ -286,8 +301,8 @@ public timing); an encrypted floor below which a quote counts as absent; seller 
 
 ```sh
 cd contracts && forge soldeer install && forge build
-FOUNDRY_PROFILE=unit forge test --match-contract StipendRFQTest
-BNB_SMART_CHAIN_TESTNET_RPC_URL=... forge test --match-contract StipendRFQForkTest -vv   # prints HCU and gas
+FOUNDRY_PROFILE=unit forge test                                                           # 199 tests, no RPC
+BNB_SMART_CHAIN_TESTNET_RPC_URL=... forge test --match-contract StipendRFQForkTest -vv   # prints HCU and gas (BENCH| rows)
 cd ../scripts && pnpm test                                 # live-runner safety tests (no network)
 node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json --dry-run   # read-only preflight
 node rfq-live.mjs --seller-keys /path/outside/the/repo/seller-keys.json   # spends a little tBNB

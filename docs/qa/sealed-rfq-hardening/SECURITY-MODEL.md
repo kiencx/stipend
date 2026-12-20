@@ -33,6 +33,12 @@ which is deployed and unchanged, and the cUSDCMock token. The per-handle ACL is 
 | 12 | A refused payment never authorizes delivery | Delivery rule: deliver only when your own decrypted payout is > 0. With the minimum price of 1 unit (phase 3), payout > 0 happens exactly when you are the paid winner. | `test_inference_zeroPayoutCauses_*`, zero-price tests |
 | 13 | No regression in Stipend | `Stipend.sol` is untouched; its suites run unchanged | Full unit and fork suites |
 
+All 13 are also checked together by the stateful suite `unit/StipendRFQInvariants.t.sol`, invariants I1 to I13 in
+the order of this table. It runs 48 random sequences of up to 5 rounds; each round opens, quotes, replaces, revokes
+or re-approves a seller, rebinds, cancels, settles, settles twice and rolls the period over. A cleartext reference
+model of Stipend checks every settlement attempt, the ones that pay and the ones that revert. Three hand-made
+mutants are each killed: ties to the wrong index, a dropped seller-epoch check, and forwarding to every seller.
+
 ## What each party learns
 
 See `docs/sealed-rfq-spike.md`, "Who learns what", for the table. In summary:
