@@ -323,6 +323,11 @@ export function openJournal(fs, path, currentManifest, { fields = IMMUTABLE_FIEL
     }
     throw new JournalError("MISSING", `journal ${path} cannot be read: ${e?.message || e}`);
   }
+  // One journal = one file: a second name (symlink or hard link) would split the lock and the atomic rename.
+  const st = fs.lstatSync(path);
+  if (st.isSymbolicLink() || st.nlink > 1) {
+    throw new JournalError("USAGE", `journal ${path} is a ${st.isSymbolicLink() ? "symbolic link" : "file with several hard links"}: pass the real file (realpath) so one lock and one file guard the run`);
+  }
   const data = parseJournal(text, path);
   if (currentManifest) {
     const bad = manifestMismatches(data.manifest, currentManifest, fields);
@@ -335,6 +340,15 @@ export function openJournal(fs, path, currentManifest, { fields = IMMUTABLE_FIEL
     }
   }
   return wrap(fs, path, data);
+}
+
+/** The canonical path of an existing journal (symlinks resolved), so the lock and every write use one name. */
+export function canonicalJournalPath(fs, path) {
+  try {
+    return fs.realpathSync(path);
+  } catch {
+    return path; // missing: openJournal reports it
+  }
 }
 
 /** Read-only listing of any journal file (v2 or legacy) without signed bytes, for manual recovery. */

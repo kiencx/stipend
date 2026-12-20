@@ -94,33 +94,51 @@ export async function assessTokenOperator({ journal, reads, ids }) {
     return { state: "unknown", action: "none", manual: true, detail: "the journaled grant's receipt does not carry the run's OperatorSet(owner, Stipend, until) event" };
   }
   const revoke = await resolveEntry(entries[TOKEN_OPERATOR_REVOKE], reads);
-  if (UNRESOLVED.has(revoke.outcome)) return { state: "revoke-pending", action: "blocked", detail: `revoke unresolved: ${revoke.detail}` };
-  let later, active;
+  // The run's own revoke is journaled but unresolved: follow it (sendSafely re-broadcasts the SAME bytes or waits).
+  if (UNRESOLVED.has(revoke.outcome)) return { state: "revoke-pending", action: "revoke", follow: true, detail: `following the journaled revoke: ${revoke.detail}` };
+  // Events and the live grant are read at ONE block (`head`), from the block at which the run saw no grant (so a
+  // grant someone else made between that check and the run's own grant is seen too).
+  const pos = (e) => [BigInt(e.blockNumber), Number(e.logIndex)];
+  const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+  const grantPos = [BigInt(r.blockNumber), Number(ev.logIndex)];
+  let events, active;
   try {
-    const events = await reads.operatorEventsSince(BigInt(r.blockNumber));
-    const ours = new Set([lc(r.transactionHash), revoke.outcome === "mined" ? lc(revoke.receipt.transactionHash) : undefined]);
-    later = events.filter(
-      (e) => !ours.has(lc(e.transactionHash)) && (BigInt(e.blockNumber) > BigInt(r.blockNumber) || (BigInt(e.blockNumber) === BigInt(r.blockNumber) && e.logIndex > ev.logIndex)),
-    );
-    active = await reads.isOperator();
+    const from = rec.absentAtBlock !== undefined ? BigInt(rec.absentAtBlock) : BigInt(r.blockNumber);
+    ({ events, active } = await reads.operatorStateSince(from < grantPos[0] ? from : grantPos[0], grantPos[0]));
   } catch (e) {
     return { state: "unknown", action: "blocked", detail: `could not establish who holds the grant now: ${msg(e)}` };
   }
+  const foreign = events.filter((e) => lc(e.transactionHash) !== lc(r.transactionHash) && !(revoke.outcome === "mined" && lc(e.transactionHash) === lc(revoke.receipt.transactionHash)));
+  const list = (xs) => xs.map((e) => e.transactionHash).join(", ");
+  const earlier = foreign.filter((e) => before(pos(e), grantPos));
+  if (earlier.length) {
+    // Someone set a grant between the run's "no grant" check and the run's grant: the run's grant overwrote it.
+    return { state: "externally-modified", action: "none", manual: true, detail: `another OperatorSet(owner, Stipend) landed between the run's check and its grant (${list(earlier)}): the prior grant was not the run's; restore it by hand if it was wanted` };
+  }
+  if (revoke.outcome === "mined") {
+    const revEv = reads.operatorSetEvents(revoke.receipt).find((e) => lc(e.holder) === lc(ids.owner) && lc(e.operator) === lc(ids.spender));
+    const revPos = revEv ? [BigInt(revoke.receipt.blockNumber), Number(revEv.logIndex)] : [BigInt(revoke.receipt.blockNumber), 0];
+    const between = foreign.filter((e) => before(grantPos, pos(e)) && before(pos(e), revPos));
+    if (between.length) {
+      return { state: "externally-modified", action: "none", manual: true, detail: `the grant changed (${list(between)}) before the run's revoke landed: the revoke may have removed the owner's newer grant; check it` };
+    }
+    // Anything after the run's revoke is the owner's own later business: the run's cleanup is done.
+    return { state: "revoked-by-run", action: "none" };
+  }
+  if (revoke.outcome === "reverted") {
+    return { state: "revoke-failed", action: "none", manual: true, detail: `the run's revoke ${revoke.receipt.transactionHash} reverted: check why, then revoke by hand if the grant is still the run's` };
+  }
+  const later = foreign.filter((e) => before(grantPos, pos(e)));
   if (later.length && !active) {
-    return { state: "revoked-externally", action: "none", detail: `changed after the run's grant (${later.map((e) => e.transactionHash).join(", ")}) and inactive now: nothing to revoke` };
+    return { state: "revoked-externally", action: "none", detail: `changed after the run's grant (${list(later)}) and inactive now: nothing to revoke` };
   }
   if (later.length) {
     return {
       state: "externally-modified",
       action: "none",
       manual: true,
-      detail: `the owner's operator grant to Stipend changed after the run's grant (${later.map((e) => e.transactionHash).join(", ")}) and is active: it is not provably the run's, so it is left as is`,
+      detail: `the owner's operator grant to Stipend changed after the run's grant (${list(later)}) and is active: it is not provably the run's, so it is left as is`,
     };
-  }
-  if (revoke.outcome === "mined") {
-    return active
-      ? { state: "unknown", action: "none", manual: true, detail: "the run's revoke is mined but the grant is still active" }
-      : { state: "revoked-by-run", action: "none" };
   }
   if (!active) return { state: "expired", action: "none", detail: "the run's grant has expired; nothing to revoke" };
   return { state: "granted-by-run", action: "revoke" };
@@ -145,7 +163,7 @@ export async function assessAllowance({ journal, reads, ids }) {
     return { state: "unknown", action: "none", manual: true, id, detail: "the AllowanceCreated event does not name the run's owner and RFQ contract" };
   }
   const revoke = await resolveEntry(entries[ALLOWANCE_REVOKE], reads);
-  if (UNRESOLVED.has(revoke.outcome)) return { state: "revoke-pending", action: "blocked", id, detail: `revoke unresolved: ${revoke.detail}` };
+  if (UNRESOLVED.has(revoke.outcome)) return { state: "revoke-pending", action: "revoke", follow: true, id, detail: `following the journaled revoke: ${revoke.detail}` };
   let info;
   try {
     info = await reads.getAllowance(id);
@@ -156,6 +174,9 @@ export async function assessAllowance({ journal, reads, ids }) {
     return { state: "unknown", action: "none", manual: true, id, detail: "the allowance's live owner or agent is not the run's" };
   }
   if (info.revoked) return { state: revoke.outcome === "mined" ? "revoked-by-run" : "revoked-externally", action: "none", id };
+  if (revoke.outcome === "reverted") {
+    return { state: "revoke-failed", action: "none", manual: true, id, detail: `the run's revoke ${revoke.receipt.transactionHash} reverted: check why, then revoke allowance ${id} by hand` };
+  }
   return { state: "created-by-run", action: "revoke", id };
 }
 
@@ -172,19 +193,24 @@ export async function assessAllowance({ journal, reads, ids }) {
 export async function runCleanup({ journal, reads, ids, send, keep = false }) {
   const report = { allowance: undefined, tokenOperator: undefined, blockedBy: [], instructions: [] };
 
-  // Nonce safety: an unresolved owner transaction of this run (an earlier revoke included) blocks every new owner
-  // transaction.
-  for (const [label, e] of Object.entries(journal.all())) {
-    if (lc(e?.intent?.from) !== lc(ids.owner)) continue;
-    const res = await resolveEntry(e, reads);
-    if (UNRESOLVED.has(res.outcome)) report.blockedBy.push(`${label}: ${res.detail}`);
-  }
+  // Nonce safety: an unresolved owner transaction of this run blocks every new owner transaction. Re-read before
+  // each step; a step may only follow its OWN journaled revoke (same signed bytes, same nonce).
+  const unresolvedOwner = async (ownLabel) => {
+    const out = [];
+    for (const [label, e] of Object.entries(journal.all())) {
+      if (label === ownLabel || lc(e?.intent?.from) !== lc(ids.owner)) continue;
+      const res = await resolveEntry(e, reads);
+      if (UNRESOLVED.has(res.outcome)) out.push(`${label}: ${res.detail}`);
+    }
+    return out;
+  };
 
+  let unknownSend; // a revoke of this cleanup whose outcome is unknown: no further owner transaction, whatever the reads say
   const steps = [
-    ["allowance", () => assessAllowance({ journal, reads, ids }), (a) => send.revokeAllowance(a.id), async (a) => (await reads.getAllowance(a.id)).revoked],
-    ["tokenOperator", () => assessTokenOperator({ journal, reads, ids }), () => send.revokeTokenOperator(), async () => !(await reads.isOperator())],
+    ["allowance", ALLOWANCE_REVOKE, () => assessAllowance({ journal, reads, ids }), (a) => send.revokeAllowance(a.id), async (a) => (await reads.getAllowance(a.id)).revoked],
+    ["tokenOperator", TOKEN_OPERATOR_REVOKE, () => assessTokenOperator({ journal, reads, ids }), () => send.revokeTokenOperator(), async () => !(await reads.isOperator())],
   ];
-  for (const [name, assess, revoke, verifyRevoked] of steps) {
+  for (const [name, ownLabel, assess, revoke, verifyRevoked] of steps) {
     let a;
     try {
       a = await assess();
@@ -192,19 +218,24 @@ export async function runCleanup({ journal, reads, ids, send, keep = false }) {
       a = { state: "unknown", action: "blocked", detail: `assessment failed: ${msg(e)}` };
     }
     if (a.action === "revoke") {
+      const blocking = keep ? [] : [...(unknownSend ? [unknownSend] : []), ...(await unresolvedOwner(ownLabel))];
+      for (const b of blocking) if (!report.blockedBy.includes(b)) report.blockedBy.push(b);
       if (keep) a = { ...a, action: "kept", detail: "--keep-permissions: left in place" };
-      else if (report.blockedBy.length) a = { ...a, action: "blocked", detail: `not sent: unresolved owner transaction(s): ${report.blockedBy.join("; ")}` };
+      else if (blocking.length) a = { ...a, action: "blocked", detail: `not sent: unresolved owner transaction(s): ${blocking.join("; ")}` };
       else {
         try {
           await revoke(a);
           const ok = await verifyRevoked(a);
-          a = ok ? { ...a, state: "revoked-by-run", action: "none" } : { ...a, action: "blocked", detail: "revoke mined but the permission still reads as active" };
+          a = ok ? { ...a, state: "revoked-by-run", action: "none", follow: undefined } : { ...a, action: "blocked", detail: "revoke mined but the permission still reads as active" };
         } catch (e) {
           const unknown = e?.name === "TransactionOutcomeUnknown";
-          if (unknown) report.blockedBy.push(`${name} revoke: ${msg(e)}`);
+          if (unknown) unknownSend = `${ownLabel}: outcome unknown`;
           a = { ...a, action: "blocked", detail: `revoke ${unknown ? "outcome unknown" : "failed"}: ${msg(e)}` };
         }
       }
+    } else if (a.action === "blocked") {
+      // An unresolved earlier transaction (grant or createAllowance) of this step: also counted as blocking.
+      if (a.detail && !report.blockedBy.includes(`${name}: ${a.detail}`)) report.blockedBy.push(`${name}: ${a.detail}`);
     }
     report[name] = a;
   }
@@ -217,7 +248,12 @@ export async function runCleanup({ journal, reads, ids, send, keep = false }) {
 
   for (const [name, a] of [["allowance", report.allowance], ["tokenOperator", report.tokenOperator]]) {
     if (a.manual) report.instructions.push(`${name}: ${a.detail}. Check it on a block explorer; revoke it by hand only if it is not wanted.`);
-    else if (a.action === "blocked") report.instructions.push(`${name}: ${a.detail}. Wait for the transaction (or the RPC) and re-run with --journal <file> --cleanup-only.`);
+    else if (a.action === "blocked") {
+      report.instructions.push(
+        `${name}: ${a.detail}. Wait for the transaction (or the RPC) and re-run with --journal <file> --cleanup-only. ` +
+          "A journaled transaction that never reached a node is re-broadcast (same bytes) only by a resume (--journal <file> without --cleanup-only).",
+      );
+    }
   }
   try {
     journal.updateRun({ cleanup: { status: report.status, at: new Date().toISOString(), allowance: report.allowance, tokenOperator: report.tokenOperator } });

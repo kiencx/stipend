@@ -149,7 +149,9 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
   // Resume: a journaled transaction for this operation is followed to its end. It is replaced only with proof
   // that another transaction took its nonce (it may have reached a node in the earlier run).
   const prior = journal.get(label);
-  if (prior && intentHash !== undefined && prior.intentHash !== intentHash) {
+  // A superseded entry is proven never to land (another transaction took its nonce): it binds nothing, and the
+  // operation may be re-signed with fresh parameters.
+  if (prior && prior.status !== "superseded" && intentHash !== undefined && prior.intentHash !== intentHash) {
     throw new JournalError(
       "MISMATCH",
       `${label}: the journaled operation has another intent (${prior.intentHash ?? "none recorded"}) than this one (${intentHash}). ` +

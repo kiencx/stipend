@@ -402,3 +402,15 @@ test("interrupted run resumed from the file journal: no duplicate funding, deplo
   for (const h of hashes) assert.ok(chainState.mined.has(h), "the journal points at the landed transaction");
   rmSync(d, { recursive: true });
 });
+
+test("review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent", async () => {
+  const old = { from: "0xA1", fn: "setOperator", args: ["0xS", "1000"] };
+  const fresh = { from: "0xA1", fn: "setOperator", args: ["0xS", "2000"] };
+  const j = memoryJournal({ grant: { hash: "ours-4", nonce: 4, status: "superseded", intentHash: hashOf(old) } });
+  const c = chain();
+  c.client.getReceipt = async (h) => (h === "ours-5" ? { status: "success", transactionHash: h } : null);
+  const r = await sendSafely({ label: "grant", client: c.client, journal: j, intent: fresh });
+  assert.equal(r.transactionHash, "ours-5");
+  assert.deepEqual(c.signed, [5]);
+  assert.equal(j.get("grant").intentHash, hashOf(fresh));
+});

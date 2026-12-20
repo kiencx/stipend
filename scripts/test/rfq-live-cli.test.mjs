@@ -7,8 +7,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, mkdirSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, mkdirSync, unlinkSync, symlinkSync, linkSync, chmodSync } from "node:fs";
+import { tmpdir, hostname } from "node:os";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatePrivateKey } from "viem/accounts";
@@ -23,7 +23,7 @@ const SKIP = HAVE_ARTIFACTS ? false : "contracts/out is missing: run `forge buil
 // Fake RPC
 // ---------------------------------------------------------------------------------------------------------------
 
-const rpc = { chainId: 97, isOperator: false, balanceDelayMs: 0, calls: [] };
+const rpc = { chainId: 97, isOperator: false, balanceDelayMs: 0, calls: [], errorText: "" };
 let server;
 let RPC_URL;
 const word = (b) => `0x${(b ? "1" : "0").padStart(64, "0")}`;
@@ -43,7 +43,7 @@ function answer(req) {
       return ok("0xde0b6b3a7640000"); // 1 tBNB: no seller funding
   }
   // Everything else (eth_getTransactionCount above all: the first step of signing) is refused.
-  return { jsonrpc: "2.0", id: req.id, error: { code: -32000, message: `fake rpc: ${req.method} refused` } };
+  return { jsonrpc: "2.0", id: req.id, error: { code: -32000, message: `fake rpc: ${req.method} refused${rpc.errorText}` } };
 }
 
 before(async () => {
@@ -394,5 +394,111 @@ test("unknown arguments and a flag without its value are refused before anything
   const b = await run(ROOT, [...base(f), "--journal", "--cleanup-only"]);
   assert.equal(b.code, 64);
   assert.deepEqual(b.calls, []);
+  rmSync(f.d, { recursive: true });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Phase 1 review fixes
+// ---------------------------------------------------------------------------------------------------------------
+
+const resultFiles = (f) => readdirSync(f.results).filter((x) => x.endsWith(".json"));
+
+test("review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)", { skip: SKIP }, async () => {
+  const f = fixture();
+  const { path } = await newRun(f);
+  const before = resultFiles(f);
+  writeFileSync(`${path}.lock`, JSON.stringify({ pid: 999999, host: hostname(), lockedAt: "x" }));
+  const r = await run(ROOT, base(f, ["--journal", path]));
+  assert.equal(r.code, 66);
+  assert.deepEqual(resultFiles(f), before, "no results file for a refused start");
+  unlinkSync(`${path}.lock`);
+  chmodSync(f.journalDir, 0o500); // the lock cannot be created
+  try {
+    const w = await run(ROOT, base(f, ["--journal", path]));
+    assert.equal(w.code, 66, w.all);
+    assert.match(w.err, /lock .* could not be created/);
+    assert.deepEqual(resultFiles(f), before);
+    assertNothingSigned(w);
+  } finally {
+    chmodSync(f.journalDir, 0o700);
+  }
+  rmSync(f.d, { recursive: true });
+});
+
+test("review M1: an error carrying local paths and the host name is redacted in the results file", { skip: SKIP }, async () => {
+  const f = fixture();
+  rpc.errorText = ` at ${f.d}/somewhere and /Users/someone/secret-dir on ${hostname()}`;
+  try {
+    await newRun(f);
+  } finally {
+    rpc.errorText = "";
+  }
+  for (const x of resultFiles(f)) {
+    const text = readFileSync(join(f.results, x), "utf8");
+    assert.ok(text.includes("fake rpc"), "the error is recorded");
+    assert.ok(!text.includes(f.d), "no scratch path");
+    assert.ok(!text.includes("/Users/someone"), "no home path");
+    assert.ok(!text.includes(hostname()), "no host name");
+    assert.ok(text.includes("<local path>"));
+  }
+  rmSync(f.d, { recursive: true });
+});
+
+test("review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused", { skip: SKIP }, async () => {
+  const f = fixture();
+  const { path, runId } = await newRun(f);
+  const link = join(f.d, "link.json");
+  symlinkSync(path, link);
+  rpc.balanceDelayMs = 1500;
+  try {
+    const p1 = run(ROOT, base(f, ["--journal", link]));
+    for (let i = 0; i < 100 && !existsSync(`${path}.lock`); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(existsSync(`${path}.lock`), "the lock is on the real file");
+    assert.equal(existsSync(`${link}.lock`), false);
+    const second = await new Promise((res) => {
+      const p = spawn(process.execPath, [RUNNER, ...base(f, ["--journal", path])], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+      let all = "";
+      p.stdout.on("data", (c) => (all += c));
+      p.stderr.on("data", (c) => (all += c));
+      p.on("close", (code) => res({ code, all }));
+    });
+    assert.equal(second.code, 66, "the real name is locked too");
+    const first = await p1;
+    assert.match(first.out, new RegExp(`resuming run ${runId}`));
+  } finally {
+    rpc.balanceDelayMs = 0;
+  }
+  const hard = join(f.d, "hard.json");
+  linkSync(path, hard);
+  const h = await run(ROOT, base(f, ["--journal", hard]));
+  assert.equal(h.code, 66);
+  assert.match(h.err, /several hard links/);
+  rmSync(f.d, { recursive: true });
+});
+
+test("cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)", { skip: SKIP }, async () => {
+  const f = fixture();
+  const { path } = await newRun(f);
+  const ok = await run(ROOT, ["--env", f.env, "--results-dir", f.results, "--journal", path, "--cleanup-only"]);
+  assert.equal(ok.code, 0, ok.all);
+  assert.match(ok.out, /CLEANUP_COMPLETE/);
+  const bad = await run(ROOT, ["--env", join(f.d, "other-owner.env"), "--results-dir", f.results, "--journal", path, "--cleanup-only"]);
+  assert.equal(bad.code, 66);
+  assert.deepEqual(bad.calls, []);
+  const noKeysResume = await run(ROOT, ["--env", f.env, "--results-dir", f.results, "--journal", path]);
+  assert.equal(noKeysResume.code, 64, "a resume still needs them");
+  rmSync(f.d, { recursive: true });
+});
+
+test("the runner's journal holds no private key and no RPC URL", { skip: SKIP }, async () => {
+  const f = fixture();
+  const { path } = await newRun(f);
+  const text = readFileSync(path, "utf8");
+  const env = readFileSync(f.env, "utf8");
+  for (const line of env.split("\n")) {
+    const v = line.split("=")[1];
+    assert.ok(!text.includes(v) && !text.includes(v.replace(/^0x/, "")), "no env value in the journal");
+  }
+  for (const k of JSON.parse(readFileSync(f.sellers, "utf8"))) assert.ok(!text.includes(k.slice(2)));
   rmSync(f.d, { recursive: true });
 });

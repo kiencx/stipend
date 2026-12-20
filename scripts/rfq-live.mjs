@@ -8,7 +8,8 @@
 //                     [--results-dir <dir>]     # default: scripts/results (journals in <dir>/journal/)
 //                     [--env <file>]            # default: <repo>/.env
 //   node rfq-live.mjs --seller-keys <file> --journal <file>                  # RESUME that run (file must exist)
-//   node rfq-live.mjs --seller-keys <file> --journal <file> --cleanup-only   # only revoke what that run granted
+//   node rfq-live.mjs [--seller-keys <file>] --journal <file> --cleanup-only # only revoke what that run granted
+//                                                                            # (seller keys optional: not used)
 //   node rfq-live.mjs --seller-keys <file> --journal <file> [--cleanup-only] --dry-run   # read-only check of a resume
 //   node rfq-live.mjs --inspect-journal <file>                               # read-only listing (no signed bytes)
 //
@@ -33,7 +34,10 @@
 // Exit code 0 only if every expected value was observed, every expected refusal PASSED (the SDK's NotEntitledError
 // for the expected account, handle and contract, and persistAllowed == false on chain) and the cleanup completed
 // (or --keep-permissions). 1 on a failure, 2 if some refusal was only INCONCLUSIVE, 3 if the cleanup is
-// INCOMPLETE (re-run --cleanup-only) or needs the owner (MANUAL_CLEANUP_REQUIRED).
+// INCOMPLETE (re-run --cleanup-only) or needs the owner (MANUAL_CLEANUP_REQUIRED). Before any transaction:
+// 64 for a usage error, 66 for a journal error (missing, empty, corrupt, legacy, foreign, locked, not persisted);
+// neither signs anything, and neither writes a results file unless the run's journal was open and locked.
+// When checks fail (1), the cleanup status is still printed and written to the results file.
 // Results: <results-dir>/rfq-live-<timestamp>.json, a new file per run (the archived results/rfq-live.json, from
 // the pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
 //
@@ -48,7 +52,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from
 import { dirname, join, resolve, relative, isAbsolute, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
+import { hostname, homedir, tmpdir } from "node:os";
 import {
   createPublicClient,
   createWalletClient,
@@ -70,7 +74,7 @@ import {
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { bscTestnet as bscViem } from "viem/chains";
 import { sanitize, classifyRefusal, combineRefusal, sendSafely, TransactionOutcomeUnknown } from "./lib/live-safety.mjs";
-import { JournalError, resolveJournalPath, createJournal, openJournal, acquireLock, inspectJournal, IMMUTABLE_FIELDS } from "./lib/run-journal.mjs";
+import { JournalError, resolveJournalPath, createJournal, openJournal, acquireLock, inspectJournal, canonicalJournalPath, IMMUTABLE_FIELDS } from "./lib/run-journal.mjs";
 import {
   runCleanup,
   assessAllowance,
@@ -117,7 +121,7 @@ const CLEANUP_ONLY = args.includes("--cleanup-only");
 const ENV_PATH = fromCwd(arg("--env") ?? join(ROOT, ".env"));
 const RESULTS_DIR = fromCwd(arg("--results-dir") ?? join(HERE, "results"));
 const SELLER_KEYS = arg("--seller-keys") && fromCwd(arg("--seller-keys"));
-if (!SELLER_KEYS) usage("--seller-keys <file> is required (keep it outside the repository)");
+if (!SELLER_KEYS && !CLEANUP_ONLY) usage("--seller-keys <file> is required (keep it outside the repository)");
 if (CLEANUP_ONLY && arg("--journal") === undefined) usage("--cleanup-only needs --journal <file> of the run to clean up (it never creates a journal)");
 if (CLEANUP_ONLY && KEEP_PERMISSIONS) usage("--cleanup-only and --keep-permissions contradict each other");
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
@@ -130,15 +134,15 @@ const insideRepo = (p) => {
   const rel = relative(realpathSync(ROOT), real);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
-if (insideRepo(SELLER_KEYS)) usage("--seller-keys must be outside the repository");
+if (SELLER_KEYS && insideRepo(SELLER_KEYS)) usage("--seller-keys must be outside the repository");
 // A resume or a cleanup must use the SAME seller keys: never generate them then.
-if (RESUMING && !existsSync(SELLER_KEYS)) usage("--seller-keys file not found: a resume or cleanup needs the keys of the original run");
+if (SELLER_KEYS && RESUMING && !existsSync(SELLER_KEYS)) usage("--seller-keys file not found: a resume or cleanup needs the keys of the original run");
 
 process.loadEnvFile(ENV_PATH);
 for (const k of ["DEPLOYER_PRIVATE_KEY", "SPIKE_AGENT_PRIVATE_KEY", "SPIKE_MERCHANT_PRIVATE_KEY"]) {
   if (!process.env[k]) usage(`${k} missing from the env file`);
 }
-const extraKeys = existsSync(SELLER_KEYS) ? JSON.parse(readFileSync(SELLER_KEYS, "utf8")) : [generatePrivateKey(), generatePrivateKey()];
+const extraKeys = !SELLER_KEYS ? [] : existsSync(SELLER_KEYS) ? JSON.parse(readFileSync(SELLER_KEYS, "utf8")) : [generatePrivateKey(), generatePrivateKey()];
 
 const owner = privateKeyToAccount(process.env.DEPLOYER_PRIVATE_KEY);
 const operator = privateKeyToAccount(process.env.SPIKE_AGENT_PRIVATE_KEY);
@@ -148,6 +152,17 @@ const RPC = process.env.BNB_SMART_CHAIN_TESTNET_RPC_URL || "https://bsc-testnet-
 // Everything that must never reach a log, an error message or a result file.
 const SECRETS = [process.env.DEPLOYER_PRIVATE_KEY, process.env.SPIKE_AGENT_PRIVATE_KEY, process.env.SPIKE_MERCHANT_PRIVATE_KEY, ...extraKeys, RPC];
 const clean = (m) => sanitize(m, SECRETS);
+// Result files may be committed: besides secrets, no local path and no host name (the console keeps the absolute
+// journal path, which the owner needs to resume).
+const LOCAL = [...new Set([JOURNAL_PATH, dirname(JOURNAL_PATH), RESULTS_DIR, ENV_PATH, SELLER_KEYS, ROOT, CWD, homedir(), tmpdir()].filter(Boolean))]
+  .flatMap((p) => [p, (() => { try { return realpathSync(p); } catch { return p; } })()])
+  .sort((a, b) => b.length - a.length);
+function cleanForFile(m) {
+  let out = clean(m);
+  for (const p of LOCAL) if (p.length > 1) out = out.split(p).join(p === ROOT ? "<repo>" : "<local path>");
+  out = out.replace(/(?:\/Users|\/home|\/private|\/var|\/tmp|\/Volumes)\/[^\s"'),;]+/g, "<local path>");
+  return out.split(hostname()).join("<host>");
+}
 const transport = http(RPC, { timeout: 120_000 });
 const pub = createPublicClient({ chain: bscViem, transport });
 const wallet = (account) => createWalletClient({ account, chain: bscViem, transport });
@@ -265,9 +280,12 @@ const journaled = (label) => {
 };
 
 function openForResume() {
-  const fields = CLEANUP_ONLY ? CLEANUP_FIELDS : IMMUTABLE_FIELDS;
-  journal = openJournal(fs, JOURNAL_PATH, CURRENT_MANIFEST, { fields });
-  if (!DRY_RUN) releaseLock = acquireLock(fs, JOURNAL_PATH, { ...lockInfo(), runId: journal.manifest.runId });
+  // Cleanup does not use the sellers; without --seller-keys they are not compared.
+  const fields = CLEANUP_ONLY ? CLEANUP_FIELDS.filter((f) => SELLER_KEYS || f !== "sellers") : IMMUTABLE_FIELDS;
+  // One name for the file (symlinks resolved), and the lock BEFORE the read: no stale snapshot, no split lock.
+  const path = canonicalJournalPath(fs, JOURNAL_PATH);
+  if (!DRY_RUN && existsSync(path)) releaseLock = acquireLock(fs, path, lockInfo());
+  journal = openJournal(fs, path, CURRENT_MANIFEST, { fields });
   // A run whose cleanup journaled a revocation cannot be resumed (it would continue against revoked permissions).
   // A cleanup that found nothing to revoke (e.g. an error before any grant) leaves the run resumable.
   const revocations = Object.keys(journal.all()).filter((k) => k.startsWith("cleanup:"));
@@ -331,14 +349,16 @@ async function findNonceTx(address, nonce) {
 
 // The public intent of an operation (R2-M01): what a journaled entry is bound to. Encrypted arguments are fresh on
 // every encryption, so they are described by their plaintext role (`intentArgs`), never by their handle.
+const normArg = (a) =>
+  typeof a === "bigint" ? String(a) : typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? a.toLowerCase() : Array.isArray(a) ? a.map(normArg) : a;
 function intentOf(account, req, deploy) {
   return {
     chainId: CHAIN_ID,
-    from: account.address,
-    to: deploy ? null : (req.address ?? req.to),
+    from: lc(account.address),
+    to: deploy ? null : lc(req.address ?? req.to),
     value: String(req.value ?? 0n),
     fn: deploy ? "deploy" : (req.functionName ?? "transfer"),
-    args: (req.intentArgs ?? req.args ?? []).map((a) => (typeof a === "bigint" ? String(a) : a)),
+    args: (req.intentArgs ?? req.args ?? []).map(normArg),
     code: deploy ? keccak256(req.bytecode) : undefined,
   };
 }
@@ -407,7 +427,7 @@ async function send(account, req, label, { deploy = false } = {}) {
 
 const LOG_CHUNK = 5_000n;
 const LOG_MAX_CHUNKS = 400n; // ~2M blocks; beyond that the grant's history is not established (manual)
-const permissionReads = {
+const rawPermissionReads = {
   getReceipt,
   getTx,
   getLatestNonce: (address) => pub.getTransactionCount({ address, blockTag: "latest" }),
@@ -417,18 +437,21 @@ const permissionReads = {
     parseEventLogs({ abi: cusdcAbi, logs: r.logs, eventName: "OperatorSet" })
       .filter((l) => lc(l.address) === lc(CUSDC))
       .map((l) => ({ holder: l.args.holder, operator: l.args.operator, until: String(l.args.until), logIndex: l.logIndex, transactionHash: l.transactionHash, blockNumber: l.blockNumber })),
-  // Every OperatorSet(owner, Stipend) on the token from `fromBlock` to the head, in chunks.
-  operatorEventsSince: async (fromBlock) => {
+  // Every OperatorSet(owner, Stipend) on the token from `fromBlock` to one head, in chunks, and the live grant AT
+  // that head (one consistent view; a head below `minHead`, the run's grant block, means a lagging backend).
+  operatorStateSince: async (fromBlock, minHead) => {
     const head = await pub.getBlockNumber();
+    if (head < minHead) throw new Error(`the RPC head ${head} is below block ${minHead}: lagging backend`);
     if ((head - fromBlock) / LOG_CHUNK > LOG_MAX_CHUNKS) throw new Error(`the grant is ${head - fromBlock} blocks old: history not scanned`);
     const event = cusdcAbi.find((x) => x.type === "event" && x.name === "OperatorSet");
-    const out = [];
+    const events = [];
     for (let from = fromBlock; from <= head; from += LOG_CHUNK) {
       const to = from + LOG_CHUNK - 1n > head ? head : from + LOG_CHUNK - 1n;
       const logs = await pub.getLogs({ address: CUSDC, event, args: { holder: owner.address, operator: STIPEND }, fromBlock: from, toBlock: to, strict: true });
-      for (const l of logs) out.push({ transactionHash: l.transactionHash, blockNumber: l.blockNumber, logIndex: l.logIndex, until: String(l.args.until) });
+      for (const l of logs) events.push({ transactionHash: l.transactionHash, blockNumber: l.blockNumber, logIndex: l.logIndex, until: String(l.args.until) });
     }
-    return out;
+    const active = await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND], blockNumber: head });
+    return { events, active };
   },
   allowanceCreatedEvents: (r) =>
     parseEventLogs({ abi: stipendAbi, logs: r.logs, eventName: "AllowanceCreated" })
@@ -439,6 +462,23 @@ const permissionReads = {
     return { owner: a.owner, agent: a.agent, revoked: a.revoked };
   },
 };
+// Read errors are sanitized before they reach a report or the journal (viem messages can carry the RPC URL).
+const sanitizeError = (e) => {
+  throw Object.assign(new Error(clean(String(e?.shortMessage || e?.message || e))), { name: e?.name });
+};
+const permissionReads = Object.fromEntries(
+  Object.entries(rawPermissionReads).map(([k, f]) => [
+    k,
+    (...a) => {
+      try {
+        const r = f(...a);
+        return r && typeof r.then === "function" ? r.catch(sanitizeError) : r;
+      } catch (e) {
+        sanitizeError(e);
+      }
+    },
+  ]),
+);
 const PERMISSION_IDS = { owner: owner.address, spender: STIPEND, token: CUSDC, stipend: STIPEND };
 
 async function cleanup() {
@@ -625,10 +665,12 @@ async function main() {
     journal.updateRun({ tokenOperator: op });
   }
   if (op.initial === "absent" && !journaled(TOKEN_OPERATOR_GRANT)) {
-    if (await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND] })) {
+    // The block is read BEFORE the check: any OperatorSet from it on, other than the run's, is someone else's.
+    const absentAtBlock = await pub.getBlockNumber();
+    if (await pub.readContract({ address: CUSDC, abi: cusdcAbi, functionName: "isOperator", args: [owner.address, STIPEND], blockNumber: absentAtBlock })) {
       op = { initial: "preexisting", note: "granted by someone else before this run signed its grant" };
     } else {
-      op = { initial: "absent", until: String(Math.floor(Date.now() / 1000) + RUN_CONFIG.tokenOperatorGrantSeconds) };
+      op = { initial: "absent", absentAtBlock: String(absentAtBlock), until: String(Math.floor(Date.now() / 1000) + RUN_CONFIG.tokenOperatorGrantSeconds) };
     }
     journal.updateRun({ tokenOperator: op });
   }
@@ -801,7 +843,7 @@ function writeResults(suffix) {
   mkdirSync(RESULTS_DIR, { recursive: true });
   const out = join(RESULTS_DIR, `rfq-live-${STAMP}${suffix}.json`);
   if (existsSync(out)) throw new Error(`${out} exists: not overwritten`);
-  writeFileSync(out, clean(JSON.stringify(results, big, 2)), { flag: "wx" });
+  writeFileSync(out, cleanForFile(JSON.stringify(results, big, 2)), { flag: "wx" });
   log(`wrote ${out}`);
 }
 

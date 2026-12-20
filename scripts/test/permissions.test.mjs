@@ -49,7 +49,11 @@ function world(o = {}) {
     findNonceTx: read("findNonceTx", (a, n) => w.nonceTakers.get(n) ?? null),
     isOperator: read("isOperator", () => w.active),
     operatorSetEvents: (r) => r.opEvents ?? [],
-    operatorEventsSince: read("operatorEventsSince", (from) => w.events.filter((e) => e.blockNumber >= from)),
+    operatorStateSince: read("operatorStateSince", (from, minHead) => {
+      if (w.head !== undefined && w.head < minHead) throw new Error(`head ${w.head} is below block ${minHead}`);
+      if (w.fail.has("isOperator")) throw new Error("HTTP request failed. Status: 503 (isOperator)");
+      return { events: w.events.filter((e) => e.blockNumber >= from), active: w.active };
+    }),
     allowanceCreatedEvents: (r) => r.created ?? [],
     getAllowance: read("getAllowance", (id) => ({ ...w.allowances.get(String(id)) })),
   };
@@ -57,7 +61,10 @@ function world(o = {}) {
   w.send = {
     revokeAllowance: async (id) => {
       w.sent.push(`revokeAllowance(${id})`);
-      if (w.revokeAllowanceError) throw w.revokeAllowanceError;
+      if (w.revokeAllowanceError) {
+        if (w.revokeAllowanceError.name === "TransactionOutcomeUnknown") entry(ALLOWANCE_REVOKE, "0xrevA", 30); // journaled, fate unknown
+        throw w.revokeAllowanceError;
+      }
       entry(ALLOWANCE_REVOKE, "0xrevA", 30, { status: "mined" });
       w.mine("0xrevA", { to: STIPEND, blockNumber: ++w.block });
       w.allowances.get(String(id)).revoked = true;
@@ -66,7 +73,7 @@ function world(o = {}) {
       w.sent.push("revokeTokenOperator");
       if (w.revokeOperatorError) throw w.revokeOperatorError;
       entry(TOKEN_OPERATOR_REVOKE, "0xrevT", 31, { status: "mined" });
-      w.mine("0xrevT", { to: TOKEN, blockNumber: ++w.block });
+      w.mine("0xrevT", { to: TOKEN, blockNumber: ++w.block, opEvents: [{ holder: OWNER, operator: STIPEND, until: "0", logIndex: 0 }] });
       w.events.push({ transactionHash: "0xrevT", blockNumber: w.block, logIndex: 0, until: "0" });
       w.active = false;
     },
@@ -303,16 +310,82 @@ test("unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE", as
   assert.equal(r.tokenOperator.action, "blocked");
 });
 
-test("a journaled revoke that is still unresolved blocks the step (no second revoke)", async () => {
+test("a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it", async () => {
   const w = world({ setup: (w) => w.entry(ALLOWANCE_REVOKE, "0xrevA", 30) }); // signed and broadcast, no receipt
+  let followed = 0;
+  w.send.revokeAllowance = async () => {
+    // The real send() calls sendSafely with the same label: it follows the journaled entry (asserted here).
+    assert.equal(w.entries[ALLOWANCE_REVOKE].hash, "0xrevA");
+    followed++;
+    w.sent.push("follow revokeAllowance");
+    throw new TransactionOutcomeUnknown(ALLOWANCE_REVOKE, "0xrevA", "still pending after the timeout");
+  };
   const r = await w.cleanup();
-  assert.equal(r.allowance.state, "revoke-pending");
-  assert.deepEqual(w.sent, [], "nor the token revoke: it would race the unresolved revoke's nonce");
+  assert.equal(followed, 1);
+  assert.deepEqual(w.sent, ["follow revokeAllowance"], "the token revoke is not sent behind it");
   assert.equal(r.status, CLEANUP.INCOMPLETE);
+  // It lands: the re-run sees it mined and finishes with the token revoke.
+  w.entries[ALLOWANCE_REVOKE].status = "mined";
+  w.mine("0xrevA", { to: STIPEND, blockNumber: 150n });
+  w.allowances.get("7").revoked = true;
+  w.sent.length = 0;
+  const r2 = await w.cleanup();
+  assert.deepEqual(w.sent, ["revokeTokenOperator"]);
+  assert.equal(r2.allowance.state, "revoked-by-run");
+  assert.equal(r2.status, CLEANUP.COMPLETE);
+});
+
+test("a reverted revoke is reported MANUAL (not retried forever)", async () => {
+  const w = world({
+    setup: (w) => {
+      w.entry(ALLOWANCE_REVOKE, "0xrevA", 30, { status: "reverted" });
+      w.mine("0xrevA", { status: "reverted", to: STIPEND, blockNumber: 150n });
+      w.entry(TOKEN_OPERATOR_REVOKE, "0xrevT", 31, { status: "reverted" });
+      w.mine("0xrevT", { status: "reverted", to: TOKEN, blockNumber: 151n });
+    },
+  });
+  const r = await w.cleanup();
+  assert.equal(r.status, CLEANUP.MANUAL);
+  assert.equal(r.allowance.state, "revoke-failed");
+  assert.equal(r.tokenOperator.state, "revoke-failed");
+  assert.deepEqual(w.sent, []);
+});
+
+test("the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent", async () => {
+  const w = world();
+  await w.cleanup();
+  w.events.push({ transactionHash: "0xownerLater", blockNumber: 500n, logIndex: 0, until: "1900000000" });
+  w.active = true;
+  w.sent.length = 0;
+  const r = await w.cleanup();
+  assert.equal(r.tokenOperator.state, "revoked-by-run");
+  assert.equal(r.status, CLEANUP.COMPLETE);
+  assert.deepEqual(w.sent, []);
+});
+
+test("a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked", async () => {
+  const w = world({
+    setup: (w) => {
+      w.run.tokenOperator.absentAtBlock = "90";
+      w.events.push({ transactionHash: "0xownerMeanwhile", blockNumber: 95n, logIndex: 0, until: "1900000000" });
+    },
+  });
+  const r = await w.cleanup();
+  assert.equal(r.tokenOperator.state, "externally-modified");
+  assert.equal(r.tokenOperator.manual, true);
+  assert.ok(!w.sent.includes("revokeTokenOperator"));
+});
+
+test("a lagging RPC whose head is below the grant block: no revoke on a stale view", async () => {
+  const w = world({ setup: (w) => (w.head = 99n) });
+  const r = await w.cleanup();
+  assert.equal(r.tokenOperator.action, "blocked");
+  assert.ok(!w.sent.includes("revokeTokenOperator"));
+  assert.notEqual(r.status, CLEANUP.COMPLETE);
 });
 
 test("cleanup RPC failures: no revoke without evidence, never COMPLETE", async () => {
-  for (const name of ["operatorEventsSince", "isOperator"]) {
+  for (const name of ["operatorStateSince", "isOperator"]) {
     const w = world();
     w.fail.add(name);
     const r = await w.cleanup();
