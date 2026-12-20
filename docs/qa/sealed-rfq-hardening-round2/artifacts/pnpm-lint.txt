@@ -1,0 +1,8 @@
+
+> stipend@ lint <repo>
+> pnpm -r --if-present lint
+
+Scope: 6 of 7 workspace projects
+apps/web lint$ eslint .
+apps/web lint: Done
+pnpm lint  12.07s user 1.33s system 203% cpu 6.592 total

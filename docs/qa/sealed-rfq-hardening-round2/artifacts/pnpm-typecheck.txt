@@ -1,0 +1,16 @@
+
+> stipend@ typecheck <repo>
+> pnpm -r --if-present typecheck
+
+Scope: 6 of 7 workspace projects
+packages/sdk typecheck$ tsc --noEmit -p tsconfig.json
+packages/sdk typecheck: Done
+apps/web typecheck$ tsc --noEmit -p tsconfig.json
+apps/merchant-demo typecheck$ tsc --noEmit -p tsconfig.json
+packages/mcp typecheck$ tsc --noEmit -p tsconfig.json
+apps/browser-check typecheck$ tsc --noEmit -p tsconfig.json
+apps/merchant-demo typecheck: Done
+apps/browser-check typecheck: Done
+apps/web typecheck: Done
+packages/mcp typecheck: Done
+pnpm typecheck  32.63s user 4.39s system 327% cpu 11.314 total
