@@ -57,10 +57,9 @@ contract StipendRFQAclTest is StipendRFQTestBase {
         p[7] = Party("outsider", outsider, outsiderKey);
     }
 
+    /// @dev Strict: the USER is refused (every context used in this file holds its handle, asserted separately).
     function _isRefusal(bytes memory err) internal pure returns (bool) {
-        bytes4 sel = bytes4(err);
-        return sel == bytes4(keccak256("CleartextErrorUserNotAuthorizedForDecrypt(bytes32,address)"))
-            || sel == bytes4(keccak256("CleartextErrorContractNotAuthorizedForDecrypt(bytes32,address)"));
+        return bytes4(err) == bytes4(keccak256("CleartextErrorUserNotAuthorizedForDecrypt(bytes32,address)"));
     }
 
     /// @dev `expected` is one bit per party, in `_parties()` order (bit 0 = owner).
@@ -149,7 +148,20 @@ contract StipendRFQAclTest is StipendRFQTestBase {
     ///      it was a viewer.
     function test_matrix_removedViewerKeepsOldReceipts() public {
         (, euint64 old,,) = _enc(rfqBefore);
+        _rowU(old, address(token), OWNER | VIEWER | REMOVED, "receipt settled before the removal");
+        _contracts(euint64.unwrap(old), true, false, true, "receipt settled before the removal");
         assertEq(decrypt(old, address(token), removedViewerKey), 12e6);
+    }
+
+    /// @dev Token balances: the escrow's balance is held by the escrow and the token only (no user can decrypt it);
+    ///      a seller's balance by that seller and the token.
+    function test_matrix_tokenBalances() public {
+        euint64 escrow = token.confidentialBalanceOf(address(rfq));
+        _rowU(escrow, address(token), 0, "escrow balance");
+        _contracts(euint64.unwrap(escrow), true, false, true, "escrow balance");
+        euint64 winnerBal = token.confidentialBalanceOf(s[1]);
+        _rowU(winnerBal, address(token), S1, "balance of s1");
+        _contracts(euint64.unwrap(winnerBal), false, false, true, "balance of s1");
     }
 
     function test_matrix_payouts() public {
@@ -233,6 +245,8 @@ contract StipendRFQAclTest is StipendRFQTestBase {
         _updateCaps(allowanceId, type(uint64).max, type(uint64).max);
         uint256 c = _run(StipendRFQ.Pricing.FirstPrice, _q3(FUND + 3, FUND + 1, FUND + 2));
         _assertWinnerUnpaid(c);
+        (, ebool armed) = stipend.getTripwireState(allowanceId);
+        assertTrue(decrypt(armed, address(stipend), ownerKey), "not a cap refusal: the token moved 0 (balance)");
         // d) losing: a loser of a paid RFQ also sees 0
         (,,, euint64[] memory payouts) = _enc(rfqId);
         assertEq(decrypt(payouts[0], address(token), sk[0]), 0);
@@ -252,8 +266,18 @@ contract StipendRFQAclTest is StipendRFQTestBase {
     /// @dev L-01: with one quote the price handed to Stipend IS the stored quote handle. Stipend only ever holds it
     ///      transiently: after settlement neither Stipend nor the token holds it persistently.
     function test_L01_singleQuote_stipendNeverHoldsTheQuotePersistently() public {
-        uint256 id1 = _run(StipendRFQ.Pricing.FirstPrice, _q3(type(uint64).max, 8e6, type(uint64).max));
+        uint256 id1 = _open(3, StipendRFQ.Pricing.FirstPrice);
+        _quote(id1, 1, 8e6);
         (euint64[] memory q,,,) = _enc(id1);
+        // The handle handed to Stipend.pay is the stored quote itself.
+        vm.expectCall(
+            address(stipend),
+            abi.encodeCall(
+                stipend.pay,
+                (allowanceId, address(rfq), externalEuint64.wrap(euint64.unwrap(q[1])), "", rfq.invoiceIdOf(id1))
+            )
+        );
+        _settle(id1);
         _contracts(euint64.unwrap(q[1]), true, false, false, "single quote after settle");
         assertFalse(IACL(acl).persistAllowed(euint64.unwrap(q[1]), owner));
         assertFalse(IACL(acl).persistAllowed(euint64.unwrap(q[1]), operator));

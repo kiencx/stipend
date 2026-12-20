@@ -3,7 +3,9 @@
 Scope: `contracts/src/StipendRFQ.sol` on branch `spike/sealed-rfq`, composed with Stipend v3 (`Stipend.sol`,
 unchanged) and the cUSDCMock token (ERC-7984, OpenZeppelin Confidential Contracts 0.5.3).
 
-**Tests:** `contracts/test/unit/StipendRFQAcl.t.sol` checks every cell of the tables below, in one fixed scenario:
+**Tests:** `contracts/test/unit/StipendRFQAcl.t.sol` checks the cells of the tables below, in one fixed scenario. The
+exception is "transient only" for L-01: Foundry does not clear transient storage inside a test, so only the absence of a
+persistent grant is tested, plus that the handle passed to Stipend is the quote. The scenario:
 - tripwire on;
 - one current viewer, and one viewer removed before the measured RFQ was settled;
 - second price;
@@ -17,7 +19,7 @@ refused for an ACL reason. A contract cell is checked with `persistAllowed`.
 | Kind | What it is | Where it occurs here |
 |---|---|---|
 | Persistent ACL (`FHE.allow`, `allowThis`) | Lasts forever. Grants cannot be withdrawn. | The cells marked **P** below. |
-| Transient ACL (`FHE.allowTransient`) | Lasts for one transaction. Lets the receiving contract compute on the handle. Does not allow user decryption. | `settle` gives Stipend transient access to `price` and the token transient access to each `out_i`. Stipend gives the token transient access to `approved`. The token gives back transient access to its receipts. |
+| Transient ACL (`FHE.allowTransient`) | Lasts for one transaction. Lets the receiving contract compute on the handle, **and also lets it make persistent grants** (`FHE.allow` needs only `isAllowed`, which includes transient access). It gives no user decryption by itself. So a transient holder is trusted not to re-grant. Stipend (immutable) never re-grants `price`, and for k = 1 that is the stored quote. The upgradeable token gets transient access to `approved` and to each `out_i`; it learns their values from `received` and the payouts anyway. | `settle` gives Stipend transient access to `price` and the token transient access to each `out_i`. Stipend gives the token transient access to `approved`. The token gives back transient access to its receipts. |
 | User decryption | Both the user AND the decryption context (`contractAddress`) need persistent access. | The context is the RFQ contract (quotes, flags), the token (receipt, payouts) or Stipend (allowance state). |
 | Public data | Visible to anyone: storage, calldata, events, handles, gas, HCU. | Listed under "Public metadata" below. |
 
@@ -34,6 +36,8 @@ P = persistent ACL (can decrypt with the given context). `-` = no access (tested
 | Per-payment cap, period cap (Stipend) | P | - | - | - | - | P | **P** (kept from before removal) | - | - (the RFQ is the agent) | P | - |
 | `spentInPeriod`, `lifetimeSpent`, tripwire `armed` (Stipend), created after the removal | P | - | - | - | - | P | - | - | - | P | - |
 | Stipend receipt of an RFQ settled while the removed viewer was still a viewer | P | - | - | - | - | P | **P** | - | P | - | P |
+| Token balance of the escrow (token) | - | - | - | - | - | - | - | - | P | - | P |
+| Token balance of a seller (token) | - | - | P (its own) | - | - | - | - | - | - | - | P |
 
 Notes:
 - Each column is the role in the measured RFQ. The same address can play different roles in different RFQs.
@@ -54,11 +58,12 @@ Notes:
 - One token `ConfidentialTransfer` from the escrow to each seller that quoted.
 - The handles themselves. Handle equality is public: a reused quote handle would link quotes, and M-03 now refuses it.
 - Gas and HCU. HCU does not depend on who wins or whether the payment is refused (tested). Gas is the same in the
-  measured cases (see `HCU-GAS-BENCHMARK.md`).
+  measured cases (see `docs/sealed-rfq-spike.md`, "HCU and gas").
 
 ## Off-chain and role overlap
 
-These are not ACL questions. They are covered in `SECURITY-MODEL.md`:
+These are not ACL questions. They are covered in `SECURITY-MODEL.md` (this folder) and in
+`docs/sealed-rfq-spike.md`, "Who learns what":
 - what the operator or MCP learns from delivery;
 - what a seller that is also a viewer would learn (refused on chain for current viewers);
 - what the token owner can see.

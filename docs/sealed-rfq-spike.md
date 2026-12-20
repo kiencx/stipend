@@ -31,7 +31,9 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
      applied where the caps live.
    - **One** `Stipend.pay(id, merchant = RFQ contract, FHE.toExternal(price), "", invoiceId)`. Before the call,
      `FHE.allowTransient(price, stipend)`. Stipend's `fromExternal` with an empty proof accepts the handle because
-     the caller (the RFQ contract) is allowed on it, and `_requireNotHeld` passes because `price` is fresh. This uses
+     the caller (the RFQ contract) is allowed on it, and `_requireNotHeld` passes because Stipend never holds a quote or
+     a ranking result persistently. For k >= 2 `price` is a fresh min/max result. For k = 1 it is the stored quote
+     handle itself, which Stipend holds only transiently (L-01). This uses
      one payment slot and one invoice id (`keccak256(rfq, rfqId)`).
    - For every seller that quoted: `out_i = select(isWinner_i, received, 0)`, then `allowTransient(out_i, token)`,
      then `token.confidentialTransfer(seller_i, out_i)` (selector `0x5bebed7e`, present on the deployed cUSDCMock
@@ -72,10 +74,10 @@ facts listed below to the parties listed.
 |---|---|---|---|
 | Winning seller, paid, **second price** | Its own quote and payout (= p2) | That it won, and the **exact second-lowest quote**. With k = 2, that quote is the single rival's, and the rival's identity is public (the only other seller that quoted). With k = 3 it learns one rival's quote but not which rival. Also that p2 fit within the caps at settlement. | The third quote, the caps |
 | Winning seller, paid, first price | Its own quote and payout (= its own quote) | That it won, and that its quote fit within the caps | Any other quote |
-| Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or it won with a quote of 0 (see the phase-3 zero policy). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
+| Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or, before hardening phase 3, it won with a quote of 0 (since phase 3 a quote is never below 1 unit, see `docs/qa/sealed-rfq-hardening/ECONOMIC-DESIGN.md`). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
 | The only seller that quoted (k = 1) | Its quote and payout | That it was alone (`quoteCount` is public). A 0 means refusal. | |
-| Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid. With second price, `received` is one losing seller's exact quote. Whether a refusal happened. | Losing quotes (and p1 under second price) |
-| Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, and the caps | Who won (unless k = 1), quotes |
+| Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid, and the paid price is **a quote**. First price: the winner's exact quote. Second price: a losing seller's exact quote; with k = 2 the owner also knows which seller (the flags), with k = 3 not which. With the caps and the tripwire state it can usually tell a refusal (`received == 0`) from a paid settlement. | The third quote (k = 3); p1 under second price; any quote when the payment was refused |
+| Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, which is **a quote**: the winner's under first price, a losing one under second price, the sole seller's (whose identity is public) for k = 1. And the caps. | Who won for k >= 2 (no flags); the other quotes |
 | Stipend viewer, removed | Every handle granted before its removal, **including the current caps, until the owner rotates them** (tested) | As above, for the past | Receipts and state created after the removal |
 | Operator (the AI agent's key) and the MCP layer | **Nothing** (no ACL entry on any RFQ or allowance handle; tested) | Public metadata. Under role separation, nothing on chain tells it paid from refused. **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. | Quotes, winner, amount (on chain) |
 | Public | Nothing | Seller list, deadline, `settleBy`, pricing mode, `specHash`, the bound allowance, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to escrow) and one `ConfidentialTransfer` per quoting seller per settlement. **k = 1: the winner's identity.** HCU is the same whoever wins and whether refused (tested). | Quotes, winner for k >= 2, amounts, refusal |
@@ -226,10 +228,12 @@ public timing); an encrypted floor below which a quote counts as absent; seller 
 3. **Cap probing by sellers** stays possible. A seller that bids low enough to be sure to win learns from its
    payout whether the price fit within the caps, so one comparison per RFQ. This is the same issue as merchant
    probing in Stipend; it is limited by how often the operator opens RFQs, by `maxPaymentsPerPeriod` and by the
-   tripwire. The operator itself gets no signal at all.
+   tripwire. The operator gets no on-chain signal, but it learns paid or refused from the delivery itself (see "Who
+   learns what"), so it can probe too if it consumes the service.
 4. **Payment before delivery.** The escrow forwards in the same transaction. Recourse for a non-delivery is off chain
    (see Sabotage).
-5. **Metadata.** Who was invited and who quoted is public, so anyone can say "one of these 2 or 3 won".
+5. **Metadata.** Who was invited and who quoted is public, so anyone can say "one of these 2 or 3 won". With k = 1
+   the public knows exactly who won.
 6. **Token trust.** The token can see `received` and the payouts (token handles) if it is upgraded or gets
    observers. It cannot see quotes.
 7. **HCU allowlist.** It is off today (checked by the live script). If Zama turns it on, the RFQ contract must be
