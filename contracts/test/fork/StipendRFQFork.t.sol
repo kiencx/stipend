@@ -71,6 +71,10 @@ contract StipendRFQForkTest is TestFhevm {
     }
 
     function _createFor(uint64 perTx, uint64 period, bool tripwire) internal returns (uint256 id) {
+        id = _createFor(perTx, period, tripwire, 10);
+    }
+
+    function _createFor(uint64 perTx, uint64 period, bool tripwire, uint16 maxPayments) internal returns (uint256 id) {
         EncryptedInput memory e = encryptValues(tvUint64(perTx), tvUint64(period), address(STIPEND_V3), owner);
         vm.startPrank(owner);
         id = STIPEND_V3.createAllowance(
@@ -80,7 +84,7 @@ contract StipendRFQForkTest is TestFhevm {
             e.inputProof(),
             DAY,
             uint48(block.timestamp + 7 days),
-            10
+            maxPayments
         );
         if (tripwire) STIPEND_V3.setTripwire(id, true);
         rfq.bindAllowance(id);
@@ -242,6 +246,193 @@ contract StipendRFQForkTest is TestFhevm {
         _quote(rfqId, 2, 25e6);
         vm.warp(block.timestamp + 1 hours);
         _settleMeasured("settle 3 sellers, second price, fresh escrow and sellers", rfqId);
+    }
+
+    // -- benchmark matrix (finding L-03) ---------------------------------------------------------------------------
+    // Every row is one transaction measured with the HCU meter of the fork (the real HCULimit address running the
+    // fhevm-forge host code): `BENCH|label|tx HCU|depth|gas`. Gas is the cleartext host's, not chain gas.
+
+    function _bench(string memory label, uint256 gas, FhevmHCUMeter memory m) internal {
+        emit log(string.concat(
+                "BENCH|", label, "|", vm.toString(m.transaction), "|", vm.toString(m.maxHandle), "|", vm.toString(gas)
+            ));
+        assertLe(m.transaction, 20_000_000, "HCU per transaction");
+        assertLe(m.maxHandle, 5_000_000, "HCU depth per transaction");
+    }
+
+    function _benchSettle(string memory label, uint256 rfqId) internal {
+        resetHCU();
+        vm.prank(operator);
+        rfq.settle(rfqId);
+        _bench(label, vm.lastCallGas().gasTotalUsed, lastHCU());
+    }
+
+    /// @dev Open with `list`, quote `prices` (one per seller, from each seller), wait for the deadline.
+    function _prepare(address[] memory list, StipendRFQ.Pricing pricing, uint64[] memory prices)
+        internal
+        returns (uint256 rfqId)
+    {
+        vm.prank(operator);
+        rfqId = _openRaw(list, uint48(block.timestamp + 1 hours), pricing, keccak256("bench"));
+        for (uint256 i = 0; i < list.length; ++i) {
+            (externalEuint64 h, bytes memory proof) = encryptUint64(prices[i], address(rfq), list[i]);
+            vm.prank(list[i]);
+            rfq.submitQuote(rfqId, h, proof);
+        }
+        vm.warp(block.timestamp + 1 hours);
+        vm.roll(block.number + 1); // each settlement in its own block
+        // The setUp grant runs for 2 days; benchmarks that roll periods outlive it: keep it current.
+        vm.prank(owner);
+        CUSDC.setOperator(address(STIPEND_V3), uint48(block.timestamp + 2 days));
+    }
+
+    function _p(uint64 a, uint64 b) internal pure returns (uint64[] memory p) {
+        p = new uint64[](2);
+        (p[0], p[1]) = (a, b);
+    }
+
+    function _p(uint64 a, uint64 b, uint64 c) internal pure returns (uint64[] memory p) {
+        p = new uint64[](3);
+        (p[0], p[1], p[2]) = (a, b, c);
+    }
+
+    function _freshSellers(string memory tag) internal returns (address[] memory list) {
+        list = new address[](3);
+        for (uint256 i = 0; i < 3; ++i) {
+            list[i] = makeAddr(string.concat("bench-fresh-", tag, vm.toString(i)));
+        }
+        vm.prank(owner);
+        rfq.setSellers(list, true);
+    }
+
+    function test_fork_bench_core() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        StipendRFQ.Pricing FP = StipendRFQ.Pricing.FirstPrice;
+        allowanceId = _createFor(50e6, 900e6, false, 100); // room for every row in one period
+        _run(SP, 1, 1, 1); // warm-up: the escrow and the three sellers have balances
+
+        resetHCU();
+        vm.prank(operator);
+        uint256 o2 = _openRaw(_sellers(2), uint48(block.timestamp + 1 hours), FP, keccak256("o2"));
+        _bench("openRfq, 2 sellers", vm.lastCallGas().gasTotalUsed, lastHCU());
+        resetHCU();
+        vm.prank(operator);
+        uint256 o3 = _openRaw(_sellers(3), uint48(block.timestamp + 1 hours), FP, keccak256("o3"));
+        _bench("openRfq, 3 sellers", vm.lastCallGas().gasTotalUsed, lastHCU());
+        (externalEuint64 h, bytes memory proof) = encryptUint64(30e6, address(rfq), s[0]);
+        resetHCU();
+        vm.prank(s[0]);
+        rfq.submitQuote(o3, h, proof);
+        _bench("submitQuote, first quote", vm.lastCallGas().gasTotalUsed, lastHCU());
+        (h, proof) = encryptUint64(29e6, address(rfq), s[0]);
+        resetHCU();
+        vm.prank(s[0]);
+        rfq.submitQuote(o3, h, proof);
+        _bench("submitQuote, replacement", vm.lastCallGas().gasTotalUsed, lastHCU());
+        vm.prank(operator);
+        rfq.cancel(o2);
+        vm.prank(operator);
+        rfq.cancel(o3);
+
+        // Paid, both modes, 2 and 3 sellers; the winner in every position.
+        _benchSettle("settle 2, FP, paid, winner 0", _prepare(_sellers(2), FP, _p(10e6, 11e6)));
+        _benchSettle("settle 2, FP, paid, winner 1", _prepare(_sellers(2), FP, _p(11e6, 10e6)));
+        _benchSettle("settle 2, SP, paid, winner 0", _prepare(_sellers(2), SP, _p(10e6, 11e6)));
+        _benchSettle("settle 2, SP, paid, winner 1", _prepare(_sellers(2), SP, _p(11e6, 10e6)));
+    }
+
+    function test_fork_bench_positions() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        StipendRFQ.Pricing FP = StipendRFQ.Pricing.FirstPrice;
+        allowanceId = _createFor(50e6, 900e6, false, 100);
+        _run(SP, 1, 1, 1);
+        _benchSettle("settle 3, FP, paid, winner 0", _prepare(_sellers(3), FP, _p(10e6, 11e6, 12e6)));
+        _benchSettle("settle 3, FP, paid, winner 1", _prepare(_sellers(3), FP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, FP, paid, winner 2", _prepare(_sellers(3), FP, _p(12e6, 11e6, 10e6)));
+        _benchSettle("settle 3, SP, paid, winner 0", _prepare(_sellers(3), SP, _p(10e6, 11e6, 12e6)));
+        _benchSettle("settle 3, SP, paid, winner 1", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, SP, paid, winner 2", _prepare(_sellers(3), SP, _p(12e6, 11e6, 10e6)));
+    }
+
+    function test_fork_bench_edges() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        StipendRFQ.Pricing FP = StipendRFQ.Pricing.FirstPrice;
+        allowanceId = _createFor(50e6, 900e6, false, 100);
+        _run(SP, 1, 1, 1);
+        // Equal quotes (ties to the lowest index).
+        _benchSettle("settle 3, FP, equal quotes", _prepare(_sellers(3), FP, _p(10e6, 10e6, 10e6)));
+        _benchSettle("settle 3, SP, equal quotes", _prepare(_sellers(3), SP, _p(10e6, 10e6, 10e6)));
+        // A quote of 0 (the price floor applies).
+        _benchSettle("settle 3, FP, winning quote 0", _prepare(_sellers(3), FP, _p(0, 10e6, 12e6)));
+        // Refused by a cap (per payment 50): everyone gets 0.
+        _benchSettle("settle 2, FP, refused (cap)", _prepare(_sellers(2), FP, _p(70e6, 80e6)));
+        _benchSettle("settle 3, FP, refused (cap)", _prepare(_sellers(3), FP, _p(70e6, 60e6, 80e6)));
+        _benchSettle("settle 3, SP, refused (cap)", _prepare(_sellers(3), SP, _p(70e6, 60e6, 80e6)));
+        // Insufficient balance: caps allow it, the owner's balance does not (the token moves 0).
+        allowanceId = _createFor(500e6, 900e6, false, 100);
+        _benchSettle("settle 3, FP, refused (owner balance)", _prepare(_sellers(3), FP, _p(300e6, 200e6, 400e6)));
+        _benchSettle("settle 3, SP, refused (owner balance)", _prepare(_sellers(3), SP, _p(300e6, 200e6, 400e6)));
+    }
+
+    function test_fork_bench_tripwireAndRollover() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        StipendRFQ.Pricing FP = StipendRFQ.Pricing.FirstPrice;
+        _run(SP, 1, 1, 1);
+        _benchSettle("settle 3, SP, tripwire off (reference)", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        allowanceId = _createFor(50e6, 90e6, true);
+        _benchSettle("settle 3, SP, tripwire on, paid", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, FP, tripwire on, paid", _prepare(_sellers(3), FP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, SP, tripwire on, trips (cap)", _prepare(_sellers(3), SP, _p(70e6, 60e6, 80e6)));
+        _benchSettle("settle 3, SP, tripwire already locked", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, FP, tripwire already locked", _prepare(_sellers(3), FP, _p(11e6, 10e6, 12e6)));
+        vm.warp(block.timestamp + DAY);
+        _benchSettle("settle 3, SP, tripwire on, period rollover", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        allowanceId = _createFor(50e6, 90e6, false);
+        _run(SP, 1, 1, 1);
+        vm.warp(block.timestamp + DAY);
+        _benchSettle("settle 3, SP, period rollover", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        vm.warp(block.timestamp + DAY);
+        _benchSettle("settle 3, FP, period rollover", _prepare(_sellers(3), FP, _p(11e6, 10e6, 12e6)));
+    }
+
+    function test_fork_bench_freshness() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        StipendRFQ.Pricing FP = StipendRFQ.Pricing.FirstPrice;
+        _benchSettle("settle 3, SP, fresh escrow, fresh sellers", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, SP, used escrow, used sellers", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, SP, used escrow, fresh sellers", _prepare(_freshSellers("a"), SP, _p(11e6, 10e6, 12e6)));
+        _benchSettle("settle 3, FP, used escrow, fresh sellers", _prepare(_freshSellers("b"), FP, _p(11e6, 10e6, 12e6)));
+    }
+
+    function test_fork_bench_viewersAndWorstCase() public {
+        StipendRFQ.Pricing SP = StipendRFQ.Pricing.SecondPrice;
+        _run(SP, 1, 1, 1);
+        vm.startPrank(owner);
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-0"));
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-1"));
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-2"));
+        vm.stopPrank();
+        _benchSettle("settle 3, SP, 3 viewers (max)", _prepare(_sellers(3), SP, _p(11e6, 10e6, 12e6)));
+
+        // Combined worst case: max viewers, tripwire on, period rollover, fresh sellers, second price, 3 sellers;
+        // one settlement that pays, one that trips the tripwire.
+        allowanceId = _createFor(50e6, 90e6, true);
+        vm.startPrank(owner);
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-0"));
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-1"));
+        STIPEND_V3.addViewer(allowanceId, makeAddr("bench-viewer-2"));
+        vm.stopPrank();
+        _run(SP, 1, 1, 1);
+        vm.warp(block.timestamp + DAY);
+        _benchSettle(
+            "settle 3, SP, worst case: viewers 3 + tripwire + rollover + fresh sellers, paid",
+            _prepare(_freshSellers("w"), SP, _p(11e6, 10e6, 12e6))
+        );
+        vm.warp(block.timestamp + DAY);
+        _benchSettle(
+            "settle 3, SP, worst case: viewers 3 + tripwire + rollover + fresh sellers, trips",
+            _prepare(_freshSellers("x"), SP, _p(70e6, 60e6, 80e6))
+        );
     }
 
     function _measureRun(string memory label, StipendRFQ.Pricing pricing, uint256 n) internal {

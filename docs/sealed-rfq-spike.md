@@ -185,26 +185,29 @@ D `0x57ff0316491a85a5e9e063f2ce52e9289ab0f7bf84022398c4df80da3207a436`, B
 
 ## HCU and gas
 
-Limits (`contracts/README.md`): 20,000,000 HCU per transaction and 5,000,000 HCU of depth. "Fork" means the real
-`HCULimit` accounting on a fork of chain 97 (`test_fork_hcuAndGas`). "Live" means the `HCULimit` block meter read
-after each transaction; it covers everything in that block, so it is an upper bound for the transaction.
+Full matrix, method and before/after: `docs/qa/sealed-rfq-hardening/HCU-GAS-BENCHMARK.md` (finding L-03). The limits,
+re-read live from `HCULimit` on 20 Dec 2026, are 20,000,000 HCU per transaction and 5,000,000 HCU of depth, with no
+effective block cap (uint48 max). "Fork" means the real `HCULimit` accounting on a fork of chain 97
+(`test_fork_bench_*`, `test_fork_hcuAndGas`). "Live" means the `HCULimit` block meter of the 19 Dec 2026 run (the
+pre-hardening bytecode); it is an upper bound for the transaction.
 
-| Call | HCU per tx | HCU depth | Gas (live) |
+| Call (after hardening, fork) | HCU per tx | HCU depth | Gas (fork harness; live, pre-hardening) |
 |---|---|---|---|
-| `openRfq` (3 sellers) | 0 | 0 | 209,548 |
-| `submitQuote` | 0 | 0 | 320,689 to 325,511 |
-| `settle`, 3 sellers, second price | 4,987,196 (fork) | 2,056,000 | |
-| `settle`, 3 sellers, first price | 4,551,196 (fork) | 1,839,000 | |
-| `settle`, 3 sellers, second price, tripwire on | 5,012,196 (fork, and live for B and C) | 2,081,000 | 2,372,866 (B, C); 2,398,267 (A, first receipt of a fresh escrow); 2,449,069 (first run, fresh escrow and sellers) |
-| `settle`, 3 sellers, first price, tripwire on | 4,576,196 (live, D) | | 2,337,611 |
-| `settle`, 3 sellers, second price, Stipend period rollover | 5,149,196 (fork) | 2,056,000 | |
-| `settle`, 2 sellers, second / first price | 3,318,162 / 3,319,162 (fork) | 1,565,000 | |
-| `bindAllowance` / `setSellers` (3) / deploy | 0 | | 55,320 / 95,674 / 2,629,604 |
+| `openRfq` (3 sellers) | 0 | 0 | 309,207; live 209,548 before hardening |
+| `submitQuote` | 0 | 0 | 420,398; live 320,689 to 325,511 before hardening |
+| `settle`, 3 sellers, first price | 4,700,196 (baseline 4,551,196) | 1,988,000 | 2,444,641; live 2,337,611 (D, tripwire on) |
+| `settle`, 3 sellers, second price | 5,136,196 (baseline 4,987,196) | 2,205,000 | 2,484,762 |
+| `settle`, 3 sellers, second price, tripwire on | 5,161,196 (baseline 5,012,196, live B and C) | 2,230,000 | 2,569,247; live 2,372,866 |
+| `settle`, 3 sellers, second price, period rollover | 5,298,196 (baseline 5,149,196) | 2,205,000 | 2,553,700 |
+| `settle`, 2 sellers, second / first price | 3,467,162 / 3,468,162 | 1,565,000 | 1,854,189 / 1,854,026 |
+| `settle`, worst case (3 viewers, tripwire, rollover, fresh sellers, second price) | 5,443,292 | 2,230,000 | 3,096,301 |
 
-The worst case measured is 5.15M per transaction (26% of the limit) and 2.08M of depth (42%). The depth is dominated by
-Stipend's `pay` (about 1.0M) plus the escrow balance, which is updated in sequence by each forward. Going from 2 to
-3 sellers adds 1.67M HCU per transaction and 0.49M of depth. Four or five sellers probably still fit, but they need a
-general ranking network (the number of comparisons grows quadratically) and new measurements. A settlement costs about 0.00024 tBNB at 0.1 gwei.
+The +149,000 HCU against the baseline is the price floor (`FHE.max(price, 1)`, phase 3); the other hardening checks
+are plaintext. The worst case is 27% of the per-transaction limit and 45% of the depth. HCU is identical whatever the
+winner, the quotes and whether the payment is refused; gas is not constant (viewers +205,000, tripwire +84,000, fresh
+sellers +82,000, rollover +69,000 on the fork). Four or five sellers are projected at 7.5M and 9.6M HCU (worst
+case, second price), within the limits, but need a general ranking network; production stays at 3 sellers. A
+settlement costs about 0.00024 tBNB at 0.1 gwei.
 
 ## Tests
 
