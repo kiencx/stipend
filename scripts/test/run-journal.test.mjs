@@ -336,6 +336,39 @@ test("journal records broadcastAttempted before the bytes leave", async () => {
   assert.equal(j.get("x").status, "mined");
 });
 
+test("final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs", async () => {
+  const j = memoryJournal();
+  const c = chain();
+  c.client.broadcast = async (raw) => {
+    c.broadcasts.push(raw);
+    throw new Error("insufficient funds for gas * price + value");
+  };
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" } }), /insufficient funds/);
+  assert.equal(j.get("x").status, "rejected");
+  assert.equal(j.get("x").raw, undefined, "the refused bytes are dropped, so nothing can re-broadcast them");
+  assert.match(j.get("x").reason, /insufficient funds/);
+  // A resume (funds topped up) signs again instead of waiting forever on a hash that can never land.
+  c.client.broadcast = async (raw) => void c.broadcasts.push(raw);
+  const r = await sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" } });
+  assert.equal(r.status, "success");
+  assert.equal(c.signed.length, 2);
+  assert.equal(j.get("x").status, "mined");
+});
+
+test("final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected", async () => {
+  const j = memoryJournal();
+  const c = chain();
+  let n = 0;
+  c.client.broadcast = async (raw) => {
+    c.broadcasts.push(raw);
+    if (n++ === 0) throw new Error("HTTP request failed. Status: 502");
+    throw new Error("insufficient funds for gas * price + value");
+  };
+  await assert.rejects(sendSafely({ label: "x", client: c.client, journal: j, intent: { fn: "x" }, opts: { sleep: async () => {} } }), /insufficient funds/);
+  assert.equal(j.get("x").status, "signed", "the first copy may be in a mempool: kept as unresolved");
+  assert.equal(j.get("x").raw, "raw-5");
+});
+
 test("a journal file never contains a private key or an RPC URL from the manifest helpers", () => {
   const d = dir();
   const j = newJournal(d);

@@ -50,6 +50,8 @@ const msg = (e) => String(e?.shortMessage || e?.message || e).slice(0, 300);
  */
 export async function resolveEntry(entry, reads) {
   if (!entry || entry.status === "superseded") return { outcome: "none" };
+  // Refused outright by the node the only time its bytes left the process (sendSafely drops the raw bytes).
+  if (entry.status === "rejected") return { outcome: "never-broadcast", detail: `${entry.hash} was rejected at broadcast: ${entry.reason ?? "fatal"}` };
   try {
     const r = await reads.getReceipt(entry.hash);
     if (r) {

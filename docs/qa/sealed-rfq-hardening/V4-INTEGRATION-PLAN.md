@@ -52,8 +52,11 @@ The dashboard runs on the existing web app (`apps/web`), with a new route `/rfq`
   - a binding badge (current or replaced).
 - **Owner-only decryption** (section 6): `received`, the winner flags, and Stipend's spending and tripwire.
 - **Recovery.**
-  - `releaseOrder(orderRef, expectedRfqId)` after a refused settlement. Read `rfqOfOrder(orderRef)` first and pass
-    that holder id; the contract refuses a stale id (`StaleOrderRelease`). Decrypt `received` first: the contract
+  - `releaseOrder(orderRef, expectedRfqId)` after a refused settlement. `expectedRfqId` is the id of the RFQ
+    whose `received` the owner decrypted as 0, **fixed when that decision is made** and stored with it. Never re-read
+    it from `rfqOfOrder(orderRef)` when sending or retrying the release: a holder read at send time always matches,
+    so a delayed release would free a newer RFQ's reference again (the R2-M03 bug). The contract refuses a stale id
+    (`StaleOrderRelease`). Decrypt `received` first: the contract
     does not check that the payment was refused. Emitting `OrderReleased` is a public hint of a refusal.
   - `recoverStrayBalance` when the escrow balance handle is non-zero between settlements.
 

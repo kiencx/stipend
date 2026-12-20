@@ -1,7 +1,7 @@
 # Round 2: permission lifecycle and cleanup (R2-M02)
 
 Implementation: `scripts/lib/permissions.mjs` (pure logic over injected read-only reads and one send function),
-wired into `scripts/rfq-live.mjs` (`cleanup()`, `cleanupOnly()`). Tests: `scripts/test/permissions.test.mjs` (33),
+wired into `scripts/rfq-live.mjs` (`cleanup()`, `cleanupOnly()`). Tests: `scripts/test/permissions.test.mjs` (34),
 plus the CLI cleanup tests in `scripts/test/rfq-live-cli.test.mjs`.
 
 ## The two permissions a run can leave behind
@@ -29,7 +29,7 @@ number, then `isOperator(owner, Stipend)` **at that block**. If the grant alread
 
 | State | Evidence | Action |
 |---|---|---|
-| `not-granted` | no grant journaled; or its entry never broadcast, was superseded, or dropped (its nonce provably taken by another transaction) | none |
+| `not-granted` | no grant journaled; or its entry never broadcast, was rejected at broadcast, was superseded, or dropped (its nonce provably taken by another transaction) | none |
 | `preexisting` | the grant existed before the run | none, ever |
 | `grant-failed` | the grant's receipt reverted | none |
 | `unknown` (blocked) | the grant is pending or its fate is unknown | nothing sent; INCOMPLETE |
@@ -77,6 +77,9 @@ only; the expiry is not readable, which is why the event history is needed.
 5. **Idempotent.** A re-run derives everything again and sends only what is still missing; a completed cleanup sends
    nothing ("cleanup-only resumed twice").
 6. `--keep-permissions` assesses and reports, and sends nothing.
+7. A revoke that reverts is first reported INCOMPLETE (the send fails); the next run sees the reverted receipt and
+   reports MANUAL. A revoke refused outright at broadcast is journaled `rejected`: it does not block the other step,
+   and the next run sends it again (final review L2, tested).
 
 ## Brief test list → tests
 

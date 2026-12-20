@@ -14,7 +14,7 @@ Stipend v3's deployment or any production setting. Runner: `scripts/rfq-live.mjs
 4. Checks (no network writes):
    ```sh
    cd contracts && FOUNDRY_PROFILE=unit forge test        # expect 216 passed
-   cd ../scripts && node --test test/*.test.mjs           # expect 98 passed
+   cd ../scripts && node --test test/*.test.mjs           # expect 101 passed
    node --check rfq-live.mjs
    ```
 5. The `.env` file (default `<repo>/.env`, or `--env <file>`) must define `DEPLOYER_PRIVATE_KEY` (owner),
@@ -24,6 +24,9 @@ Stipend v3's deployment or any production setting. Runner: `scripts/rfq-live.mjs
    of the 19 Dec 2026 run if it exists (same sellers); otherwise the runner generates it (mode 600) on the first real
    run. Back it up: a resume needs the same file.
 7. The HCU allowlist on chain 97 must be off (the runner checks `isAllowlistActivated` and stops if it is on).
+8. The RPC must serve `eth_getLogs` over ranges of 5,000 blocks (the cleanup reads the token's `OperatorSet` history in
+   such chunks). An RPC with a lower cap makes the token step `CLEANUP_INCOMPLETE` (safe, but then the owner decides
+   by hand). The dry run does not exercise this.
 
 ## 2. Balances and cost
 
@@ -109,7 +112,7 @@ A timeout, RPC, relayer or SDK error is **INCONCLUSIVE** (exit 2), never PASS.
 | 2 | some refusal INCONCLUSIVE | re-run the decryption later; not a pass |
 | 3 | cleanup INCOMPLETE or MANUAL_CLEANUP_REQUIRED | section 7 |
 | 64 | usage error | nothing was done |
-| 66 | journal error (missing, empty, corrupt, legacy, foreign, locked, exists, not persisted) | `04-JOURNAL-RECOVERY.md`; nothing was signed |
+| 66 | journal error | at start-up (missing, empty, corrupt, legacy, foreign, locked, exists): nothing was signed, see `04-JOURNAL-RECOVERY.md`. **Mid-run** (a write that did not persist, journaled bytes or a receipt that do not match the intent): no automatic cleanup was attempted and the runner prints "permissions granted by this run may be live"; fix the cause (disk), then run `--journal <path> --cleanup-only` |
 
 ## 6. Safe resume
 
@@ -137,6 +140,11 @@ node rfq-live.mjs --env <path to .env> --journal <absolute journal path> --clean
 Checks the chain and the owner side of the manifest, then revokes only what that run granted and can still prove
 is its own. Idempotent: run it again until `CLEANUP_COMPLETE`. `--keep-permissions` on a run leaves both
 permissions in place (status `PERMISSIONS_KEPT`); run `--cleanup-only` later.
+
+A revoke that **reverts** is first reported `CLEANUP_INCOMPLETE` (the send fails); the next `--cleanup-only` sees
+the reverted receipt and reports `MANUAL_CLEANUP_REQUIRED`. A revoke the node refuses outright (for example
+insufficient funds) is journaled as rejected, does not block the other step, and is re-signed by the next
+`--cleanup-only` once the cause is fixed.
 
 ### Manual cleanup is needed when
 

@@ -301,6 +301,32 @@ test("cleanup interrupted halfway (allowance revoked, crash before the token rev
   assert.equal(r2.status, CLEANUP.COMPLETE);
 });
 
+test("final review L2: a revoke refused outright at broadcast (journaled rejected) does not block the cleanup forever", async () => {
+  const w = world();
+  // First cleanup: the allowance revoke is refused by the node (e.g. insufficient funds): sendSafely journals it as
+  // rejected (no bytes) and throws a plain error.
+  w.send.revokeAllowance = async () => {
+    w.sent.push("revokeAllowance(7)");
+    w.entry(ALLOWANCE_REVOKE, "0xrevA", 30, { status: "rejected", reason: "insufficient funds" });
+    throw new Error("insufficient funds for gas * price + value");
+  };
+  const r = await w.cleanup();
+  assert.equal(r.status, CLEANUP.INCOMPLETE);
+  assert.deepEqual(r.blockedBy, [], "a rejected revoke is not an unresolved transaction");
+  // The token step was not blocked by it.
+  assert.equal(r.tokenOperator.state, "revoked-by-run");
+  // Re-run (funds topped up): the allowance revoke is sent again and the cleanup completes.
+  w.send.revokeAllowance = async (id) => {
+    w.sent.push(`revokeAllowance(${id}) again`);
+    w.entry(ALLOWANCE_REVOKE, "0xrevA2", 32, { status: "mined" });
+    w.mine("0xrevA2", { to: STIPEND, blockNumber: ++w.block });
+    w.allowances.get("7").revoked = true;
+  };
+  const r2 = await w.cleanup();
+  assert.equal(r2.status, CLEANUP.COMPLETE);
+  assert.equal(r2.allowance.state, "revoked-by-run");
+});
+
 test("unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE", async () => {
   const w = world();
   w.revokeAllowanceError = new TransactionOutcomeUnknown(ALLOWANCE_REVOKE, "0xrevA", "still pending after the timeout");

@@ -38,7 +38,11 @@ bytes, re-send the same bytes, use a new nonce only when another transaction pro
    in-memory entry is rolled back. Tested by injecting failures in `writeSync`, `fsyncSync` and `renameSync`, and a
    read-back that differs: the old journal stays intact and valid.
 2. **Exclusive create** (`atomicCreate`, via `link`): a new run never overwrites an existing journal (`EXISTS`).
-3. **Two-step broadcast marker:** the signed entry is written with `broadcastAttempted: false`, then rewritten with
+3. **Rejected broadcasts** (final review L2): when the node refuses fresh bytes outright (insufficient funds,
+   execution reverted, intrinsic gas) and no earlier broadcast of them had an unknown fate, the entry is journaled as
+   `rejected` with its bytes dropped. Like `superseded`, it binds nothing and never blocks a cleanup; a resume
+   re-signs it. Bytes that may have reached a node are never declared rejected.
+4. **Two-step broadcast marker:** the signed entry is written with `broadcastAttempted: false`, then rewritten with
    `broadcastAttempted: true`, and only then are the bytes sent. If either write fails, nothing is broadcast
    ("no broadcast when the journal cannot persist the signed transaction"). A crash between the two writes leaves
    proof that the bytes never left the process (`never-broadcast`).
@@ -107,7 +111,8 @@ The lock is released on normal exit and on errors (tested with two real runner p
 | Situation | Behaviour | Exit |
 |---|---|---|
 | Usage error | nothing read or written | 64 |
-| `JournalError` (missing, empty, corrupt, legacy, schema, mismatch, locked, exists, persist) | nothing signed; no automatic cleanup; a results file only if this run's journal was open and locked | 66 |
+| `JournalError` at start-up (missing, empty, corrupt, legacy, schema, manifest mismatch, locked, exists) | nothing signed; a results file only if this run's journal was open and locked | 66 |
+| `JournalError` mid-run (persist failure; journaled bytes or receipt not matching the intent) | no automatic cleanup; the runner prints whether the run's permissions may be live and the `--cleanup-only` command | 66 |
 | `TransactionOutcomeUnknown` (a broadcast whose fate is not known) | no automatic cleanup (it could race the unknown transaction's nonce); prints the exact resume command | 1 |
 | Any other failure after setup | cleanup runs (assessment first; see `05-PERMISSION-LIFECYCLE.md`), status printed and saved | 1 |
 | Some refusal only INCONCLUSIVE | | 2 |

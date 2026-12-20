@@ -734,6 +734,7 @@ contract StipendRFQEconomicsTest is StipendRFQTestBase {
         (, euint64 received, ebool[] memory w,) = _enc(id);
         assertEq(euint64.unwrap(received), bytes32(0), "no receipt");
         assertEq(w.length, 0, "no winner flags");
+        assertEq(uint8(_status(id)), uint8(StipendRFQ.Status.Open), "the RFQ stays open (cancel or settle later)");
     }
 
     function _openQuoted() internal returns (uint256 id) {

@@ -22,6 +22,7 @@ Each logical operation (a label such as `deploy StipendRFQ` or `seller 1: submit
 | `signed`, `broadcastAttempted: true` | the bytes may have reached the network | receipt looked up; if absent, the **same bytes** are re-broadcast; a new nonce only if another transaction provably took this one |
 | `mined` / `reverted` | receipt verified (`from`, `to`, deployment address) | never sent again |
 | `superseded` | its nonce was provably taken by another transaction, so it can never land | re-signed with the current intent |
+| `rejected` | the node refused the bytes outright the first time they left the process (e.g. insufficient funds); the bytes are dropped | re-signed with the current intent; never blocks a cleanup |
 
 Every entry carries `intent` and `intentHash`. A resume whose current intent differs from the journaled one for the
 same label stops with `MISMATCH` before any read or send (unless the entry is `superseded`).

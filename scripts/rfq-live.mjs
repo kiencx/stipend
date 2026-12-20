@@ -34,9 +34,11 @@
 // Exit code 0 only if every expected value was observed, every expected refusal PASSED (the SDK's NotEntitledError
 // for the expected account, handle and contract, and persistAllowed == false on chain) and the cleanup completed
 // (or --keep-permissions). 1 on a failure, 2 if some refusal was only INCONCLUSIVE, 3 if the cleanup is
-// INCOMPLETE (re-run --cleanup-only) or needs the owner (MANUAL_CLEANUP_REQUIRED). Before any transaction:
-// 64 for a usage error, 66 for a journal error (missing, empty, corrupt, legacy, foreign, locked, not persisted);
-// neither signs anything, and neither writes a results file unless the run's journal was open and locked.
+// INCOMPLETE (re-run --cleanup-only) or needs the owner (MANUAL_CLEANUP_REQUIRED). 64 for a usage error (nothing
+// done). 66 for a journal error. At start-up (missing, empty, corrupt, legacy, foreign, locked) nothing is signed.
+// Mid-run (a journal write that did not persist; journaled bytes or a receipt that do not match the intent) no
+// automatic cleanup is attempted: the runner says whether permissions of the run may be live, and the owner then
+// runs --journal <file> --cleanup-only. No results file is written unless the run's journal was open and locked.
 // When checks fail (1), the cleanup status is still printed and written to the results file.
 // Results: <results-dir>/rfq-live-<timestamp>.json, a new file per run (the archived results/rfq-live.json, from
 // the pre-hardening bytecode, is never overwritten). No keys, no RPC URL, sanitized errors.
@@ -73,7 +75,7 @@ import {
 } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { bscTestnet as bscViem } from "viem/chains";
-import { sanitize, classifyRefusal, combineRefusal, sendSafely, TransactionOutcomeUnknown } from "./lib/live-safety.mjs";
+import { sanitize, classifyRefusal, combineRefusal, sendSafely, TransactionOutcomeUnknown, isVoidEntry } from "./lib/live-safety.mjs";
 import { JournalError, resolveJournalPath, createJournal, openJournal, acquireLock, inspectJournal, canonicalJournalPath, IMMUTABLE_FIELDS } from "./lib/run-journal.mjs";
 import {
   runCleanup,
@@ -276,7 +278,7 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 }
 const journaled = (label) => {
   const e = journal?.get(label);
-  return Boolean(e) && e.status !== "superseded";
+  return Boolean(e) && !isVoidEntry(e);
 };
 
 function openForResume() {
@@ -288,7 +290,9 @@ function openForResume() {
   journal = openJournal(fs, path, CURRENT_MANIFEST, { fields });
   // A run whose cleanup journaled a revocation cannot be resumed (it would continue against revoked permissions).
   // A cleanup that found nothing to revoke (e.g. an error before any grant) leaves the run resumable.
-  const revocations = Object.keys(journal.all()).filter((k) => k.startsWith("cleanup:"));
+  const revocations = Object.entries(journal.all())
+    .filter(([k, e]) => k.startsWith("cleanup:") && !isVoidEntry(e))
+    .map(([k]) => k);
   if (!CLEANUP_ONLY && revocations.length) {
     throw new JournalError("USAGE", `run ${journal.manifest.runId} already journaled its cleanup (${revocations.join("; ")}; status ${journal.run().cleanup?.status ?? "unknown"}): it cannot be resumed. Finish it with --cleanup-only, or start a new run without --journal.`);
   }
@@ -854,8 +858,15 @@ main().then(
     console.error(clean(msg));
     results.error = clean(msg).slice(0, 500);
     if (e instanceof JournalError) {
-      // The journal could not be trusted or used: send nothing at all (no cleanup either).
-      results.permissions = { cleanup: "not attempted: journal error" };
+      // The journal could not be trusted or used: send nothing at all (no cleanup either). If the run already
+      // journaled transactions, its permissions may be live: say so (exit 66 does not mean "nothing was signed").
+      const midRun = Boolean(journal) && Object.values(journal.all()).some((x) => !isVoidEntry(x));
+      results.permissions = {
+        cleanup: midRun
+          ? "not attempted: journal error after this run journaled transactions. Permissions it granted may be live: check, then run --journal <file> --cleanup-only"
+          : "not attempted: journal error",
+      };
+      if (midRun) console.error(`journal error mid-run: permissions granted by this run may be live. Check the journal (--inspect-journal), then run --journal ${JOURNAL_PATH} --cleanup-only`);
     } else if (e instanceof TransactionOutcomeUnknown) {
       // The run stays resumable: no automatic cleanup while a transaction's fate is unknown.
       results.permissions = { cleanup: "not attempted: outcome unknown. Resolve the journaled transaction, then re-run with --journal (resume) or --journal --cleanup-only" };

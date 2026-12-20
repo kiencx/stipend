@@ -57,6 +57,36 @@ a scratch directory). Fable models were not used. Re-reviews were done by the sa
 - Fixes in `77a5e5f`; **re-review: PASS**, two cosmetic nits (a duplicated mention, two long lines) fixed in
   `a7c6195`.
 
-## Phase 5: final review of `0975c51..final HEAD`
+## Phase 5: final review of `0975c51..ff5a151`
 
-Pending at the time of writing this section; the result is recorded below and in `FINAL-HANDOFF.md`.
+- Reviewer: fresh Claude Opus agent (review 4), not involved in any earlier phase. Range `0975c51..ff5a151` (every
+  code change and all reports). Read the complete diff, contract, tests, runner, journal, permission lifecycle and
+  documentation; answered the brief's 11 questions; ran its own probe of the runner's cleanup in a scratch directory.
+- Ran: `FOUNDRY_PROFILE=unit forge test` (216/216, per-suite counts match `07-TEST-REPORT.md`); `node --test
+  test/*.test.mjs` (98/98). Fork and `pnpm` results checked against `artifacts/` (not re-run: they need the RPC
+  secret). `git status` clean afterwards.
+- **Verdict: PASS.** No Critical, High or Medium. Answers: all seven findings fixed; no regression of the ten
+  original findings; no new fund-loss, double-payout, unintended ACL grant, stale authorization, stuck-funds or
+  griefing path; no duplicate transaction or wrongful revoke; no privacy overclaim in NatSpec or round 2 docs; no
+  test passing falsely; ready for live testnet validation once its verdict is recorded.
+- Lows and their fixes (commit after `ff5a151`, see `FINAL-HANDOFF.md`):
+  1. **V4 guidance for `releaseOrder` could reintroduce R2-M03**: "read `rfqOfOrder` first and pass that id" makes
+     a delayed release always match. Fixed in `V4-INTEGRATION-PLAN.md`, `ECONOMIC-DESIGN.md`,
+     `02-ROOT-CAUSES-AND-FIXES.md` and `06-ACL-AND-PRIVACY.md`: the id is the one whose `received` the owner
+     decrypted, fixed at decision time, never re-read when sending or retrying.
+  2. **A broadcast refused outright (e.g. insufficient funds) blocked the cleanup forever** (the entry stayed
+     "broadcast, fate unknown"). Reproduced by the reviewer's probe. Fixed in `scripts/lib/live-safety.mjs`: fresh
+     bytes refused with a fatal error, with no earlier unknown-fate broadcast, are journaled `rejected` without
+     their raw bytes; `rejected` entries bind nothing, never block a cleanup, and are re-signed on resume
+     (`permissions.mjs`, `run-journal.mjs`, `rfq-live.mjs`). Three new tests (two in `run-journal.test.mjs`, one in
+     `permissions.test.mjs`); the second checks that bytes which may have reached a node are never declared rejected.
+  3. **Exit 66 was documented as "nothing was signed"**, wrong for a journal error mid-run. Fixed: the runner now
+     says whether the run's permissions may be live and prints the `--cleanup-only` command; header, runbook and
+     `03-RUNNER-SAFETY.md` corrected.
+  4. **Reports showed final verdicts before the review.** Recorded now (this section, `00`, `01`, `FINAL-HANDOFF.md`).
+- Infos addressed: wrong artifact name in `08`; "+133" corrected to "+135"; `test_R2L03_revertingForward...` now
+  asserts the RFQ stays open; the reverted-revoke path (INCOMPLETE first, then MANUAL) and the `eth_getLogs` range
+  requirement documented in the runbook and `05`; the escrow invariant qualified for a token that moves more than
+  asked. Not changed (accepted): a transient `readHcu` failure after a transaction mines aborts the run and triggers
+  cleanup (safe, costs resumability); the CLI tests skip, visibly, when `contracts/out` is missing.
+- After the fixes: unit 216/216, scripts 101/101, `pnpm test` (137/78/23/101), typecheck and lint pass.

@@ -2,500 +2,515 @@ TAP version 13
 # Subtest: happy path: one signature, one broadcast, one mined transaction
 ok 1 - happy path: one signature, one broadcast, one mined transaction
   ---
-  duration_ms: 2.0545
+  duration_ms: 1.171458
   ...
 # Subtest: network error after the node accepted the bytes: same bytes re-sent, never a new nonce
 ok 2 - network error after the node accepted the bytes: same bytes re-sent, never a new nonce
   ---
-  duration_ms: 1.053542
+  duration_ms: 0.648834
   ...
 # Subtest: nonce too low because OUR earlier broadcast was mined: no re-send
 ok 3 - nonce too low because OUR earlier broadcast was mined: no re-send
   ---
-  duration_ms: 0.188083
+  duration_ms: 0.198166
   ...
 # Subtest: nonce too low because ANOTHER transaction used the nonce: rebuilt once with the next nonce
 ok 4 - nonce too low because ANOTHER transaction used the nonce: rebuilt once with the next nonce
   ---
-  duration_ms: 0.209167
+  duration_ms: 0.2145
   ...
 # Subtest: replacement underpriced: waits until the other transaction is mined, then rebuilds
 ok 5 - replacement underpriced: waits until the other transaction is mined, then rebuilds
   ---
-  duration_ms: 0.276458
+  duration_ms: 0.279041
   ...
 # Subtest: already known: waits on the known hash
 ok 6 - already known: waits on the known hash
   ---
-  duration_ms: 0.169625
+  duration_ms: 0.182708
   ...
 # Subtest: receipt timeout while still pending: TransactionOutcomeUnknown, nothing re-sent
 ok 7 - receipt timeout while still pending: TransactionOutcomeUnknown, nothing re-sent
   ---
-  duration_ms: 0.505458
+  duration_ms: 0.477375
   ...
 # Subtest: receipt timeout and the transaction vanished: TransactionOutcomeUnknown, no new nonce
 ok 8 - receipt timeout and the transaction vanished: TransactionOutcomeUnknown, no new nonce
   ---
-  duration_ms: 0.372583
+  duration_ms: 0.404792
   ...
 # Subtest: RPC down for every broadcast attempt: waits on the hash instead of rebuilding
 ok 9 - RPC down for every broadcast attempt: waits on the hash instead of rebuilding
   ---
-  duration_ms: 3.608709
+  duration_ms: 1.166375
   ...
 # Subtest: a failed read while deciding whose transaction holds the nonce aborts instead of rebuilding
 ok 10 - a failed read while deciding whose transaction holds the nonce aborts instead of rebuilding
   ---
-  duration_ms: 0.542958
+  duration_ms: 0.484416
   ...
 # Subtest: lagging RPC: our lost broadcast was mined, the reads are a block behind: no second transaction
 ok 11 - lagging RPC: our lost broadcast was mined, the reads are a block behind: no second transaction
   ---
-  duration_ms: 0.328917
+  duration_ms: 0.216417
   ...
 # Subtest: lagging RPC and the taker of the nonce cannot be found: TransactionOutcomeUnknown, no rebuild
 ok 12 - lagging RPC and the taker of the nonce cannot be found: TransactionOutcomeUnknown, no rebuild
   ---
-  duration_ms: 0.201584
+  duration_ms: 0.115208
   ...
 # Subtest: a lost broadcast whose nonce was provably taken by a foreign transaction is rebuilt once
 ok 13 - a lost broadcast whose nonce was provably taken by a foreign transaction is rebuilt once
   ---
-  duration_ms: 0.176416
+  duration_ms: 0.102167
   ...
 # Subtest: resume: a journaled transaction whose nonce another transaction took is superseded, then rebuilt
 ok 14 - resume: a journaled transaction whose nonce another transaction took is superseded, then rebuilt
   ---
-  duration_ms: 0.123792
+  duration_ms: 0.112833
   ...
 # Subtest: resume: a failed read is TransactionOutcomeUnknown (no send, no cleanup trigger)
 ok 15 - resume: a failed read is TransactionOutcomeUnknown (no send, no cleanup trigger)
   ---
-  duration_ms: 0.087542
+  duration_ms: 0.077083
   ...
 # Subtest: flaky receipt reads while waiting are tolerated
 ok 16 - flaky receipt reads while waiting are tolerated
   ---
-  duration_ms: 0.102292
+  duration_ms: 0.089333
   ...
 # Subtest: resume from the journal: a mined operation is not sent again
 ok 17 - resume from the journal: a mined operation is not sent again
   ---
-  duration_ms: 0.063292
+  duration_ms: 0.054042
   ...
 # Subtest: resume from the journal: an unknown signed transaction is re-broadcast with the same bytes
 ok 18 - resume from the journal: an unknown signed transaction is re-broadcast with the same bytes
   ---
-  duration_ms: 0.110917
+  duration_ms: 0.056583
   ...
 # Subtest: dry run and fatal errors
 ok 19 - dry run and fatal errors
   ---
-  duration_ms: 0.287667
+  duration_ms: 0.839209
   ...
 # Subtest: classifySendError
 ok 20 - classifySendError
   ---
-  duration_ms: 0.077042
+  duration_ms: 0.060208
   ...
 # Subtest: refusal: PASS only for NotEntitledError about the expected account, handle and contract
 ok 21 - refusal: PASS only for NotEntitledError about the expected account, handle and contract
   ---
-  duration_ms: 0.235167
+  duration_ms: 0.176875
   ...
 # Subtest: refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS
 ok 22 - refusal: timeouts, RPC, relayer and SDK errors are INCONCLUSIVE, never PASS
   ---
-  duration_ms: 0.350459
+  duration_ms: 0.320333
   ...
 # Subtest: refusal: the on-chain ACL must agree
 ok 23 - refusal: the on-chain ACL must agree
   ---
-  duration_ms: 0.052125
+  duration_ms: 0.041958
   ...
 # Subtest: sanitize removes keys and RPC credentials
 ok 24 - sanitize removes keys and RPC credentials
   ---
-  duration_ms: 0.138833
+  duration_ms: 0.136375
   ...
 # Subtest: temporary grant created by this run + allowance: both revoked, verified, COMPLETE
 ok 25 - temporary grant created by this run + allowance: both revoked, verified, COMPLETE
   ---
-  duration_ms: 6.183042
+  duration_ms: 2.757625
   ...
 # Subtest: cleanup-only resumed twice: idempotent, the second run sends nothing and is COMPLETE
 ok 26 - cleanup-only resumed twice: idempotent, the second run sends nothing and is COMPLETE
   ---
-  duration_ms: 0.424667
+  duration_ms: 0.373542
   ...
 # Subtest: existing (pre-existing) token operator grant: never revoked
 ok 27 - existing (pre-existing) token operator grant: never revoked
   ---
-  duration_ms: 0.398333
+  duration_ms: 0.322583
   ...
 # Subtest: grant transaction reverted: nothing to revoke for it; the allowance is still cleaned
 ok 28 - grant transaction reverted: nothing to revoke for it; the allowance is still cleaned
   ---
-  duration_ms: 0.2745
+  duration_ms: 0.219
   ...
 # Subtest: grant receipt temporarily missing (still pending): nothing sent at all (nonce safety), INCOMPLETE; later COMPLETE
 ok 29 - grant receipt temporarily missing (still pending): nothing sent at all (nonce safety), INCOMPLETE; later COMPLETE
   ---
-  duration_ms: 0.343334
+  duration_ms: 0.292333
   ...
 # Subtest: grant journaled but never broadcast: not granted, nothing revoked for it
 ok 30 - grant journaled but never broadcast: not granted, nothing revoked for it
   ---
-  duration_ms: 0.153042
+  duration_ms: 0.14125
   ...
 # Subtest: grant dropped (its nonce provably taken by another transaction): not granted
 ok 31 - grant dropped (its nonce provably taken by another transaction): not granted
   ---
-  duration_ms: 0.299875
+  duration_ms: 0.678375
   ...
 # Subtest: grant broadcast with an unknown fate and its nonce used, taker not found: unresolved, nothing sent
 ok 32 - grant broadcast with an unknown fate and its nonce used, taker not found: unresolved, nothing sent
   ---
-  duration_ms: 0.577958
+  duration_ms: 0.167542
   ...
 # Subtest: createAllowance reverted: no allowance to revoke; the token operator is still revoked
 ok 33 - createAllowance reverted: no allowance to revoke; the token operator is still revoked
   ---
-  duration_ms: 1.062458
+  duration_ms: 0.492
   ...
 # Subtest: createAllowance receipt missing (may still land): the token step is assessed and reported but NOT sent
 ok 34 - createAllowance receipt missing (may still land): the token step is assessed and reported but NOT sent
   ---
-  duration_ms: 0.992042
+  duration_ms: 0.410167
   ...
 # Subtest: missing AllowanceCreated event: MANUAL for the allowance, the token operator is still revoked
 ok 35 - missing AllowanceCreated event: MANUAL for the allowance, the token operator is still revoked
   ---
-  duration_ms: 0.185958
+  duration_ms: 0.208791
   ...
 # Subtest: an AllowanceCreated event for another agent is not the run's allowance: MANUAL, not revoked
 ok 36 - an AllowanceCreated event for another agent is not the run's allowance: MANUAL, not revoked
   ---
-  duration_ms: 0.134708
+  duration_ms: 0.14625
   ...
 # Subtest: allowance already revoked (by the owner): nothing sent for it
 ok 37 - allowance already revoked (by the owner): nothing sent for it
   ---
-  duration_ms: 0.345916
+  duration_ms: 0.307709
   ...
 # Subtest: owner externally EXTENDED the grant after the run: left alone, MANUAL_CLEANUP_REQUIRED
 ok 38 - owner externally EXTENDED the grant after the run: left alone, MANUAL_CLEANUP_REQUIRED
   ---
-  duration_ms: 0.137958
+  duration_ms: 0.168333
   ...
 # Subtest: owner externally REPLACED the grant (revoke then a new grant, same block as ours): left alone, MANUAL
 ok 39 - owner externally REPLACED the grant (revoke then a new grant, same block as ours): left alone, MANUAL
   ---
-  duration_ms: 0.092875
+  duration_ms: 0.102209
   ...
 # Subtest: owner externally revoked the grant: nothing left to revoke, COMPLETE
 ok 40 - owner externally revoked the grant: nothing left to revoke, COMPLETE
   ---
-  duration_ms: 0.099667
+  duration_ms: 0.109708
   ...
 # Subtest: the grant expired: nothing to revoke
 ok 41 - the grant expired: nothing to revoke
   ---
-  duration_ms: 0.086375
+  duration_ms: 0.099083
   ...
 # Subtest: a grant receipt without the run's OperatorSet event (or another until) is not the run's: MANUAL
 ok 42 - a grant receipt without the run's OperatorSet event (or another until) is not the run's: MANUAL
   ---
-  duration_ms: 0.180375
+  duration_ms: 0.180875
   ...
 # Subtest: a grant journaled without the run's prior-state record is never revoked
 ok 43 - a grant journaled without the run's prior-state record is never revoked
   ---
-  duration_ms: 0.079708
+  duration_ms: 0.077625
   ...
 # Subtest: cleanup interrupted halfway (allowance revoked, crash before the token revoke): the re-run finishes it
 ok 44 - cleanup interrupted halfway (allowance revoked, crash before the token revoke): the re-run finishes it
   ---
-  duration_ms: 0.24475
+  duration_ms: 0.246667
+  ...
+# Subtest: final review L2: a revoke refused outright at broadcast (journaled rejected) does not block the cleanup forever
+ok 45 - final review L2: a revoke refused outright at broadcast (journaled rejected) does not block the cleanup forever
+  ---
+  duration_ms: 0.215875
   ...
 # Subtest: unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
-ok 45 - unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
+ok 46 - unknown outcome of a revoke: the other revoke is not sent, INCOMPLETE
   ---
-  duration_ms: 0.126834
+  duration_ms: 0.15925
   ...
 # Subtest: a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
-ok 46 - a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
+ok 47 - a journaled revoke that is still unresolved is FOLLOWED (same bytes), never re-signed; the other waits for it
   ---
-  duration_ms: 0.251292
+  duration_ms: 0.210458
   ...
 # Subtest: a reverted revoke is reported MANUAL (not retried forever)
-ok 47 - a reverted revoke is reported MANUAL (not retried forever)
+ok 48 - a reverted revoke is reported MANUAL (not retried forever)
   ---
-  duration_ms: 0.118666
+  duration_ms: 0.089
   ...
 # Subtest: the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
-ok 48 - the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
+ok 49 - the owner re-grants AFTER the run's revoke: the run's cleanup stays COMPLETE (idempotent), nothing sent
   ---
-  duration_ms: 0.217792
+  duration_ms: 0.167916
   ...
 # Subtest: a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
-ok 49 - a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
+ok 50 - a foreign grant between the run's 'no grant' check and its own grant: MANUAL, not revoked
   ---
-  duration_ms: 0.11075
+  duration_ms: 0.090583
   ...
 # Subtest: a lagging RPC whose head is below the grant block: no revoke on a stale view
-ok 50 - a lagging RPC whose head is below the grant block: no revoke on a stale view
+ok 51 - a lagging RPC whose head is below the grant block: no revoke on a stale view
   ---
-  duration_ms: 0.183875
+  duration_ms: 0.126708
   ...
 # Subtest: cleanup RPC failures: no revoke without evidence, never COMPLETE
-ok 51 - cleanup RPC failures: no revoke without evidence, never COMPLETE
+ok 52 - cleanup RPC failures: no revoke without evidence, never COMPLETE
   ---
-  duration_ms: 0.509458
+  duration_ms: 0.78675
   ...
 # Subtest: a revoke that mined but leaves the permission active is not reported as done
-ok 52 - a revoke that mined but leaves the permission active is not reported as done
+ok 53 - a revoke that mined but leaves the permission active is not reported as done
   ---
-  duration_ms: 0.158833
+  duration_ms: 0.109458
   ...
 # Subtest: --keep-permissions: assessed and reported, nothing sent
-ok 53 - --keep-permissions: assessed and reported, nothing sent
+ok 54 - --keep-permissions: assessed and reported, nothing sent
   ---
-  duration_ms: 0.667
+  duration_ms: 0.0605
   ...
 # Subtest: an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
-ok 54 - an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
+ok 55 - an unresolved transaction of ANOTHER account (operator, seller) does not block the owner's cleanup
   ---
-  duration_ms: 0.141875
+  duration_ms: 0.11475
   ...
 # Subtest: assessTokenOperator never proposes a revoke without the run's own mined grant
-ok 55 - assessTokenOperator never proposes a revoke without the run's own mined grant
+ok 56 - assessTokenOperator never proposes a revoke without the run's own mined grant
   ---
-  duration_ms: 0.161959
+  duration_ms: 0.1815
   ...
 # Subtest: review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
-ok 56 - review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
+ok 57 - review N1: after following its own revoke, the step is re-assessed (a foreign change between grant and revoke is MANUAL)
   ---
-  duration_ms: 0.372291
+  duration_ms: 0.692375
   ...
 # Subtest: review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
-ok 57 - review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
+ok 58 - review N2: an OperatorSet in the very block where 'no grant' was read is not counted as foreign
   ---
-  duration_ms: 0.19475
+  duration_ms: 0.851084
   ...
 # Subtest: new run from the repository root, resumed from scripts/ with the printed path: the same journal
-ok 58 - new run from the repository root, resumed from scripts/ with the printed path: the same journal
+ok 59 - new run from the repository root, resumed from scripts/ with the printed path: the same journal
   ---
-  duration_ms: 833.443417
+  duration_ms: 671.995292
   ...
 # Subtest: new run from scripts/ (default results directory), resumed from the repository root: the same journal
-ok 59 - new run from scripts/ (default results directory), resumed from the repository root: the same journal
+ok 60 - new run from scripts/ (default results directory), resumed from the repository root: the same journal
   ---
-  duration_ms: 692.904334
+  duration_ms: 646.351083
   ...
 # Subtest: resume with a valid relative path (relative to the working directory)
-ok 60 - resume with a valid relative path (relative to the working directory)
+ok 61 - resume with a valid relative path (relative to the working directory)
   ---
-  duration_ms: 1136.659459
+  duration_ms: 909.544042
   ...
 # Subtest: the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
-ok 61 - the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
+ok 62 - the round 1 failure: a path relative to another directory is MISSING, not a new empty journal; zero RPC calls
   ---
-  duration_ms: 571.004458
+  duration_ms: 631.335917
   ...
 # Subtest: missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
-ok 62 - missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
+ok 63 - missing, empty, invalid JSON, truncated, legacy: refused before any RPC call, never signed
   ---
-  duration_ms: 3053.081208
+  duration_ms: 2864.543666
   ...
 # Subtest: --cleanup-only without a journal is refused (and never creates one)
-ok 63 - --cleanup-only without a journal is refused (and never creates one)
+ok 64 - --cleanup-only without a journal is refused (and never creates one)
   ---
-  duration_ms: 501.04125
+  duration_ms: 481.195125
   ...
 # Subtest: valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
-ok 64 - valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
+ok 65 - valid cleanup-only: chain checked first, nothing to revoke, COMPLETE, exit 0, no transaction
   ---
-  duration_ms: 623.668541
+  duration_ms: 625.097833
   ...
 # Subtest: wrong chain: a new run and a cleanup-only stop before any journal or write
-ok 65 - wrong chain: a new run and a cleanup-only stop before any journal or write
+ok 66 - wrong chain: a new run and a cleanup-only stop before any journal or write
   ---
-  duration_ms: 1166.341583
+  duration_ms: 1177.505125
   ...
 # Subtest: wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
-ok 66 - wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
+ok 67 - wrong owner, wrong operator, other seller, other seller order: resume and cleanup refused, zero RPC calls
   ---
-  duration_ms: 2451.282209
+  duration_ms: 2362.921333
   ...
 # Subtest: different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
-ok 67 - different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
+ok 68 - different token, Stipend, RFQ artifact or run configuration in the journal: resume refused
   ---
-  duration_ms: 1356.478125
+  duration_ms: 1359.714625
   ...
 # Subtest: concurrent runners on one journal: the second is refused while the first runs; the lock is released after
-ok 68 - concurrent runners on one journal: the second is refused while the first runs; the lock is released after
+ok 69 - concurrent runners on one journal: the second is refused while the first runs; the lock is released after
   ---
-  duration_ms: 9680.4375
+  duration_ms: 9663.907708
   ...
 # Subtest: a lock left by a crashed runner is never broken automatically
-ok 69 - a lock left by a crashed runner is never broken automatically
+ok 70 - a lock left by a crashed runner is never broken automatically
   ---
-  duration_ms: 620.234208
+  duration_ms: 612.436333
   ...
 # Subtest: dry run of a new run: no journal, no seller key file, nothing signed
-ok 70 - dry run of a new run: no journal, no seller key file, nothing signed
+ok 71 - dry run of a new run: no journal, no seller key file, nothing signed
   ---
-  duration_ms: 318.059084
+  duration_ms: 374.311334
   ...
 # Subtest: dry run of a resume checks the journal read-only (no lock, nothing signed)
-ok 71 - dry run of a resume checks the journal read-only (no lock, nothing signed)
+ok 72 - dry run of a resume checks the journal read-only (no lock, nothing signed)
   ---
-  duration_ms: 607.587583
+  duration_ms: 675.673708
   ...
 # Subtest: --inspect-journal lists entries without signed bytes, without keys or network
-ok 72 - --inspect-journal lists entries without signed bytes, without keys or network
+ok 73 - --inspect-journal lists entries without signed bytes, without keys or network
   ---
-  duration_ms: 242.315
+  duration_ms: 261.782917
   ...
 # Subtest: results files hold a repository-relative or redacted journal path, never an absolute local path
-ok 73 - results files hold a repository-relative or redacted journal path, never an absolute local path
+ok 74 - results files hold a repository-relative or redacted journal path, never an absolute local path
   ---
-  duration_ms: 315.485292
+  duration_ms: 368.227667
   ...
 # Subtest: unknown arguments and a flag without its value are refused before anything
-ok 74 - unknown arguments and a flag without its value are refused before anything
+ok 75 - unknown arguments and a flag without its value are refused before anything
   ---
-  duration_ms: 463.308459
+  duration_ms: 541.355583
   ...
 # Subtest: review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
-ok 75 - review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
+ok 76 - review M1: a stale lock or an unwritable journal directory writes NO results file (no path, no host leak)
   ---
-  duration_ms: 883.331166
+  duration_ms: 918.066042
   ...
 # Subtest: review M1: an error carrying local paths and the host name is redacted in the results file
-ok 76 - review M1: an error carrying local paths and the host name is redacted in the results file
+ok 77 - review M1: an error carrying local paths and the host name is redacted in the results file
   ---
-  duration_ms: 316.33625
+  duration_ms: 315.832875
   ...
 # Subtest: review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
-ok 77 - review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
+ok 78 - review L1: a journal passed through a symlink is locked and written under its real name; a hard link is refused
   ---
-  duration_ms: 9956.191291
+  duration_ms: 9972.757791
   ...
 # Subtest: cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
-ok 78 - cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
+ok 79 - cleanup-only does not need the seller keys (owner, operator, chain, Stipend and token are still checked)
   ---
-  duration_ms: 1055.773792
+  duration_ms: 1138.118667
   ...
 # Subtest: the runner's journal holds no private key and no RPC URL
-ok 79 - the runner's journal holds no private key and no RPC URL
+ok 80 - the runner's journal holds no private key and no RPC URL
   ---
-  duration_ms: 305.797
+  duration_ms: 328.227792
   ...
 # Subtest: path: a new run gets an absolute path, whatever the working directory
-ok 80 - path: a new run gets an absolute path, whatever the working directory
+ok 81 - path: a new run gets an absolute path, whatever the working directory
   ---
-  duration_ms: 0.752667
+  duration_ms: 0.514791
   ...
 # Subtest: path: the printed absolute path resumes the same file from any directory
-ok 81 - path: the printed absolute path resumes the same file from any directory
+ok 82 - path: the printed absolute path resumes the same file from any directory
   ---
-  duration_ms: 0.183083
+  duration_ms: 0.077334
   ...
 # Subtest: path: a relative --journal is resolved against the working directory (as typed)
-ok 82 - path: a relative --journal is resolved against the working directory (as typed)
+ok 83 - path: a relative --journal is resolved against the working directory (as typed)
   ---
-  duration_ms: 0.933708
+  duration_ms: 0.344
   ...
 # Subtest: resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
-ok 83 - resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
+ok 84 - resume: missing, empty, invalid JSON, truncated, wrong schema or version, malformed: refused, nothing created
   ---
-  duration_ms: 2.952
+  duration_ms: 2.107417
   ...
 # Subtest: legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
-ok 84 - legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
+ok 85 - legacy (round 1) journal: refused with recovery instructions, file untouched, still inspectable
   ---
-  duration_ms: 1.34075
+  duration_ms: 0.799916
   ...
 # Subtest: manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
-ok 85 - manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
+ok 86 - manifest: every immutable field is checked; addresses case-insensitively; seller ORDER matters
   ---
-  duration_ms: 0.275459
+  duration_ms: 0.715833
   ...
 # Subtest: manifest: a journal of another configuration is refused before anything (resume and cleanup)
-ok 86 - manifest: a journal of another configuration is refused before anything (resume and cleanup)
+ok 87 - manifest: a journal of another configuration is refused before anything (resume and cleanup)
   ---
-  duration_ms: 16.654916
+  duration_ms: 8.265541
   ...
 # Subtest: create is exclusive: a second new run with the same path is refused, the first journal is kept
-ok 87 - create is exclusive: a second new run with the same path is refused, the first journal is kept
+ok 88 - create is exclusive: a second new run with the same path is refused, the first journal is kept
   ---
-  duration_ms: 17.879625
+  duration_ms: 15.895083
   ...
 # Subtest: interrupted journal persistence: the old journal stays intact and valid, the write throws
-ok 88 - interrupted journal persistence: the old journal stays intact and valid, the write throws
+ok 89 - interrupted journal persistence: the old journal stays intact and valid, the write throws
   ---
-  duration_ms: 49.953042
+  duration_ms: 39.723875
   ...
 # Subtest: a write that does not read back identically is a persistence failure
-ok 89 - a write that does not read back identically is a persistence failure
+ok 90 - a write that does not read back identically is a persistence failure
   ---
-  duration_ms: 8.827959
+  duration_ms: 5.510209
   ...
 # Subtest: no broadcast when the journal cannot persist the signed transaction
-ok 90 - no broadcast when the journal cannot persist the signed transaction
+ok 91 - no broadcast when the journal cannot persist the signed transaction
   ---
-  duration_ms: 10.677
+  duration_ms: 10.257208
   ...
 # Subtest: lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
-ok 91 - lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
+ok 92 - lock: a second runner on the same journal is refused; release frees it; a crashed holder is not broken
   ---
-  duration_ms: 11.798167
+  duration_ms: 13.100125
   ...
 # Subtest: intent: a journaled entry with the same label but another intent is refused before any read or send
-ok 92 - intent: a journaled entry with the same label but another intent is refused before any read or send
+ok 93 - intent: a journaled entry with the same label but another intent is refused before any read or send
   ---
-  duration_ms: 0.337042
+  duration_ms: 0.524958
   ...
 # Subtest: intent: journaled bytes that are not this account's call to the target are never re-broadcast
-ok 93 - intent: journaled bytes that are not this account's call to the target are never re-broadcast
+ok 94 - intent: journaled bytes that are not this account's call to the target are never re-broadcast
   ---
-  duration_ms: 0.122792
+  duration_ms: 0.14175
   ...
 # Subtest: intent: a receipt from another account or contract is never accepted (journal unchanged)
-ok 94 - intent: a receipt from another account or contract is never accepted (journal unchanged)
+ok 95 - intent: a receipt from another account or contract is never accepted (journal unchanged)
   ---
-  duration_ms: 0.168375
+  duration_ms: 0.2505
   ...
 # Subtest: journal records broadcastAttempted before the bytes leave
-ok 95 - journal records broadcastAttempted before the bytes leave
+ok 96 - journal records broadcastAttempted before the bytes leave
   ---
-  duration_ms: 0.196292
+  duration_ms: 0.249541
+  ...
+# Subtest: final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs
+ok 97 - final review L2: a broadcast refused outright (fatal) is journaled as rejected, without its bytes; a resume re-signs
+  ---
+  duration_ms: 0.405625
+  ...
+# Subtest: final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected
+ok 98 - final review L2: a fatal refusal AFTER an unknown-fate broadcast of the same bytes is not declared rejected
+  ---
+  duration_ms: 0.14025
   ...
 # Subtest: a journal file never contains a private key or an RPC URL from the manifest helpers
-ok 96 - a journal file never contains a private key or an RPC URL from the manifest helpers
+ok 99 - a journal file never contains a private key or an RPC URL from the manifest helpers
   ---
-  duration_ms: 10.858334
+  duration_ms: 14.31925
   ...
 # Subtest: interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
-ok 97 - interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
+ok 100 - interrupted run resumed from the file journal: no duplicate funding, deployment, allowance or RFQ
   ---
-  duration_ms: 250.005584
+  duration_ms: 190.982583
   ...
 # Subtest: review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
-ok 98 - review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
+ok 101 - review L3: a SUPERSEDED entry (proven never to land) binds nothing: the operation is re-signed with its new intent
   ---
-  duration_ms: 0.24175
+  duration_ms: 0.215542
   ...
-1..98
-# tests 98
+1..101
+# tests 101
 # suites 0
-# pass 98
+# pass 101
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 37307.22925
-node --test test/*.test.mjs  23.31s user 7.78s system 83% cpu 37.431 total
+# duration_ms 37004.511292
+node --test test/*.test.mjs  23.38s user 7.88s system 84% cpu 37.050 total

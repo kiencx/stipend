@@ -114,6 +114,13 @@ export function classifySendError(err) {
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * A journal entry that binds nothing and can never land: "superseded" (another transaction provably took its nonce)
+ * or "rejected" (the node refused the bytes outright the first time they left the process, e.g. insufficient
+ * funds, and no earlier broadcast of them had an unknown fate; the signed bytes are dropped from the journal).
+ */
+export const isVoidEntry = (e) => e?.status === "superseded" || e?.status === "rejected";
+
+/**
  * Send one logical operation exactly once.
  * @param {object} p
  * @param {string} p.label  Unique, stable name of the logical operation (the journal key).
@@ -151,14 +158,14 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
   const prior = journal.get(label);
   // A superseded entry is proven never to land (another transaction took its nonce): it binds nothing, and the
   // operation may be re-signed with fresh parameters.
-  if (prior && prior.status !== "superseded" && intentHash !== undefined && prior.intentHash !== intentHash) {
+  if (prior && !isVoidEntry(prior) && intentHash !== undefined && prior.intentHash !== intentHash) {
     throw new JournalError(
       "MISMATCH",
       `${label}: the journaled operation has another intent (${prior.intentHash ?? "none recorded"}) than this one (${intentHash}). ` +
         "Its receipt is not reused and nothing is sent.",
     );
   }
-  if (prior?.hash && prior.status !== "superseded") {
+  if (prior?.hash && !isVoidEntry(prior)) {
     let r, pending;
     try {
       r = await client.getReceipt(prior.hash);
@@ -169,8 +176,17 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
     if (r) return done(prior.hash, prior.nonce, r);
     if (pending || !prior.raw) return await waitFor(prior.hash, prior.nonce);
     if (client.verifySigned) await client.verifySigned(prior.raw);
-    if (!prior.broadcastAttempted) put({ ...stripIntent(prior), broadcastAttempted: true });
-    const outcome = await broadcastOnce(prior.raw); // same bytes: idempotent
+    const neverLeft = !prior.broadcastAttempted;
+    if (neverLeft) put({ ...stripIntent(prior), broadcastAttempted: true });
+    let resumeUnknown = false;
+    let outcome;
+    try {
+      outcome = await broadcastOnce(prior.raw, () => (resumeUnknown = true)); // same bytes: idempotent
+    } catch (e) {
+      // Only bytes that had provably never left the process can be declared rejected.
+      if (neverLeft && !resumeUnknown) rejected(prior.hash, prior.nonce, e);
+      throw e;
+    }
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(prior.hash, prior.nonce);
     const mine = await resolveTakenNonce(prior.hash, prior.nonce, outcome, true);
     if (mine) return mine;
@@ -182,7 +198,15 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
     put({ hash, nonce, raw, status: "signed", broadcastAttempted: false });
     put({ hash, nonce, raw, status: "signed", broadcastAttempted: true }); // persisted before the bytes leave
     let mayHaveArrived = false; // set when a broadcast of these bytes had an unknown fate
-    const outcome = await broadcastOnce(raw, () => (mayHaveArrived = true));
+    let outcome;
+    try {
+      outcome = await broadcastOnce(raw, () => (mayHaveArrived = true));
+    } catch (e) {
+      // A definite refusal (fatal) of bytes that never had an unknown fate: they are in no mempool and never will be
+      // (their raw form is dropped), so they must not block a later cleanup or resume.
+      if (!mayHaveArrived) rejected(hash, nonce, e);
+      throw e;
+    }
     if (outcome !== "nonce-too-low" && outcome !== "replacement-underpriced") return await waitFor(hash, nonce);
     const mine = await resolveTakenNonce(hash, nonce, outcome, mayHaveArrived);
     if (mine) return mine;
@@ -214,6 +238,12 @@ export async function sendSafely({ label, client, journal, intent, opts = {} }) 
     }
     put({ hash, nonce, status: "superseded", broadcastAttempted: true });
     return null;
+  }
+
+  function rejected(hash, nonce, e) {
+    if (classifySendError(e) !== "fatal") return;
+    const reason = String(e?.shortMessage || e?.message || e).slice(0, 200);
+    put({ hash, nonce, status: "rejected", broadcastAttempted: true, reason });
   }
 
   function done(hash, nonce, r) {

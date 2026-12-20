@@ -204,7 +204,7 @@ export function parseJournal(text, path) {
   }
   for (const [label, e] of Object.entries(data.entries)) {
     if (!e || typeof e !== "object" || typeof e.status !== "string") throw new JournalError("SCHEMA", `journal ${path}: entry ${JSON.stringify(label)} is malformed`);
-    if (e.status !== "superseded" && typeof e.hash !== "string") throw new JournalError("SCHEMA", `journal ${path}: entry ${JSON.stringify(label)} has no hash`);
+    if (e.status !== "superseded" && e.status !== "rejected" && typeof e.hash !== "string") throw new JournalError("SCHEMA", `journal ${path}: entry ${JSON.stringify(label)} has no hash`);
   }
   return data;
 }

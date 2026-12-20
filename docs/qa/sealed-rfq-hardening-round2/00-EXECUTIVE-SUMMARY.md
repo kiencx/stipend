@@ -16,11 +16,11 @@ No transaction was sent and no production setting changed: Stipend v3 stays depl
 | R2-L03 | Low | `received > 0` was treated as "seller paid" | Three states (winner, escrow funded, seller paid); delivery on the seller's own payout only |
 
 **Tests:** Solidity unit 216/216 (199 in round 1), full Solidity except the RFQ fork suite 239/239, RFQ fork 13/13
-(after one RPC pruning failure, rerun), scripts 98/98 (24 in round 1), SDK 137, web 78, MCP 23, typecheck and lint
+(after one RPC pruning failure, rerun), scripts 101/101 (24 in round 1), SDK 137, web 78, MCP 23, typecheck and lint
 pass. Details: `07-TEST-REPORT.md`.
 
 **HCU and depth:** unchanged. Worst case 5,443,324 / 20,000,000 HCU (27.2%), depth 2,230,000 / 5,000,000 (44.6%).
-Fork gas of `settle` +133 to +142 (worst case 3,123,681, was 3,123,546). `08-HCU-GAS-BENCHMARK.md`.
+Fork gas of `settle` +135 to +142 (worst case 3,123,681, was 3,123,546). `08-HCU-GAS-BENCHMARK.md`.
 
 **Reviews:** one fresh Claude Opus reviewer per phase plus a final reviewer. Phase 1: FAIL (one Medium), fixed, PASS.
 Phase 2: PASS. Phase 3: PASS (documentation Lows fixed). Final: `09-INDEPENDENT-REVIEW.md`.

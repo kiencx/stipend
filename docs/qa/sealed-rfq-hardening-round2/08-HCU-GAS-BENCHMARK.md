@@ -6,7 +6,7 @@ of chain 97, real `HCULimit` address running the `@fhevm/forge` host code, real 
 runs FHE in cleartext, excludes intrinsic and calldata gas, and storage is warm within a test); use it only to compare
 rows. No live gas was measured in round 2 (no transaction was sent).
 
-Command (RPC loaded from the environment, never printed; output in `artifacts/forge-rfq-fork.txt`):
+Command (RPC loaded from the environment, never printed; output in `artifacts/forge-rfq-fork-run1.txt` and `-run2.txt`):
 
 ```sh
 cd contracts && forge test --match-contract StipendRFQForkTest -vv
@@ -18,7 +18,7 @@ cd contracts && forge test --match-contract StipendRFQForkTest -vv
 - `_validateSettle` (R2-L01): the viewer check loops over every invited seller instead of quoting sellers only;
   plaintext address comparisons, no FHE. Expected: HCU and depth unchanged, `settle` gas slightly higher.
 
-## Result: HCU and depth unchanged, gas +133 to +142 on `settle`
+## Result: HCU and depth unchanged, gas +135 to +142 on `settle`
 
 | Case | Round 1 HCU / depth / fork gas | Round 2 HCU / depth / fork gas | Change |
 |---|---|---|---|

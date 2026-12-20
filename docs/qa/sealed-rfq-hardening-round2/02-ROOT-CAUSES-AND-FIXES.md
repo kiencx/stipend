@@ -20,7 +20,7 @@ plain `writeFileSync` could truncate the journal.
 - an exclusive lock per journal, never broken automatically; symlinks and hard links refused;
 - the round 1 M-04 behaviour is kept (same signed bytes on retry; new nonce only with proof).
 
-**Tests.** `run-journal.test.mjs` (19), `rfq-live-cli.test.mjs` (22, the real runner against a fake RPC), including
+**Tests.** `run-journal.test.mjs` (21), `rfq-live-cli.test.mjs` (22, the real runner against a fake RPC), including
 the exact round 1 reproduction ("a path relative to another directory is MISSING, not a new empty journal; zero RPC
 calls").
 
@@ -62,7 +62,7 @@ the run's grant.
   a step may follow only its own journaled revoke; re-assessment and live verification after each revoke;
   idempotent; never reports COMPLETE when something is left; pre-existing grants never touched.
 
-**Tests.** `permissions.test.mjs` (33), covering all 16 brief cases plus review additions.
+**Tests.** `permissions.test.mjs` (34), covering all 16 brief cases plus review additions.
 
 ## R2-M03 (Medium): stale `releaseOrder` could free the wrong RFQ's reference
 
@@ -83,7 +83,9 @@ reassignment; duplicate while held; same `specHash` for different orders; invoic
 Fuzz and invariant suites re-run (pass).
 
 **ABI consumers.** None in this repository call `releaseOrder` (the runner does not; the V4 plan is updated). The
-change is breaking for any future client, which must pass the holder id from `rfqOfOrder(orderRef)`.
+change is breaking for any future client. A client must pass the id of the RFQ whose `received` the owner decrypted
+as 0, fixed at decision time; it must **not** re-read `rfqOfOrder(orderRef)` when sending or retrying the release
+(a holder read at send time always matches and would reintroduce the stale-release bug).
 
 ## R2-L01 (Low): viewer overlap checked only for quoting sellers at settle
 

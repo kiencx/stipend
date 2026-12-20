@@ -1,8 +1,9 @@
 # Round 2: test report
 
-All runs on 20 Dec 2026, macOS (Darwin 25.3), on the `spike/sealed-rfq` worktree at the commit given in
-`FINAL-HANDOFF.md` (contract and test code final at `a7c6195`; later commits change documentation only, and the
-final review re-ran the suites, see `09-INDEPENDENT-REVIEW.md`). Raw output, sanitized (no local paths, no RPC URL),
+All runs on 20 Dec 2026, macOS (Darwin 25.3), on the `spike/sealed-rfq` worktree. The fork suites ran on the
+contract code of `a7c6195`; the final-review fixes after it change only a unit-test assertion and the runner scripts,
+so the unit suite, the scripts tests, `pnpm test`, typecheck and lint were re-run on them (the rows below are from
+that re-run; fork rows from `a7c6195`, whose contract and fork-test code is unchanged since). Raw output, sanitized (no local paths, no RPC URL),
 is in `artifacts/`.
 
 ## Tool versions
@@ -21,17 +22,17 @@ is in `artifacts/`.
 
 | Suite | Command | Passed | Failed | Skipped | Duration (wall) | Artifact |
 |---|---|---|---|---|---|---|
-| Solidity unit (13 suites, includes fuzz and invariants) | `cd contracts && FOUNDRY_PROFILE=unit forge test` | **216** | 0 | 0 | 26 s | `forge-unit.txt` |
+| Solidity unit (13 suites, includes fuzz and invariants) | `cd contracts && FOUNDRY_PROFILE=unit forge test` | **216** | 0 | 0 | 23 s | `forge-unit.txt` |
 | Solidity full except the RFQ fork suite (unit + `StipendForkTest` 9 + `SpikePayForkTest` 14) | `cd contracts && forge test --no-match-contract StipendRFQForkTest` | **239** | 0 | 0 | 91 s | `forge-full-except-rfq-fork.txt` |
 | RFQ fork suite, run 1 | `cd contracts && forge test --match-contract StipendRFQForkTest -vv` | 12 | 1 (RPC) | 0 | 262 s | `forge-rfq-fork-run1.txt` |
 | RFQ fork, rerun of the failed test | `forge test --match-test test_fork_hcuAndGas -vvvv` (also matches `..._tripwire`) | 2 | 0 | 0 | 93 s | `forge-rfq-fork-rerun-test_fork_hcuAndGas-excerpt.txt` |
 | RFQ fork suite, run 2 | same as run 1 | **13** | 0 | 0 | 262 s | `forge-rfq-fork-run2.txt` |
-| Scripts (`node --test`) | `cd scripts && node --test test/*.test.mjs` | **98** | 0 | 0 | 37 s | `node-scripts-tests.txt` |
+| Scripts (`node --test`) | `cd scripts && node --test test/*.test.mjs` | **101** | 0 | 0 | 37 s | `node-scripts-tests.txt` |
 | of which `live-safety.test.mjs` (round 1, unchanged) | | 24 | 0 | 0 | | |
-| of which `run-journal.test.mjs` (new) | | 19 | 0 | 0 | | |
-| of which `permissions.test.mjs` (new) | | 33 | 0 | 0 | | |
+| of which `run-journal.test.mjs` (new) | | 21 | 0 | 0 | | |
+| of which `permissions.test.mjs` (new) | | 34 | 0 | 0 | | |
 | of which `rfq-live-cli.test.mjs` (new, real runner against a fake RPC) | | 22 | 0 | 0 | | |
-| Workspace tests | `pnpm test` | SDK **137**, web **78**, MCP **23**, scripts **98** | 0 | 0 | 57 s | `pnpm-test.txt` |
+| Workspace tests | `pnpm test` | SDK **137**, web **78**, MCP **23**, scripts **101** | 0 | 0 | 41 s | `pnpm-test.txt` |
 | Typecheck | `pnpm typecheck` | all 6 projects | 0 | | 11 s | `pnpm-typecheck.txt` |
 | Lint | `pnpm lint` | pass | 0 | | 7 s | `pnpm-lint.txt` |
 | Syntax | `node --check scripts/rfq-live.mjs`, and each `scripts/lib/*.mjs` | pass | 0 | | | |
@@ -39,7 +40,7 @@ is in `artifacts/`.
 | Format | `forge fmt --check` on every `.sol` file changed since `0975c51` | pass | | | | |
 
 Counts are per suite and are not added across overlapping runs: the 216 unit tests are inside the 239; the scripts'
-98 appear in both the `node --test` run and `pnpm test`.
+101 appear in both the `node --test` run and `pnpm test`.
 
 **Blocked:** none. **Not run:** live chain tests (no transaction allowed this round); `pnpm test:network`,
 `e2e:testnet`, `web:e2e` (network or browser end-to-end flows outside this scope).
@@ -59,7 +60,7 @@ infrastructure failure, not a code failure. All 38 `BENCH` rows printed in run 1
 | Excluding the RFQ fork suite | 222 | 239 | +17 (same) |
 | RFQ fork | 13 | 13 | 0 |
 | SDK / web / MCP | 137 / 78 / 23 | 137 / 78 / 23 | 0 |
-| Scripts | 24 | 98 | +74 (19 + 33 + 22 new; the 24 unchanged) |
+| Scripts | 24 | 101 | +77 (21 + 34 + 22 new; the 24 unchanged) |
 
 ## Per-suite unit counts
 

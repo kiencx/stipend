@@ -115,6 +115,9 @@ Rules:
 - New signature: `releaseOrder(bytes32 orderRef, uint256 expectedRfqId)`, owner only. It frees the reference only if
   `rfqOfOrder[orderRef] == expectedRfqId`, the RFQ records that reference, and it is `Settled`. A stale id reverts
   `StaleOrderRelease(orderRef, heldBy, expectedRfqId)`; a second release reverts `OrderNotHeld`.
+- `expectedRfqId` must be the id of the RFQ whose `received` the owner decrypted as 0, fixed when the decision is
+  made. A client must never re-read it from `rfqOfOrder(orderRef)` when sending or retrying the release: the current
+  holder always passes the check, which would bring the stale-release bug back.
 - The contract **does not verify that the settlement was refused**: the amount is encrypted and no plaintext outcome
   is published. The owner must decrypt `received` for that RFQ first.
 - `OrderReleased(orderRef, rfqId)` is public. Because an owner normally releases only refused orders, the event is a
@@ -127,7 +130,7 @@ Rules:
 |---|---|
 | Requested forwards sum to `received` (one-hot flags) | always |
 | Actual payouts sum to `received`; escrow balance unchanged across a settlement | with a supported token |
-| Escrow never pays out more than it received for an RFQ | always (a faulty token can only move less) |
+| Escrow never pays out more than it received for an RFQ | the requested forwards: always; actual movement: unless a faulty token moves more than it is asked (not a supported token) |
 | Residue | only from unsolicited deposits or a faulty token; owner-only recovery |
 | No persistent grant of a quote, p1, p2 or the price to anyone | always (tested, `StipendRFQAcl.t.sol`) |
 | No current viewer among operator and invited sellers at open and at settle | always (R2-L01) |
