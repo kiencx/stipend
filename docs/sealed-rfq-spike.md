@@ -50,24 +50,78 @@ uses about 25% of the per-transaction HCU limit and about 42% of the depth limit
 
 ## Who learns what
 
-| Party | Can decrypt | Learns | Does not learn |
-|---|---|---|---|
-| Winning seller, paid, second price | its payout = p2 | That it won, and the **exact second-lowest quote**. With 2 sellers, that is the rival's exact quote. Also that p2 fit within the owner's caps. | Any other quote, which seller quoted p2, the caps |
-| Winning seller, paid, first price | its payout = its own quote | That it won, and that its quote fit within the caps | Any other quote |
-| Winning seller, refused (cap, tripwire or owner balance) | payout 0 | Cannot tell this from losing, unless its bid was so low that it was sure to win. Then a 0 tells it that the price was over the caps (one cap comparison; see Risks). | Whether it won |
-| Losing seller | payout 0 | "Lost, or the payment was refused" | Anything else |
-| The only seller that quoted (k = 1) | its own quote, payout | It knows it was alone (`quoteCount` is public). A 0 means the payment was refused: its quote is over a cap. | |
-| Owner | `received`, winner flags, Stipend's caps, spending and tripwire (existing views) | Who won and the amount paid. With second pricing, the amount paid is one losing seller's exact quote. Whether the tripwire tripped. | The other quotes, and p1 under second pricing |
-| Stipend viewers | `received` (Stipend grants receipts to viewers) | The amount paid | Who won, any quote |
-| Operator (the AI agent's key) and the MCP layer | **nothing** | Only the public metadata below. It does not even learn whether the purchase was paid or refused, so it cannot probe the caps through the RFQ. | Quotes, winner, amount, refusal |
-| Public | nothing | The seller list, deadline, pricing mode, `specHash`, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to RFQ escrow), and one `ConfidentialTransfer` from the escrow to each seller that quoted. HCU and gas are identical whoever wins and whether the payment was refused (unit test `test_hcu_isTheSameWhoeverWinsAndWhetherRefused`; live: settlements B and C, with different winners, cost the same 2,372,866 gas and 5,012,196 HCU in both runs). | Quotes, winner, amount, refusal |
-| Token owner (upgradeable proxy) / token observers | Handles the token holds: `received`, payouts, balances | The amount and who was paid, if it upgrades the token or adds observers (none today) | Quotes (the token never holds them) |
+This section was rewritten in the security hardening (finding M-01). The earlier table mixed ACL permissions with
+inference, and said "nothing" in places where a party can in fact learn something.
 
-ACL facts, checked on chain after the live run: no quote is held by the owner, the operator, another seller or
-Stipend. `received` is held by the owner but not by the operator. Each winner flag is held by the owner, not by any
-seller. A loser does not hold the winner's payout. Through `@zama-fhe/sdk` with the real ACL, user decryption was
-refused (`NotEntitledError`) for: the operator on a quote and on `received`, the owner on a quote, seller 0 on
-seller 1's quote, on the winner's payout and on `received`.
+The full ACL matrix is in `docs/qa/sealed-rfq-hardening/ACL-MATRIX.md` and is tested cell by cell in
+`StipendRFQAcl.t.sol`. The threat model is in `docs/qa/sealed-rfq-hardening/SECURITY-MODEL.md`.
+
+The tables below separate six channels:
+- **ACL**: persistent ACL, i.e. what a party can user-decrypt;
+- **Transient**: transient ACL, which gives no decryption;
+- **Public**: public chain data;
+- **Outcome**: inference from the outcome;
+- **Overlap**: one address holding two roles;
+- **Off-chain**: the off-chain delivery.
+
+**The design does not give zero information leakage and is not "fully private".** Quotes and the ranking stay
+encrypted, and so do the identity of the winner (for k >= 2) and the amount. But each settlement reveals the bounded
+facts listed below to the parties listed.
+
+| Party | ACL (can decrypt) | Learns by inference or from public data | Does not learn |
+|---|---|---|---|
+| Winning seller, paid, **second price** | Its own quote and payout (= p2) | That it won, and the **exact second-lowest quote**. With k = 2, that quote is the single rival's, and the rival's identity is public (the only other seller that quoted). With k = 3 it learns one rival's quote but not which rival. Also that p2 fit within the caps at settlement. | The third quote, the caps |
+| Winning seller, paid, first price | Its own quote and payout (= its own quote) | That it won, and that its quote fit within the caps | Any other quote |
+| Seller whose payout is 0 | Its own quote and payout (0) | Only "not paid". The causes look the same to it (tested): it lost; a cap refused the price; the owner's balance was short; the tripwire was already locked; or it won with a quote of 0 (see the phase-3 zero policy). A seller that bid so low that it was sure to win can conclude "refused" and so learns one comparison against the caps. | Which of these causes it was, and whether it won |
+| The only seller that quoted (k = 1) | Its quote and payout | That it was alone (`quoteCount` is public). A 0 means refusal. | |
+| Owner | Every winner flag, `received`, and Stipend's caps, spending and tripwire | Who won and what was paid. With second price, `received` is one losing seller's exact quote. Whether a refusal happened. | Losing quotes (and p1 under second price) |
+| Stipend viewer, current at settlement | `received` (Stipend grants receipts to viewers), and the caps, spending, lifetime and tripwire (Stipend grants them) | What each RFQ paid, and the caps | Who won (unless k = 1), quotes |
+| Stipend viewer, removed | Every handle granted before its removal, **including the current caps, until the owner rotates them** (tested) | As above, for the past | Receipts and state created after the removal |
+| Operator (the AI agent's key) and the MCP layer | **Nothing** (no ACL entry on any RFQ or allowance handle; tested) | Public metadata. Under role separation, nothing on chain tells it paid from refused. **But** if the agent consumes the delivery off chain (the service arrives or not), it learns paid or refused, and can probe the caps through repeated RFQs, as with plain Stipend. | Quotes, winner, amount (on chain) |
+| Public | Nothing | Seller list, deadline, `settleBy`, pricing mode, `specHash`, the bound allowance, who quoted and when, replaced quotes, one Stipend `Payment` (allowance to escrow) and one `ConfidentialTransfer` per quoting seller per settlement. **k = 1: the winner's identity.** HCU is the same whoever wins and whether refused (tested). | Quotes, winner for k >= 2, amounts, refusal |
+| RFQ contract (code) | Quotes, flags, `received`, payouts | It never grants a quote or the ranking to anyone, and never decrypts | |
+| Stipend (contract) | Its own state, and transient access to `price` during `pay` | For k = 1 the transient handle is the stored quote itself (L-01): transient only, never persistent (tested) | |
+| Token (contract), and its owner through an upgrade or "observers" | `received`, payouts, balances | Amounts and who was paid, if it is upgraded or adds observers (none today) | Quotes, flags |
+
+### Role overlap: assumptions and what is enforced
+
+The operator, MCP and seller rows above hold only if the roles are held by different, non-colluding parties.
+
+Enforced on chain since the hardening:
+- the operator is never the owner and never an approved seller;
+- the owner is never approved as a seller;
+- a seller revoked from an RFQ cannot quote in it or be paid by it;
+- `openRfq` and `settle` refuse when the operator, or a seller that quoted, is a **current** Stipend viewer of the
+  allowance.
+
+Not enforceable on chain:
+- a **former** viewer keeps the caps it was granted until the owner rotates them;
+- one person can control two addresses, for example an operator and a seller. Seller approval is the owner's vetting.
+
+### Delivery rule
+
+A winner flag is the result of the ranking, **not** a payment. Delivery is owed only when the amount actually
+received is greater than 0:
+- the seller checks its own payout;
+- the owner checks `received` together with the flag.
+
+The settlement does not guarantee delivery off chain.
+
+### Live ACL evidence (19 Dec 2026, pre-hardening bytecode, kept as recorded)
+
+These checks ran on chain after the live run:
+- No quote was held by the owner, the operator, another seller or Stipend.
+- `received` was held by the owner but not by the operator.
+- Each winner flag was held by the owner and by no seller.
+- A loser did not hold the winner's payout.
+
+Through `@zama-fhe/sdk` with the real ACL, user decryption was refused with `NotEntitledError` for:
+- the operator, on a quote and on `received`;
+- the owner, on a quote;
+- seller 0, on seller 1's quote, on the winner's payout and on `received`.
+
+The script's refusal check was too lax at the time (M-02): any exception counted as a refusal. The archived errors are
+`NotEntitledError` naming the expected account and handle, so this evidence stands.
 
 ## Live run, chain 97 (19 Dec 2026)
 

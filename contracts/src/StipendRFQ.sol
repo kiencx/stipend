@@ -26,16 +26,18 @@ interface IERC7984Transfer {
 ///            escrow never pays out more than it received for this RFQ.
 ///         Publicly visible: one Stipend payment to this contract, one confidential transfer to each seller that
 ///         quoted, the same FHE work whoever wins. Who won and how much moved stay encrypted.
-/// @dev Who can decrypt what (see docs/sealed-rfq-spike.md for the full inference table):
-///      - a quote: only its seller (granted for its own convenience) and this contract. This contract never grants
-///        a quote, p1, p2 or the price to anyone. The owner and the operator are never granted a quote.
-///      - `received` (Stipend's receipt): the owner (token grants `from`), this contract (token grants `to`; Stipend
-///        grants the agent) and Stipend's viewers.
-///      - winner flags: this contract and the owner (who must know whom to expect delivery from).
-///      - a seller's payout receipt: that seller and this contract (token grants `from` and `to`).
+/// @dev Persistent ACL grants (full matrix: docs/qa/sealed-rfq-hardening/ACL-MATRIX.md; tests: StipendRFQAcl.t.sol):
+///      - a quote: its seller (for its own convenience) and this contract. This contract never grants a quote, p1, p2
+///        or the price persistently to anyone. Stipend gets TRANSIENT access to the price for one `pay` call only.
+///      - `received` (Stipend's receipt): the token (itself), the owner (token grants `from`), this contract (token
+///        grants `to`; Stipend grants the agent) and Stipend's viewers CURRENT at settlement. Its VALUE is learnt
+///        by more parties through inference (see the docs: the paid winner, and p2 is a losing quote).
+///      - winner flags: this contract and the owner (who must know whom to expect delivery from). A flag is the
+///        ranking result, NOT a payment: with `received == 0` nobody was paid.
+///      - a seller's payout receipt: that seller, this contract and the token (token grants `to`, `from`, itself).
 ///      Quotes must come with a non-empty input proof: the input verifier then binds the ciphertext to
 ///      (this contract, the seller), so a seller cannot replay another seller's ciphertext, and no handle the
-///      seller merely holds (a balance, an old receipt) can be passed off as a quote.
+///      seller merely holds (a balance, an old receipt) can be passed off as a quote. A handle is accepted once.
 contract StipendRFQ is ZamaBscConfig {
     // -----------------------------------------------------------------------------------------------------------------
     // Types and storage
@@ -94,6 +96,10 @@ contract StipendRFQ is ZamaBscConfig {
     ///         seller is approved again later. O(1) per change: no loop over RFQs.
     mapping(address seller => uint64) public sellerEpoch;
     mapping(uint256 rfqId => Request) private _requests;
+    /// @dev Every quote handle ever accepted (M-03). The input proof binds a ciphertext to (this contract, seller)
+    ///      but not to an RFQ, so without this a seller could submit the same handle in several RFQs (or again in
+    ///      the same one) and make its quotes publicly linkable by handle equality.
+    mapping(bytes32 handle => bool) private _quoteHandleUsed;
     uint256 public nextRfqId = 1;
 
     bytes32 private constant _LOCK_SLOT = keccak256("stipend.rfq.reentrancy.lock");
@@ -125,7 +131,8 @@ contract StipendRFQ is ZamaBscConfig {
     error InvalidOperator(address operator);
     error AllowanceMismatch(uint256 allowanceId);
     error AllowanceNotBound();
-    /// @notice The allowance is revoked, paused or expired (or expires before `settleBy`).
+    /// @notice The allowance is revoked, paused or expired (or expires before `settleBy`), or its merchant allowlist
+    ///         is on without this contract on it.
     error AllowanceNotUsable(uint256 allowanceId);
     /// @notice `bindAllowance` ran after this RFQ was opened: it must be cancelled and quoted again.
     error AllowanceRebound(uint256 rfqId);
@@ -151,6 +158,9 @@ contract StipendRFQ is ZamaBscConfig {
     error DeadlineNotReached(uint256 rfqId, uint48 deadline);
     error NotASeller(uint256 rfqId, address caller);
     error EmptyProof();
+    /// @notice This quote handle was already submitted (to this or another RFQ). Encrypt the quote again: every
+    ///         encryption yields a new handle, so a genuine update is never refused.
+    error QuoteHandleReused(bytes32 handle);
     error NoQuotes(uint256 rfqId);
     error Reentrancy();
 
@@ -268,7 +278,11 @@ contract StipendRFQ is ZamaBscConfig {
     }
 
     /// @notice Submit (or replace, before the deadline) an encrypted quote. Encrypt it for THIS contract with the
-    ///         seller's own address as the user; the proof must not be empty.
+    ///         seller's own address as the user; the proof must not be empty and the handle must be new. A
+    ///         replacement does not change `quoteCount` (public: `QuoteSubmitted.replaced`).
+    /// @dev Proof semantics (@fhevm/solidity 0.14.9, FHEVMExecutor.verifyInput -> InputVerifier): the coprocessors'
+    ///      signature covers the handles, the user (msg.sender here: the seller), the contract (this one) and the
+    ///      chain id. It does NOT cover an RFQ id or the spec hash, hence the handle-reuse check above.
     function submitQuote(uint256 rfqId, externalEuint64 encQuote, bytes calldata inputProof) external {
         Request storage r = _open(rfqId);
         if (block.timestamp >= r.deadline) revert DeadlinePassed(rfqId, r.deadline);
@@ -277,6 +291,9 @@ contract StipendRFQ is ZamaBscConfig {
         _checkSeller(r, rfqId, i);
         if (inputProof.length == 0) revert EmptyProof();
         euint64 q = FHE.fromExternal(encQuote, inputProof);
+        bytes32 h = euint64.unwrap(q);
+        if (_quoteHandleUsed[h]) revert QuoteHandleReused(h);
+        _quoteHandleUsed[h] = true;
         FHE.allowThis(q);
         FHE.allow(q, msg.sender);
         bool replaced = FHE.isInitialized(r.quotes[i]);
@@ -298,8 +315,9 @@ contract StipendRFQ is ZamaBscConfig {
     ///         allowance binding was replaced, if `settleBy` has passed, or if a seller that quoted is no longer
     ///         authorized (revoked), or if the operator or a seller that quoted is a current Stipend viewer. A
     ///         replaced binding, an expired `settleBy` and a revoked seller are final (cancel and quote again); a
-    ///         viewer overlap is recoverable (`removeViewer`). Stipend's caps, tripwire and period are those in force AT SETTLEMENT: the RFQ
-    ///         reserves no budget at open, and a settlement after a period rollover is charged to the new period.
+    ///         viewer overlap is recoverable (`removeViewer`). Stipend's caps, tripwire and period are those in force
+    ///         AT SETTLEMENT: the RFQ reserves no budget at open, and a settlement after a period rollover is charged
+    ///         to the new period.
     /// @dev No branch depends on an encrypted value. The only public branches are on the number of quotes and the
     ///      pricing mode, both public. With a single quote there is no second price: the sole seller is paid its
     ///      own quote (first price), and it knows it was alone because `quoteCount` is public.
@@ -473,7 +491,11 @@ contract StipendRFQ is ZamaBscConfig {
     }
 
     /// @dev Stipend imports `price` with an EMPTY proof: it accepts a handle the caller (this contract) is allowed on,
-    ///      once this contract grants Stipend transient access to it. `price` is fresh, so Stipend does not hold it.
+    ///      once this contract grants Stipend transient access to it. Stipend's `_requireNotHeld` passes because
+    ///      Stipend never holds a quote or a ranking result persistently. For k >= 2 `price` is a fresh min/max
+    ///      result. For k = 1 it is the sole seller's stored quote handle itself (L-01): Stipend then holds that quote
+    ///      transiently for this one call (transient ACL entries are cleared at the end of the transaction) and never
+    ///      persistently; the token only ever sees Stipend's `approved`. Tested in StipendRFQAcl.t.sol.
     function _payEscrow(uint256 id, euint64 price, bytes32 invoiceId) private returns (euint64) {
         FHE.allowTransient(price, address(stipend));
         return stipend.pay(id, address(this), FHE.toExternal(price), "", invoiceId);
