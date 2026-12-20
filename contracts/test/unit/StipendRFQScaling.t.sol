@@ -116,22 +116,59 @@ contract StipendRFQScalingTest is StipendRFQTestBase {
         }
     }
 
-    /// @dev The k >= 4 generalization picks the same winner and price as a cleartext reference.
+    /// @dev The k >= 4 generalization picks the same winner and price as a cleartext reference (k = 4 and 5,
+    ///      permutations, ties, zeros).
     function test_scaling_generalizationIsCorrect() public {
-        uint64[5] memory v = [uint64(30), 20, 20, 40, 25];
-        externalEuint64[] memory h = new externalEuint64[](5);
-        bytes[] memory proofs = new bytes[](5);
+        _check4([uint64(30), 20, 20, 40]);
+        _check4([uint64(5), 5, 5, 5]);
+        _check4([uint64(9), 8, 7, 6]);
+        _check4([uint64(0), 3, 0, 1]);
+        _check5([uint64(30), 20, 20, 40, 25]);
+        _check5([uint64(50), 40, 30, 20, 10]);
+        _check5([uint64(7), 7, 3, 9, 3]);
+        _check5([uint64(1), 2, 3, 4, 5]);
+    }
+
+    function _check4(uint64[4] memory v) internal {
+        uint64[] memory d = new uint64[](4);
+        for (uint256 i = 0; i < 4; ++i) {
+            d[i] = v[i];
+        }
+        _check(d);
+    }
+
+    function _check5(uint64[5] memory v) internal {
+        uint64[] memory d = new uint64[](5);
         for (uint256 i = 0; i < 5; ++i) {
+            d[i] = v[i];
+        }
+        _check(d);
+    }
+
+    function _check(uint64[] memory v) internal {
+        uint256 k = v.length;
+        externalEuint64[] memory h = new externalEuint64[](k);
+        bytes[] memory proofs = new bytes[](k);
+        for (uint256 i = 0; i < k; ++i) {
             (h[i], proofs[i]) = encryptUint64(v[i], address(bench), address(this));
         }
-        bench.load(h, proofs);
-        (ebool[] memory w, euint64 p) = bench.rank(true);
-        assertEq(plaintextOf(p), 20); // second lowest of {30,20,20,40,25}: 20 (tie)
-        for (uint256 i = 0; i < 5; ++i) {
-            assertEq(plaintextOf(w[i]), i == 1, "one-hot, tie to the lowest index");
+        // Reference: winner = lowest quote, lowest index on ties; p1 = lowest, p2 = second lowest (with multiplicity).
+        uint256 w;
+        for (uint256 i = 1; i < k; ++i) {
+            if (v[i] < v[w]) w = i;
         }
-        bench.load(h, proofs);
-        (, p) = bench.rank(false);
-        assertEq(plaintextOf(p), 20);
+        uint64 p2 = type(uint64).max;
+        for (uint256 i = 0; i < k; ++i) {
+            if (i != w && v[i] < p2) p2 = v[i];
+        }
+        for (uint256 mode = 0; mode < 2; ++mode) {
+            bench.load(h, proofs);
+            (ebool[] memory flags, euint64 p) = bench.rank(mode == 1);
+            uint64 expected = mode == 1 ? p2 : v[w];
+            assertEq(plaintextOf(p), expected < 1 ? 1 : expected, "price (with the 1-unit floor)");
+            for (uint256 i = 0; i < k; ++i) {
+                assertEq(plaintextOf(flags[i]), i == w, "one-hot, ties to the lowest index");
+            }
+        }
     }
 }

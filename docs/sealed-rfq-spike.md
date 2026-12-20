@@ -194,19 +194,20 @@ pre-hardening bytecode); it is an upper bound for the transaction.
 | Call (after hardening, fork) | HCU per tx | HCU depth | Gas (fork harness; live, pre-hardening) |
 |---|---|---|---|
 | `openRfq` (3 sellers) | 0 | 0 | 309,207; live 209,548 before hardening |
-| `submitQuote` | 0 | 0 | 420,398; live 320,689 to 325,511 before hardening |
+| `submitQuote` | 0 | 0 | 420,386; live 320,701 to 325,499 before hardening |
 | `settle`, 3 sellers, first price | 4,700,196 (baseline 4,551,196) | 1,988,000 | 2,444,641; live 2,337,611 (D, tripwire on) |
 | `settle`, 3 sellers, second price | 5,136,196 (baseline 4,987,196) | 2,205,000 | 2,484,762 |
 | `settle`, 3 sellers, second price, tripwire on | 5,161,196 (baseline 5,012,196, live B and C) | 2,230,000 | 2,569,247; live 2,372,866 |
 | `settle`, 3 sellers, second price, period rollover | 5,298,196 (baseline 5,149,196) | 2,205,000 | 2,553,700 |
 | `settle`, 2 sellers, second / first price | 3,467,162 / 3,468,162 | 1,565,000 | 1,854,189 / 1,854,026 |
-| `settle`, worst case (3 viewers, tripwire, rollover, fresh sellers, second price) | 5,443,292 | 2,230,000 | 3,096,301 |
+| `settle`, worst case (new RFQ, 3 viewers, tripwire, rollover, fresh sellers, second price) | 5,443,324 | 2,230,000 | 3,123,546 |
 
 The +149,000 HCU against the baseline is the price floor (`FHE.max(price, 1)`, phase 3); the other hardening checks
 are plaintext. The worst case is 27% of the per-transaction limit and 45% of the depth. HCU is identical whatever the
 winner, the quotes and whether the payment is refused; gas is not constant (viewers +205,000, tripwire +84,000, fresh
-sellers +82,000, rollover +69,000 on the fork). Four or five sellers are projected at 7.5M and 9.6M HCU (worst
-case, second price), within the limits, but need a general ranking network; production stays at 3 sellers. A
+sellers +82,000, rollover +69,000 on the fork harness, which is not a bound on real gas). Four or five sellers are
+projected at 7.5M and 9.6M HCU and an estimated 2.65M and 3.08M of depth (worst case, second price), within the
+limits, but need a general ranking network; production stays at 3 sellers. A
 settlement costs about 0.00024 tBNB at 0.1 gwei.
 
 ## Tests
