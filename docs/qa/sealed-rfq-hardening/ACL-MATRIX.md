@@ -1,5 +1,8 @@
 # Sealed RFQ: ACL matrix
 
+> **Round 2 sync (20 Dec 2026).** The viewer columns, the gas claim and the price-floor notes were corrected in place
+> (R2-L01, R2-L02). Full round 2 matrix and channels: `docs/qa/sealed-rfq-hardening-round2/06-ACL-AND-PRIVACY.md`.
+
 Scope: `contracts/src/StipendRFQ.sol` on branch `spike/sealed-rfq`, composed with Stipend v3 (`Stipend.sol`,
 unchanged) and the cUSDCMock token (ERC-7984, OpenZeppelin Confidential Contracts 0.5.3).
 
@@ -47,7 +50,9 @@ Notes:
   holds no ACL on `received`, but its own payout has the same value.
 - The winner flag for k = 1 is `FHE.asEbool(true)`, a trivial encryption: its value is public anyway.
 - `price`, `p1`, `p2`, the ranking booleans and every `out_i` are intermediates. Nobody holds them persistently.
-- Removing a viewer does not revoke anything. To cut a removed viewer off the caps, the owner must rotate them
+- Removing a viewer does not revoke anything (historical grants are permanent). Since round 2, neither the operator
+  nor ANY invited seller (quoting or silent) can be a current viewer at open or at settlement, so the "Viewer,
+  current" column is never one of them; a former viewer is not detectable and keeps its old grants. To cut a removed viewer off the caps, the owner must rotate them
   (`updateCaps`). This is tested in `test_matrix_capRotationCutsOffARemovedViewer`.
 
 ## Public metadata (no ACL needed)
@@ -58,8 +63,11 @@ Notes:
 - One Stipend `Payment` from the allowance to the RFQ contract per settlement, with its invoice id.
 - One token `ConfidentialTransfer` from the escrow to each seller that quoted.
 - The handles themselves. Handle equality is public: a reused quote handle would link quotes, and M-03 now refuses it.
-- Gas and HCU. HCU does not depend on who wins or whether the payment is refused (tested). Gas is the same in the
-  measured cases (see `docs/sealed-rfq-spike.md`, "HCU and gas").
+- `OrderReleased(orderRef, rfqId)`: the owner freed an order, a hint that it saw that settlement refused.
+- Gas and HCU. HCU does not depend on who wins or whether the payment is refused (tested). Gas is **not** a privacy
+  guarantee: it varies with public conditions (viewers, tripwire, first-time recipients, rollover) and was compared
+  across outcomes only on the fork harness. (Round 1 wrote "Gas is the same in the measured cases": true only of the
+  cases measured; see `docs/sealed-rfq-spike.md`, "HCU and gas".)
 
 ## Off-chain and role overlap
 

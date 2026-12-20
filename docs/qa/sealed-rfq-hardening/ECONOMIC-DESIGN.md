@@ -1,5 +1,8 @@
 # Sealed RFQ: payment and economic design (hardening phase 3)
 
+> **Round 2 sync (20 Dec 2026).** Claims about the price floor, `received` and `releaseOrder` were corrected in place
+> (findings R2-L02, R2-L03, R2-M03). The full round 2 record is in `docs/qa/sealed-rfq-hardening-round2/`.
+
 Contract: `contracts/src/StipendRFQ.sol`. Tests: `contracts/test/unit/StipendRFQEconomics.t.sol`. The spike-era suites
 run under a permissive policy set in `StipendRFQTestBase.sol`; this suite resets the defaults.
 
@@ -8,7 +11,7 @@ run under a permissive policy set in `StipendRFQTestBase.sol`; this suite resets
 | | First price (default) | Second price (advanced) |
 |---|---|---|
 | Winner is paid | its own quote, p1 | the second-lowest quote, p2 |
-| Other quotes revealed to the winner | none | p2. With k = 2, that is the rival's exact quote, and the rival is public. |
+| Other quotes revealed to the winner | none | max(p2, 1 unit). With k = 2 that is the rival's quote, exact unless the payout is 1 unit (then the rival quoted 0 or 1), and the rival is public. |
 | Revealed to the owner and current viewers | the winner's quote | a losing quote |
 | Refusal when p1 <= cap < p2 | no (it pays p1) | yes. With the tripwire on, this locks the period. |
 | HCU per settlement, 3 sellers (fork, see `HCU-GAS-BENCHMARK.md`) | lower | about +0.44M |
@@ -62,20 +65,27 @@ Policy: **every settlement pays `max(price, MIN_PRICE)` with `MIN_PRICE = 1` bas
 scalar `FHE.max` on the price, with no branch on an encrypted value.
 
 Consequences:
-- A paid winner always receives at least 1 unit. So **`received > 0` exactly when someone was paid**, and a seller's
-  payout is > 0 exactly when it is the paid winner. A payout of 0 means "lost or refused", and it never authorizes
-  delivery.
+- A paid winner is always paid at least 1 unit, so **`received == 0` means the payment was refused** (never "paid 0").
+  `received > 0` means **the escrow was funded**. With a supported token (it moves exactly the requested amount or
+  reverts) the winner's payout then equals `received`; a faulty token can forward less, even an encrypted 0, leaving
+  a residue only the owner can recover (§5, R2-L03). So **only the seller's own payout > 0 proves that seller was
+  paid**. A payout of 0 means "lost, refused, or not forwarded", and it never authorizes delivery.
+- At the floor the original quote is not determined: a payout (or `received`) of exactly 1 unit stands for a ranked
+  price of 0 **or** 1 (tested for first and second price, k = 2 and 3: `test_R2L02_*`).
 - A seller that quotes 0 is making a binding offer at 1 unit.
 - With a per-payment cap of 0 (the owner blocks payments), even 1 unit is refused (`test_zeroPrice_capZeroRefusesEvenOneUnit`).
 - No new leak:
   - HCU and depth are the same for a zero and a non-zero price, paid or refused (`test_zeroPrice_hcuIndependentOfTheValue`);
   - the price stays encrypted;
-  - the winner learns nothing it did not know (its own quote).
+  - under first price the winner learns nothing it did not know (its own quote); under second price the floor makes
+    a payout of 1 unit ambiguous (p2 = 0 or 1), so it reveals less, never more.
 - Side effect: for k = 1 the price handed to Stipend is now a fresh handle, not the stored quote (resolves L-01; tested).
 - Cost: one scalar max, measured in `HCU-GAS-BENCHMARK.md`.
 
-**Delivery rule** (for sellers, owner, MCP and UI): deliver, and expect delivery, **only when the decrypted payout (or
-`received`) is > 0**. The winner flag alone never means "paid".
+**Delivery rule** (for sellers, owner, MCP and UI): a seller delivers **only when its own decrypted payout is > 0**.
+The owner's view (the winner flag and `received` > 0) proves the auction result and that the escrow was funded, not
+that the seller was paid; the owner expects delivery from the seller that confirmed its payout. The winner flag alone
+never means "paid".
 
 ## 4. Duplicate business orders
 
@@ -89,7 +99,7 @@ Consequences:
 | Cancelled RFQ | The cancel frees the key; re-quote with the same key |
 | Re-quote after a revoked seller, a re-bind or an expired `settleBy` | Cancel, which frees the key, then re-open |
 | Failed settlement (Stipend reverted: paused, payment limit, ...) | The RFQ stays open and keeps the key. Retry the settle, or cancel. |
-| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef)`, and only for a settled RFQ. The owner can decrypt `received`; the operator cannot tell paid from refused. An open RFQ frees its key only through `cancel`. |
+| Settlement refused by a cap (paid 0) | The key stays held. **Only the owner** can `releaseOrder(orderRef, expectedRfqId)`, only for a settled RFQ, and only naming the RFQ that holds the key now (`rfqOfOrder`), so a stale release can never free a newer RFQ's key (`StaleOrderRelease`, R2-M03). The contract does not check that the payment was refused: the owner decrypts `received` first. The owner can decrypt `received`; the operator cannot tell paid from refused. An open RFQ frees its key only through `cancel`. |
 
 Scope and limits of `orderRef`:
 - It protects an **honest client against accidental duplicates**, for example a retried MCP call or a double click.
@@ -108,7 +118,7 @@ Scope and limits of `orderRef`:
 | Sum of forwards = `received` | one-hot flags | the test above, the fuzz, the invariant suite (phase 6) |
 | Escrow balance before = after | yes | `_assertOutcome` ("escrow keeps nothing") |
 | Pre-funded escrow | untouched by settlements | `test_escrow_aPrefundedEscrowStillForwardsOnlyWhatThisRfqReceived`, `test_escrow_strayDepositRecoveredByTheOwnerOnly` |
-| Token returning an encrypted 0 on a forward | The seller gets 0. The money stays in escrow (never more out than in) and the owner can recover it. | `test_escrow_forwardMovingZero_staysRecoverable` |
+| Token returning an encrypted 0 on a forward | The seller gets 0. The money stays in escrow (never more out than in) and the owner can recover it. The owner still sees the flag and `received` > 0: not a proof of payment. | `test_escrow_forwardMovingZero_staysRecoverable`, `test_R2L03_ownerViewIsNotProofThatTheSellerWasPaid` |
 | Failed external transfer (revert) | The whole settlement reverts: no Stipend payment, invoice unused, RFQ open | `test_escrow_forwardRevert_isAtomic` |
 | Unexpected direct deposits (L-04) | `recoverStrayBalance()`: owner only, recipient fixed to the owner, moves the whole escrow balance | `test_escrow_strayDepositRecoveredByTheOwnerOnly` |
 

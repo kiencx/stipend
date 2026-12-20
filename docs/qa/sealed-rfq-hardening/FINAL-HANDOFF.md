@@ -1,5 +1,9 @@
 # Sealed RFQ hardening: final handoff
 
+> **Round 2 sync (20 Dec 2026).** This is the round 1 record. A second round (R2-H01, R2-M01 to R2-M03, R2-L01 to
+> R2-L03) changed the live runner, `releaseOrder`, the settle-time viewer check and several privacy claims; the
+> statements corrected below are marked "(round 2)". Current status: `docs/qa/sealed-rfq-hardening-round2/FINAL-HANDOFF.md`.
+
 **Status: READY FOR TESTNET VALIDATION.**
 - No Critical or High finding remains.
 - Every local and fork check passes.
@@ -44,7 +48,8 @@
    - O(1) per approval change.
 2. **Separated roles** (H-01).
    - The owner, the operator and the sellers are distinct addresses.
-   - Open and settle refuse while the operator or a quoting seller is a current Stipend viewer.
+   - Open and settle refuse while the operator or a quoting seller is a current Stipend viewer. (Round 2: settle now
+     checks every invited seller, quoting or silent; R2-L01.)
 3. **Per-RFQ allowance binding plus a binding epoch, and `settleBy`** (H-02).
    - Any rebind, including A to B to A, invalidates open RFQs.
    - The caps, tripwire and period in force at settlement apply.
@@ -55,11 +60,13 @@
    - The enum ABI is unchanged.
 6. **Quorum** of 2 by default, owner-only; the stricter of the quorum at open and the quorum now applies.
 7. **Price floor of 1 unit:** `FHE.max(price, 1)`.
-   - `received > 0` exactly when paid.
+   - `received == 0` exactly when refused. (Round 2: `received > 0` means the escrow was funded; only the seller's own
+     payout > 0 proves it was paid, and a payout or `received` of 1 unit stands for a quote of 0 or 1; R2-L02, R2-L03.)
    - It also makes the k = 1 price a fresh handle (L-01).
    - It costs 149,000 HCU.
 8. **Optional `orderRef` idempotency key.**
-   - Cancel frees it; `releaseOrder` frees it after a refused settlement.
+   - Cancel frees it; `releaseOrder` frees it after a refused settlement. (Round 2: the signature is now
+     `releaseOrder(orderRef, expectedRfqId)` and refuses a stale release; R2-M03.)
    - `specHash` stays non-unique.
 9. **Owner-only `recoverStrayBalance`** (L-04). It is safe because the escrow holds nothing between settlements.
 10. **Live runner** (M-02, M-04).
@@ -82,7 +89,8 @@ These are also listed in `SECURITY-MODEL.md`, residual risks.
 1. **Inference is inherent to the outcome.**
    - k = 1: the public learns the winner.
    - k = 2 under second price: the paid winner learns the rival's quote and identity.
-   - The owner learns the paid price, which is a quote.
+   - The owner learns the paid price, which is a quote. (Round 2: the ranked price floored at 1 unit, so a paid
+     amount of 1 unit does not say whether the quote was 0 or 1; R2-L02.)
    - Current viewers see `received`.
 2. **A former Stipend viewer keeps the handles it was granted** until the owner rotates the caps. Former viewers are
    not detectable on chain.

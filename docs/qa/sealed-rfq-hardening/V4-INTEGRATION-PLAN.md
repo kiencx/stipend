@@ -1,5 +1,8 @@
 # Sealed RFQ: plan for integration into Stipend V4
 
+> **Round 2 sync (20 Dec 2026).** `releaseOrder`, the owner's payment view and the delivery rule were corrected in
+> place (R2-M03, R2-L03). See `docs/qa/sealed-rfq-hardening-round2/`.
+
 This is a plan only. Nothing here is implemented in the spike. It assumes the hardened contract on
 `spike/sealed-rfq` (`contracts/src/StipendRFQ.sol`) passes a live validation on chain 97 first (see
 `FINAL-HANDOFF.md`, owner actions). Stipend v3 stays deployed and unchanged: the RFQ contract is the agent of one
@@ -40,14 +43,18 @@ The dashboard runs on the existing web app (`apps/web`), with a new route `/rfq`
 
 - **Setup.** Bind the allowance, approve and revoke sellers, and set the policy:
   - The UI shows the seller epoch: "revoking cancels this seller's open quotes for good".
-  - Role checks run in the browser before a transaction: the operator is not a seller, and nobody is a viewer.
+  - Role checks run in the browser before a transaction: the operator is not a seller, and neither the operator nor
+    any invited seller is a current viewer (the contract enforces the same at open and at settle). The UI also warns
+    that a former viewer keeps its old grants and cannot be detected.
 - **Live list of RFQs.** One row per RFQ:
   - status, pricing, deadline and `settleBy`, quote count;
   - who quoted (public);
   - a binding badge (current or replaced).
 - **Owner-only decryption** (section 6): `received`, the winner flags, and Stipend's spending and tripwire.
 - **Recovery.**
-  - `releaseOrder` after a refused settlement.
+  - `releaseOrder(orderRef, expectedRfqId)` after a refused settlement. Read `rfqOfOrder(orderRef)` first and pass
+    that holder id; the contract refuses a stale id (`StaleOrderRelease`). Decrypt `received` first: the contract
+    does not check that the payment was refused. Emitting `OrderReleased` is a public hint of a refusal.
   - `recoverStrayBalance` when the escrow balance handle is non-zero between settlements.
 
 ## 3. Seller quote submission UI
@@ -91,6 +98,11 @@ The comparison is visual only; no value is decrypted for display unless the view
 - Use the user-decryption flow already used for Stipend in `apps/web` (keypair plus EIP-712 permit, `MemoryStorage`
   or session storage).
 - Note in the UI that a current Stipend viewer also sees `received` and the caps (`ACL-MATRIX.md`, viewer row).
+- Show three separate states, never merged: **auction winner** (the flag), **escrow funded** (`received` > 0) and
+  **seller paid** (confirmed only by the seller's own payout > 0). The owner UI must not present `received` > 0 as
+  proof that the seller was paid: a faulty token can forward less, leaving an owner-recoverable residue
+  (`recoverStrayBalance`). Payment happens before delivery and fulfilment is not guaranteed.
+- A `received` of 1 unit is the price floor: the quote was 0 or 1.
 
 ## 7. Seller payment confirmation
 
@@ -123,7 +135,8 @@ It also links the test report (`TEST-REPORT.md`) and the benchmark (`HCU-GAS-BEN
 4. **Settle.** The agent settles after the deadline.
    - The winner sees "paid 1.90, deliver".
    - The losers see "not paid".
-   - The owner sees the receipt and the winner flag.
+   - The owner sees the winner flag and that the escrow was funded (`received`); "paid" is the seller's own
+     confirmation.
 5. **Refusal.** A second RFQ where every quote is above the cap:
    - everyone gets 0;
    - the tripwire locks the period;
