@@ -2,5 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm --filter @stipend/sdk build && pnpm --filter @stipend/web build && if [ \"$VERCEL_ENV\" = production ]; then pnpm --filter @stipend/web scan:keys:strict; else pnpm --filter @stipend/web scan:keys; fi"
+  "buildCommand": "pnpm --filter @stipend/sdk build && pnpm --filter @stipend/mcp build && pnpm --filter @stipend/web build && if [ \"$VERCEL_ENV\" = production ]; then pnpm --filter @stipend/web scan:keys:strict; else pnpm --filter @stipend/web scan:keys; fi"
 }

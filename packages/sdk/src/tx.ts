@@ -80,7 +80,7 @@ export async function sendContract(
   w: Writer,
   req: WriteRequest,
   label: string,
-  hooks: { beforeSend?: () => void; onSubmitted?: (hash: Hex) => void } = {},
+  hooks: { beforeSend?: () => void; onSubmitted?: (hash: Hex) => void; nonce?: number } = {},
 ): Promise<SentTransaction> {
   const account = accountOf(w.walletClient);
   const base = {
@@ -105,6 +105,7 @@ export async function sendContract(
       chain: w.walletClient.chain ?? null,
       gas: (gas * 12n) / 10n,
       gasPrice: w.gasPrice ?? DEFAULT_GAS_PRICE,
+      ...(hooks.nonce !== undefined ? { nonce: hooks.nonce } : {}),
     } as Parameters<WalletClient["writeContract"]>[0]);
   } catch (e) {
     throw toRevertError(e, label);

@@ -2102,7 +2102,12 @@ export interface StipendRfqSeller {
   submitQuote(
     rfqId: bigint,
     amount: bigint,
-    hooks?: { onEncrypting?: () => void; onSubmitted?: (hash: Hex) => void },
+    hooks?: {
+      onEncrypting?: () => void;
+      onSubmitted?: (hash: Hex) => void;
+      /** Sends with exactly this account nonce (for callers that must tie a retry to an earlier attempt's nonce). */
+      nonce?: number;
+    },
   ): Promise<SubmitQuoteResult>;
   /** Decrypts ONLY this seller's own submitted quote (RFQ contract context). */
   decryptOwnQuote(rfqId: bigint, options?: DecryptOptions): Promise<bigint>;
@@ -2187,7 +2192,10 @@ export function createStipendRfqSeller(options: StipendRfqSellerOptions): Stipen
             args: [rfqId, quoteHandle, inputProof],
           },
           "submitQuote",
-          hooks.onSubmitted ? { onSubmitted: hooks.onSubmitted } : {},
+          {
+            ...(hooks.onSubmitted ? { onSubmitted: hooks.onSubmitted } : {}),
+            ...(hooks.nonce !== undefined ? { nonce: hooks.nonce } : {}),
+          },
         );
       } catch (e) {
         if (e instanceof ContractRevertError) {

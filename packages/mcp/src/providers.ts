@@ -142,6 +142,11 @@ export interface ProviderQuoteJournalEntry {
   replaced: boolean;
   /** Preserved confirmed quote metadata while a replacement attempt is pending/unknown so reverts never wipe confirmed revision/txHash. */
   lastConfirmed?: ProviderConfirmedQuoteSnapshot | null;
+  /**
+   * The seller's pending-pool nonce read just before the write-ahead entry was saved (only with `pendingNonce`). While
+   * it is unchanged, nothing was broadcast from this wallet since, so an attempt that left no txHash can be retried.
+   */
+  nonceAtWriteAhead?: number;
   updatedAt: string;
 }
 
@@ -191,6 +196,13 @@ export type ReportBuilder = (req: DemoProviderDeliverRequest, verification: Sell
   readonly findings: readonly string[];
 };
 
+/** Durable journal storage for hosts without a persistent disk. `save` must be durable when it resolves. */
+export interface ProviderJournalStore {
+  /** The serialized journal as last saved, or `null` when this seller has none yet. */
+  readonly snapshot: string | null;
+  save(serialized: string): Promise<void>;
+}
+
 export interface CreateDemoProviderOptions {
   readonly profile: Omit<DemoProviderProfile, "sellerAddress" | "demoLocalProvider">;
   readonly seller: StipendRfqSeller;
@@ -203,7 +215,21 @@ export interface CreateDemoProviderOptions {
    * Each `journalPath` MUST be owned by a single `DemoProviderInstance` at a time (do not share one path across
    * concurrent instances in the same process or across processes).
    */
-  readonly journalPath: string;
+  readonly journalPath?: string;
+  /**
+   * Alternative to `journalPath` for hosts without a persistent disk (serverless functions): the journal as last saved
+   * plus an async writer. The caller must hold an exclusive per-seller lock for the instance's whole lifetime, load
+   * `snapshot` under that lock, and create a fresh instance per lock. Exactly one of `journalPath` and `journalStore`.
+   */
+  readonly journalStore?: ProviderJournalStore;
+  /**
+   * Optional: the seller wallet's pending-pool transaction count. When set, each write-ahead entry records it, and an
+   * attempt that ended without a txHash (encryption failure, function killed before broadcast) is rolled back once the
+   * count is still the same and the on-chain quote is unchanged. Every send is pinned to the nonce recorded in its
+   * write-ahead entry, so even if a broadcast went unseen by this RPC, it and the retry share one nonce and at most one
+   * can be mined. If the wallet sends other transactions meanwhile, the count moves and the entry stays fail-closed.
+   */
+  readonly pendingNonce?: () => Promise<number>;
   /** Optional transaction receipt recovery helper for reconciling pending/unknown quote txs after timeout or restart. */
   readonly recoverTx?: (txHash: Hex) => Promise<TxReceiptRecovery>;
   /** Optional shared secret authorizing explicit HTTP quote revisions (`replaceQuote: true`). Unset = HTTP revisions forbidden. */
@@ -247,7 +273,7 @@ export const DEFAULT_DEMO_PROVIDER_PROFILES: readonly Omit<DemoProviderProfile, 
   },
 ];
 
-function constantTimeEquals(a: string, b: string): boolean {
+export function constantTimeEquals(a: string, b: string): boolean {
   if (!a || !b) return false;
   // Compare fixed 32-byte SHA-256 digests so token length is never leaked by early length mismatch return.
   const da = createHash("sha256").update(a, "utf8").digest();
@@ -307,12 +333,17 @@ function parseConfirmedSnapshot(raw: unknown): ProviderConfirmedQuoteSnapshot | 
 }
 
 function loadProviderJournalStrict(journalPath: string, expectedSeller: Address): ProviderQuoteJournalFile {
-  if (!existsSync(journalPath)) {
+  return parseProviderJournalStrict(existsSync(journalPath) ? readFileSync(journalPath, "utf8") : null, expectedSeller);
+}
+
+/** Parses and validates a serialized journal (`null` = no journal yet). Fails closed on any corruption or mismatch. */
+export function parseProviderJournalStrict(serialized: string | null, expectedSeller: Address): ProviderQuoteJournalFile {
+  if (serialized === null) {
     return { version: 1, sellerAddress: expectedSeller, entries: Object.create(null) as Record<string, ProviderQuoteJournalEntry> };
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(journalPath, "utf8")) as unknown;
+    parsed = JSON.parse(serialized) as unknown;
   } catch {
     throw new ProviderRequestError(500, "journal_corrupt", "Provider idempotency journal is corrupt JSON; failing closed.");
   }
@@ -364,7 +395,9 @@ function loadProviderJournalStrict(journalPath: string, expectedSeller: Address)
       (r.blockNumber !== null && !isNonNegativeIntString(r.blockNumber)) ||
       (r.quoteHandle !== null && !isBytes32(r.quoteHandle)) ||
       typeof r.replaced !== "boolean" ||
-      typeof r.updatedAt !== "string"
+      typeof r.updatedAt !== "string" ||
+      (r.nonceAtWriteAhead !== undefined &&
+        (typeof r.nonceAtWriteAhead !== "number" || !Number.isSafeInteger(r.nonceAtWriteAhead) || r.nonceAtWriteAhead < 0))
     ) {
       throw new ProviderRequestError(500, "journal_corrupt", "Invalid fields in provider journal entry");
     }
@@ -389,18 +422,22 @@ function loadProviderJournalStrict(journalPath: string, expectedSeller: Address)
       quoteHandle: r.quoteHandle,
       replaced: r.replaced,
       ...(lastConfirmed ? { lastConfirmed } : {}),
+      ...(typeof r.nonceAtWriteAhead === "number" ? { nonceAtWriteAhead: r.nonceAtWriteAhead } : {}),
       updatedAt: r.updatedAt,
     };
   }
   return { version: 1, sellerAddress: expectedSeller, entries: clean };
 }
 
-function saveProviderJournalAtomic(journalPath: string, data: ProviderQuoteJournalFile): void {
+function serializeProviderJournal(data: ProviderQuoteJournalFile): string {
+  // Plain object clone so JSON.stringify emits clean entries with zero plaintext quotes or secrets.
+  return JSON.stringify({ version: data.version, sellerAddress: data.sellerAddress, entries: { ...data.entries } }, null, 2);
+}
+
+function saveProviderJournalAtomic(journalPath: string, serialized: string): void {
   const tmp = `${journalPath}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`;
   try {
     mkdirSync(dirname(journalPath), { recursive: true, mode: 0o700 });
-    // Plain object clone so JSON.stringify emits clean entries with zero plaintext quotes or secrets.
-    const serialized = JSON.stringify({ version: data.version, sellerAddress: data.sellerAddress, entries: { ...data.entries } }, null, 2);
     writeFileSync(tmp, serialized, { mode: 0o600, flag: "wx" });
     renameSync(tmp, journalPath);
   } catch {
@@ -445,10 +482,16 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
   };
   const chainId = options.seller.deployment.chainId;
   const journalPath = options.journalPath;
-  if (typeof journalPath !== "string" || !journalPath.trim()) {
-    throw new Error("A persistent journalPath is required before submitting quotes");
+  const journalStore = options.journalStore;
+  if (journalPath !== undefined && journalStore !== undefined) {
+    throw new Error("Configure exactly one of journalPath and journalStore");
   }
-  const journal = loadProviderJournalStrict(journalPath, profile.sellerAddress);
+  if (journalStore === undefined && (typeof journalPath !== "string" || !journalPath.trim())) {
+    throw new Error("A persistent journalPath (or journalStore) is required before submitting quotes");
+  }
+  const journal = journalStore
+    ? parseProviderJournalStrict(journalStore.snapshot, profile.sellerAddress)
+    : loadProviderJournalStrict(journalPath!, profile.sellerAddress);
 
   const quoteInFlight = new Map<
     string,
@@ -460,8 +503,43 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
     }
   >();
 
-  function persistJournal(): void {
-    saveProviderJournalAtomic(journalPath, journal);
+  // Saves run one after another, each with the journal as it was when requested, so a slow write can never land after
+  // (and overwrite) a later one. A failed save rejects its own promise only.
+  let saveChain: Promise<void> = Promise.resolve();
+  function persistJournal(): Promise<void> {
+    const serialized = serializeProviderJournal(journal);
+    const run = saveChain
+      .catch(() => undefined)
+      .then(async () => {
+        if (!journalStore) {
+          saveProviderJournalAtomic(journalPath!, serialized);
+          return;
+        }
+        try {
+          await journalStore.save(serialized);
+        } catch {
+          throw new ProviderRequestError(
+            500,
+            "journal_write_failed",
+            "Failed to persist provider idempotency journal (failing closed).",
+          );
+        }
+      });
+    saveChain = run;
+    return run;
+  }
+
+  async function readPendingNonce(): Promise<number> {
+    let n: number;
+    try {
+      n = await options.pendingNonce!();
+    } catch {
+      throw new ProviderRequestError(503, "chain_read_failed", "Could not read the seller nonce; try again.");
+    }
+    if (!Number.isSafeInteger(n) || n < 0) {
+      throw new ProviderRequestError(503, "chain_read_failed", "Invalid seller nonce from RPC; try again.");
+    }
+    return n;
   }
 
   function assertRfqMatch(reqRfqAddress: Address, reqChainId?: number): void {
@@ -576,13 +654,22 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
     }
 
     const work = (async (): Promise<DemoProviderQuoteResponse> => {
+      // An unbroadcast attempt at nonce N that is rolled back stays durable (never saved away on its own) until the
+      // replacement's write-ahead entry, pinned to the same N, overwrites it in one save. Until then every exit puts the
+      // original entry back, so a crash or failed save can never forget that N may carry an unseen broadcast.
+      let rolledBackOriginal: ProviderQuoteJournalEntry | undefined;
+      let reservationCommitted = false;
+      try {
       const rfqId = BigInt(req.rfqId);
       let record = await options.seller.getRfq(rfqId);
       if (record.specHash.toLowerCase() !== reqSpecLower) {
         throw new ProviderRequestError(409, "spec_hash_conflict", `specHash mismatch against on-chain RFQ #${rfqId}`);
       }
       let myState = record.sellerStates.find((s) => isAddressEqual(s.seller, profile.sellerAddress));
-      const prior = Object.hasOwn(journal.entries, key) ? journal.entries[key]! : undefined;
+      let prior = Object.hasOwn(journal.entries, key) ? journal.entries[key]! : undefined;
+      // Set when an unbroadcast attempt at nonce N is rolled back: the replacement attempt MUST be pinned to N (never a
+      // fresh read), so it and any unseen earlier broadcast compete for the same nonce.
+      let rolledBackNonce: number | undefined;
 
       // 1. Validate immutable specHash against any prior journal entry.
       if (prior && prior.specHash.toLowerCase() !== reqSpecLower) {
@@ -605,7 +692,38 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
             prior.quoteHandle = myState.quoteHandle;
             prior.lastConfirmed = null;
             prior.updatedAt = new Date().toISOString();
-            persistJournal();
+            await persistJournal();
+          } else if (
+            options.pendingNonce &&
+            typeof prior.nonceAtWriteAhead === "number" &&
+            (await readPendingNonce()) === prior.nonceAtWriteAhead
+          ) {
+            // Nothing was broadcast from this wallet since the write-ahead: roll the attempt back and quote normally.
+            rolledBackNonce = prior.nonceAtWriteAhead;
+            rolledBackOriginal = { ...prior };
+            if (prior.lastConfirmed) {
+              const lc = prior.lastConfirmed;
+              journal.entries[key] = {
+                chainId: prior.chainId,
+                rfqAddress: prior.rfqAddress,
+                rfqId: prior.rfqId,
+                sellerAddress: prior.sellerAddress,
+                specHash: prior.specHash,
+                revision: lc.revision,
+                status: "confirmed",
+                txHash: lc.txHash,
+                blockNumber: lc.blockNumber,
+                quoteHandle: lc.quoteHandle,
+                replaced: lc.replaced,
+                updatedAt: new Date().toISOString(),
+              };
+            } else {
+              delete journal.entries[key];
+            }
+            // In memory only: see rolledBackOriginal. INVARIANT: no `await` may run between this mutation and the
+            // write-ahead save below (which carries the same nonce), or a concurrent save could persist the rolled-back
+            // state and erase the reservation of nonce N.
+            prior = Object.hasOwn(journal.entries, key) ? journal.entries[key]! : undefined;
           } else {
             throw new ProviderRequestError(
               409,
@@ -646,7 +764,7 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
             if (evMatch) prior.replaced = evMatch.replaced;
             prior.lastConfirmed = null;
             prior.updatedAt = new Date().toISOString();
-            persistJournal();
+            await persistJournal();
             // Fall through to confirmed-state handling below (returns idempotent replay or checks replacement).
           } else if (rec.state === "reverted") {
             if (prior.lastConfirmed) {
@@ -659,27 +777,40 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
               prior.status = "confirmed";
               prior.lastConfirmed = null;
               prior.updatedAt = new Date().toISOString();
-              persistJournal();
+              await persistJournal();
             } else {
               prior.status = "reverted";
               prior.updatedAt = new Date().toISOString();
-              persistJournal();
+              await persistJournal();
               // Safe recovery permitted below!
             }
           } else if (rec.state === "pending") {
             prior.status = "pending";
             prior.updatedAt = new Date().toISOString();
-            persistJournal();
+            await persistJournal();
             throw new ProviderRequestError(
               409,
               "quote_tx_pending",
               `Previous quote tx ${prior.txHash} for RFQ #${req.rfqId} is still pending in the mempool; refusing duplicate submission.`,
               prior.txHash,
             );
+          } else if (
+            myState?.quoted &&
+            myState.quoteHandle.toLowerCase() !== (prior.lastConfirmed?.quoteHandle?.toLowerCase() ?? null)
+          ) {
+            // The recorded tx is unknown (e.g. it lost a same-nonce race), but the chain already holds a new quote from
+            // this seller: record it as confirmed. Nothing is sent.
+            prior.status = "confirmed";
+            prior.txHash = null;
+            prior.blockNumber = null;
+            prior.quoteHandle = myState.quoteHandle;
+            prior.lastConfirmed = null;
+            prior.updatedAt = new Date().toISOString();
+            await persistJournal();
           } else {
             prior.status = "unknown";
             prior.updatedAt = new Date().toISOString();
-            persistJournal();
+            await persistJournal();
             throw new ProviderRequestError(
               409,
               "quote_tx_unknown",
@@ -701,7 +832,7 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
           confirmedEntry.txHash = null;
           confirmedEntry.blockNumber = null;
           confirmedEntry.updatedAt = new Date().toISOString();
-          persistJournal();
+          await persistJournal();
         }
         if (!replaceQuote) {
           // Identical retry (same specHash, no replaceQuote): return idempotent response with ZERO new tx!
@@ -738,7 +869,7 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
           updatedAt: new Date().toISOString(),
         };
         journal.entries[key] = synced;
-        persistJournal();
+        await persistJournal();
         if (!replaceQuote) {
           return buildResponse(synced, true);
         }
@@ -773,7 +904,10 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
       const amount =
         typeof options.quoteAmount === "function" ? options.quoteAmount(req, record) : options.quoteAmount;
 
-      const priorBackup = Object.hasOwn(journal.entries, key) ? { ...journal.entries[key]! } : undefined;
+      const nonceAtWriteAhead =
+        rolledBackNonce !== undefined ? rolledBackNonce : options.pendingNonce ? await readPendingNonce() : undefined;
+      const priorBackup =
+        rolledBackOriginal ?? (Object.hasOwn(journal.entries, key) ? { ...journal.entries[key]! } : undefined);
       let submittedTxHash: Hex | null = null;
       const pendingEntry: ProviderQuoteJournalEntry = {
         chainId,
@@ -788,31 +922,36 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
         quoteHandle: baselineConfirmed?.quoteHandle ?? null,
         replaced: Boolean(replaceQuote || baselineConfirmed),
         ...(baselineConfirmed ? { lastConfirmed: baselineConfirmed } : {}),
+        ...(nonceAtWriteAhead !== undefined ? { nonceAtWriteAhead } : {}),
         updatedAt: new Date().toISOString(),
       };
       journal.entries[key] = pendingEntry;
       try {
-        persistJournal();
+        await persistJournal();
+        reservationCommitted = true;
       } catch (err) {
         if (priorBackup) journal.entries[key] = priorBackup;
         else delete journal.entries[key];
+        // Best effort: if a concurrent save for another RFQ already captured this unsent pending entry, overwrite it.
+        await persistJournal().catch(() => undefined);
         throw err;
       }
 
       let submitted: SubmitQuoteResult;
       try {
         submitted = await options.seller.submitQuote(rfqId, amount, {
+          // Pinned to the nonce recorded at write-ahead: an attempt that went out unseen and any retry after a
+          // rollback compete for the same nonce, so at most one of them can ever be mined.
+          ...(nonceAtWriteAhead !== undefined ? { nonce: nonceAtWriteAhead } : {}),
           onSubmitted: (txHash) => {
             submittedTxHash = txHash;
             pendingEntry.txHash = txHash;
             pendingEntry.status = "pending";
             pendingEntry.updatedAt = new Date().toISOString();
             journal.entries[key] = pendingEntry;
-            try {
-              persistJournal();
-            } catch {
-              // Keep in-memory txHash tracked; final persist after confirmation will fail closed if disk stays unwritable.
-            }
+            // Keep in-memory txHash tracked; the final persist after confirmation (queued behind this one) fails
+            // closed if storage stays unwritable.
+            void persistJournal().catch(() => undefined);
           },
         });
       } catch (e) {
@@ -841,16 +980,28 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
             journal.entries[key] = pendingEntry;
           }
           try {
-            persistJournal();
+            await persistJournal();
           } catch {
             // Preserve original error while keeping in-memory state fail-closed.
+          }
+        } else if (isDefinitivePreBroadcastError(e) && nonceAtWriteAhead !== undefined) {
+          // A "revert" can also come back from a send that another node already accepted. With a recorded nonce, keep
+          // the attempt (unknown, no txHash, nonce N): the next request rolls it back only if N is still unused.
+          pendingEntry.status = "unknown";
+          pendingEntry.txHash = null;
+          pendingEntry.updatedAt = new Date().toISOString();
+          journal.entries[key] = pendingEntry;
+          try {
+            await persistJournal();
+          } catch {
+            // Preserve original error; storage still holds the write-ahead entry with the same nonce.
           }
         } else if (isDefinitivePreBroadcastError(e)) {
           // Definitive pre-broadcast validation/revert error: safely roll back the write-ahead entry.
           if (priorBackup) journal.entries[key] = priorBackup;
           else delete journal.entries[key];
           try {
-            persistJournal();
+            await persistJournal();
           } catch {
             // Preserve original error.
           }
@@ -879,7 +1030,7 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
             };
             journal.entries[key] = recovered;
             try {
-              persistJournal();
+              await persistJournal();
             } catch {
               // ignore secondary write error
             }
@@ -890,7 +1041,7 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
           pendingEntry.updatedAt = new Date().toISOString();
           journal.entries[key] = pendingEntry;
           try {
-            persistJournal();
+            await persistJournal();
           } catch {
             // Preserve original error while keeping fail-closed in-memory unknown entry.
           }
@@ -914,8 +1065,11 @@ export function createDemoProvider(options: CreateDemoProviderOptions): DemoProv
       };
       journal.entries[key] = finalEntry;
       // Always attempt final journal persist even if an earlier onSubmitted write failed transiently.
-      persistJournal();
+      await persistJournal();
       return buildResponse(finalEntry, false);
+      } finally {
+        if (rolledBackOriginal && !reservationCommitted) journal.entries[key] = rolledBackOriginal;
+      }
     })();
 
     quoteInFlight.set(key, {
@@ -1167,6 +1321,77 @@ function extractBearerToken(req: http.IncomingMessage): string | null {
 }
 
 /** Starts a standalone local HTTP server (127.0.0.1) for one independent demo provider. */
+/**
+ * Validates and handles one `/quote` or `/deliver` request body for `provider`, mapping every error to the same HTTP
+ * status and redacted JSON body as `startDemoProviderServer`. Callers authenticate the request first. Never throws.
+ */
+export async function handleProviderHttpRequest(
+  provider: DemoProviderInstance,
+  path: "/quote" | "/deliver",
+  body: Record<string, unknown>,
+  revisionAuthToken?: string,
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  try {
+    if (
+      typeof body.rfqId !== "string" ||
+      typeof body.rfqAddress !== "string" ||
+      !isAddress(body.rfqAddress) ||
+      typeof body.specHash !== "string" ||
+      !isHex(body.specHash) ||
+      body.specHash.length !== 66
+    ) {
+      return { status: 400, body: { error: "invalid_request", message: "rfqId, rfqAddress (address), and specHash (bytes32) are required" } };
+    }
+    if (body.chainId !== undefined && (typeof body.chainId !== "number" || !Number.isInteger(body.chainId) || body.chainId <= 0)) {
+      return { status: 400, body: { error: "invalid_request", message: "chainId must be a positive integer when provided" } };
+    }
+    const reqChainId = body.chainId as number | undefined;
+    if (path === "/quote") {
+      if (body.serviceDescription !== undefined && (typeof body.serviceDescription !== "string" || body.serviceDescription.length > 1_000)) {
+        return { status: 400, body: { error: "invalid_request", message: "serviceDescription must be a string <= 1000 characters" } };
+      }
+      if (body.replaceQuote !== undefined && typeof body.replaceQuote !== "boolean") {
+        return { status: 400, body: { error: "invalid_request", message: "replaceQuote must be a boolean when provided" } };
+      }
+      if (body.revision !== undefined && (typeof body.revision !== "number" || !Number.isInteger(body.revision))) {
+        return { status: 400, body: { error: "invalid_request", message: "revision must be an integer when provided" } };
+      }
+      const out = await provider.handleQuote({
+        rfqId: body.rfqId,
+        rfqAddress: body.rfqAddress,
+        specHash: body.specHash,
+        ...(reqChainId !== undefined ? { chainId: reqChainId } : {}),
+        ...(body.serviceDescription !== undefined ? { serviceDescription: body.serviceDescription as string } : {}),
+        ...(body.replaceQuote !== undefined ? { replaceQuote: body.replaceQuote as boolean } : {}),
+        ...(body.revision !== undefined ? { revision: body.revision as number } : {}),
+        ...(revisionAuthToken !== undefined ? { revisionAuthToken } : {}),
+      });
+      return { status: 200, body: out };
+    }
+    const out = await provider.handleDeliver({
+      rfqId: body.rfqId,
+      rfqAddress: body.rfqAddress,
+      specHash: body.specHash,
+      ...(reqChainId !== undefined ? { chainId: reqChainId } : {}),
+    });
+    return { status: out.status, body: out.body };
+  } catch (e) {
+    if (e instanceof ProviderRequestError) {
+      return {
+        status: e.statusCode,
+        body: { error: e.code, message: redactUrls(e.message).slice(0, 220), ...(e.txHash ? { txHash: e.txHash } : {}) },
+      };
+    }
+    if (isDefinitiveRevert(e)) {
+      const rawMsg = String((e as Error)?.message ?? e).split("\n")[0]!;
+      return { status: 409, body: { error: "contract_revert", message: redactUrls(rawMsg).slice(0, 200) } };
+    }
+    const statusCode = e instanceof StipendError && e.code === "transaction_failed" ? 502 : 500;
+    const rawMsg = String((e as Error)?.message ?? e).split("\n")[0]!;
+    return { status: statusCode, body: { error: "provider_error", message: redactUrls(rawMsg).slice(0, 200) } };
+  }
+}
+
 export async function startDemoProviderServer(
   provider: DemoProviderInstance,
   portOrOptions: number | StartDemoProviderServerOptions = 0,
@@ -1205,60 +1430,12 @@ export async function startDemoProviderServer(
           return;
         }
       }
+      const revHeader = req.headers["x-stipend-revision-token"];
+      const revisionAuthToken = typeof revHeader === "string" && revHeader.trim() ? revHeader.trim() : undefined;
       void readJsonBody(req)
         .then(async (body) => {
-          if (
-            typeof body.rfqId !== "string" ||
-            typeof body.rfqAddress !== "string" ||
-            !isAddress(body.rfqAddress) ||
-            typeof body.specHash !== "string" ||
-            !isHex(body.specHash) ||
-            body.specHash.length !== 66
-          ) {
-            send(400, { error: "invalid_request", message: "rfqId, rfqAddress (address), and specHash (bytes32) are required" });
-            return;
-          }
-          if (body.chainId !== undefined && (typeof body.chainId !== "number" || !Number.isInteger(body.chainId) || body.chainId <= 0)) {
-            send(400, { error: "invalid_request", message: "chainId must be a positive integer when provided" });
-            return;
-          }
-          const reqChainId = body.chainId as number | undefined;
-          if (path === "/quote") {
-            if (body.serviceDescription !== undefined && (typeof body.serviceDescription !== "string" || body.serviceDescription.length > 1_000)) {
-              send(400, { error: "invalid_request", message: "serviceDescription must be a string <= 1000 characters" });
-              return;
-            }
-            if (body.replaceQuote !== undefined && typeof body.replaceQuote !== "boolean") {
-              send(400, { error: "invalid_request", message: "replaceQuote must be a boolean when provided" });
-              return;
-            }
-            if (body.revision !== undefined && (typeof body.revision !== "number" || !Number.isInteger(body.revision))) {
-              send(400, { error: "invalid_request", message: "revision must be an integer when provided" });
-              return;
-            }
-            const revHeader = req.headers["x-stipend-revision-token"];
-            const revisionAuthToken =
-              typeof revHeader === "string" && revHeader.trim() ? revHeader.trim() : undefined;
-            const out = await provider.handleQuote({
-              rfqId: body.rfqId,
-              rfqAddress: body.rfqAddress,
-              specHash: body.specHash,
-              ...(reqChainId !== undefined ? { chainId: reqChainId } : {}),
-              ...(body.serviceDescription !== undefined ? { serviceDescription: body.serviceDescription } : {}),
-              ...(body.replaceQuote !== undefined ? { replaceQuote: body.replaceQuote } : {}),
-              ...(body.revision !== undefined ? { revision: body.revision } : {}),
-              ...(revisionAuthToken !== undefined ? { revisionAuthToken } : {}),
-            });
-            send(200, out);
-          } else {
-            const out = await provider.handleDeliver({
-              rfqId: body.rfqId,
-              rfqAddress: body.rfqAddress,
-              specHash: body.specHash,
-              ...(reqChainId !== undefined ? { chainId: reqChainId } : {}),
-            });
-            send(out.status, out.body);
-          }
+          const out = await handleProviderHttpRequest(provider, path, body, revisionAuthToken);
+          send(out.status, out.body);
         })
         .catch((e: unknown) => {
           if (e instanceof PayloadTooLargeError) {
@@ -1269,22 +1446,7 @@ export async function startDemoProviderServer(
             send(400, { error: "invalid_request", message: "Malformed JSON request body." });
             return;
           }
-          if (e instanceof ProviderRequestError) {
-            send(e.statusCode, {
-              error: e.code,
-              message: redactUrls(e.message).slice(0, 220),
-              ...(e.txHash ? { txHash: e.txHash } : {}),
-            });
-            return;
-          }
-          if (isDefinitiveRevert(e)) {
-            const rawMsg = String((e as Error)?.message ?? e).split("\n")[0]!;
-            send(409, { error: "contract_revert", message: redactUrls(rawMsg).slice(0, 200) });
-            return;
-          }
-          const statusCode = e instanceof StipendError && e.code === "transaction_failed" ? 502 : 500;
-          const rawMsg = String((e as Error)?.message ?? e).split("\n")[0]!;
-          send(statusCode, { error: "provider_error", message: redactUrls(rawMsg).slice(0, 200) });
+          send(500, { error: "provider_error", message: "Unexpected provider error." });
         });
       return;
     }

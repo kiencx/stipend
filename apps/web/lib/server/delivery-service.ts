@@ -66,6 +66,11 @@ export interface DeliveryServiceDeps {
   readonly store?: DeliveryStore;
   readonly chain?: DeliveryChainReader;
   readonly nowSeconds?: () => number;
+  /**
+   * In-process only, never from an HTTP body: set by a hosted demo provider that has itself decrypted its own payout and
+   * found it > 0 before filing this delivery. Labels the record `provider_fhe_verified`; all checks below still run.
+   */
+  readonly providerVerified?: boolean;
 }
 
 export interface DeliveryApiFailure {
@@ -189,8 +194,8 @@ export async function fulfillDeliveryRequest(
   const issuedAt = body.issuedAt as number;
   const expiresAt = body.expiresAt as number;
 
-  // Browser submissions can never self-upgrade to server-verified FHE mode; label honestly.
-  const verificationMode: DeliveryVerificationMode = "seller_eip712_attestation";
+  // Browser submissions can never self-upgrade to server-verified FHE mode (only an in-process provider can); label honestly.
+  const verificationMode: DeliveryVerificationMode = deps.providerVerified === true ? "provider_fhe_verified" : "seller_eip712_attestation";
 
   let canonical;
   try {

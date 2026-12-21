@@ -54,6 +54,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@stipend/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@stipend/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

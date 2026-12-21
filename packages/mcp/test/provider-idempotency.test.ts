@@ -7,12 +7,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { keccak256, toBytes, zeroHash } from "viem";
 import type { Address, Hex, TransactionReceipt } from "viem";
-import { ContractRevertError, RfqPricing, RfqStatus, StipendError, deployment, hashRfqSpec, stipendRfqBuildMetadata } from "@stipend/sdk";
+import { ConfigError, ContractRevertError, RfqPricing, RfqStatus, StipendError, deployment, hashRfqSpec, stipendRfqBuildMetadata } from "@stipend/sdk";
 import type { AllowanceInfo, RfqPublicRecord, StipendRfqSeller, TxReceiptRecovery } from "@stipend/sdk";
 import {
   DEFAULT_DEMO_PROVIDER_PROFILES,
   ProviderRequestError,
   createDemoProvider,
+  handleProviderHttpRequest,
   startDemoProviderServer,
 } from "../src/providers.js";
 import { createRfqTools } from "../src/rfq-tools.js";
@@ -28,6 +29,7 @@ interface MockSellerHarness {
   readonly seller: StipendRfqSeller;
   readonly rfqs: Map<bigint, { specHash: Hex; quoted: boolean; quoteHandle: Hex; amount: bigint }>;
   submitCalls: number;
+  sendNonces: Array<number | undefined>;
   delayMs: number;
   failBeforeOnSubmittedError: Error | null;
   failAfterSubmitError: Error | null;
@@ -43,6 +45,7 @@ function makeMockSeller(rfqAddress: Address = RFQ_A, chainId = 97): MockSellerHa
   const harness: MockSellerHarness = {
     rfqs,
     submitCalls: 0,
+    sendNonces: [],
     delayMs: 0,
     failBeforeOnSubmittedError: null,
     failAfterSubmitError: null,
@@ -113,6 +116,7 @@ function makeMockSeller(rfqAddress: Address = RFQ_A, chainId = 97): MockSellerHa
       listInvitedRfqs: async () => [],
       submitQuote: async (rfqId, amount, hooks) => {
         harness.submitCalls++;
+        harness.sendNonces.push(hooks?.nonce);
         if (harness.delayMs > 0) await new Promise((r) => setTimeout(r, harness.delayMs));
         const entry = rfqs.get(rfqId)!;
         if (harness.failBeforeOnSubmittedError) {
@@ -815,5 +819,262 @@ describe("M-01: Provider quote idempotency, recovery, and HTTP authorization", (
     const pendOut = await mcpToolsPending.requestQuotesTool({ rfq_id: "7" });
     const pendResp = (pendOut.data.providerResponses as Array<{ httpStatus?: number; providerError?: string; txHash?: string }>)[0];
     expect(pendResp).toMatchObject({ httpStatus: 409, providerError: "quote_tx_pending", txHash: pendingTxHash });
+  });
+});
+
+describe("Serverless journal store (journalStore) for hosted providers", () => {
+  function memoryStore(initial: string | null = null, opts: { failSaves?: boolean; firstSaveDelayMs?: number } = {}) {
+    const state = { saved: initial, saves: 0 };
+    return {
+      state,
+      store: {
+        snapshot: initial,
+        async save(serialized: string) {
+          const n = ++state.saves;
+          if (opts.failSaves) throw new Error("kv down");
+          if (n === 1 && opts.firstSaveDelayMs) await new Promise((r) => setTimeout(r, opts.firstSaveDelayMs));
+          state.saved = serialized;
+        },
+      },
+    };
+  }
+
+  it("rejects configuring both journalPath and journalStore, and requires one", () => {
+    const h = makeMockSeller();
+    const { store } = memoryStore();
+    expect(() =>
+      createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 1n, journalPath: "/tmp/x.json", journalStore: store }),
+    ).toThrow(/exactly one/);
+    expect(() => createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 1n })).toThrow(/journalPath/);
+  });
+
+  it("fails closed before signing when the write-ahead save fails", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec A");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    const { store } = memoryStore(null, { failSaves: true });
+    const provider = createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 2n, journalStore: store });
+    await expect(provider.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toMatchObject({
+      code: "journal_write_failed",
+    });
+    expect(h.submitCalls).toBe(0);
+  });
+
+  it("carries an unknown-outcome quote to the next instance, which refuses to resubmit while the tx is pending", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec B");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    h.failAfterSubmitError = new StipendError("transaction_failed", "receipt timeout");
+    const first = memoryStore();
+    const p1 = createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 2n, journalStore: first.store });
+    await expect(p1.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toThrow();
+    expect(h.submitCalls).toBe(1);
+    const saved = JSON.parse(first.state.saved!) as { entries: Record<string, { status: string; txHash: string | null }> };
+    const entry = Object.values(saved.entries)[0]!;
+    expect(entry.status).toBe("unknown");
+    expect(entry.txHash).toMatch(/^0x[0-9a-f]{64}$/);
+
+    // A fresh instance (another serverless invocation) loads the saved journal: pending tx -> 409, no new submit.
+    const second = memoryStore(first.state.saved);
+    const p2 = createDemoProvider({
+      profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+      seller: h.seller,
+      quoteAmount: 2n,
+      journalStore: second.store,
+      recoverTx: async () => ({ state: "pending" }),
+    });
+    await expect(p2.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toMatchObject({
+      code: "quote_tx_pending",
+    });
+    expect(h.submitCalls).toBe(1);
+  });
+
+  it("applies saves in order, so a slow earlier save never overwrites the confirmed entry", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec C");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    const m = memoryStore(null, { firstSaveDelayMs: 40 });
+    const provider = createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 2n, journalStore: m.store });
+    const out = await provider.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 });
+    // onSubmitted's save is fire-and-forget; let the queue drain.
+    await new Promise((r) => setTimeout(r, 60));
+    const saved = JSON.parse(m.state.saved!) as { entries: Record<string, { status: string; txHash: string }> };
+    const entry = Object.values(saved.entries)[0]!;
+    expect(entry.status).toBe("confirmed");
+    expect(entry.txHash).toBe(out.txHash);
+    expect(m.state.saves).toBe(3);
+  });
+
+  it("rejects a corrupt or foreign journal snapshot", () => {
+    const h = makeMockSeller();
+    for (const snapshot of ["{not json", JSON.stringify({ version: 1, sellerAddress: OTHER_SELLER, entries: {} })]) {
+      expect(() =>
+        createDemoProvider({
+          profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+          seller: h.seller,
+          quoteAmount: 2n,
+          journalStore: { snapshot, save: async () => undefined },
+        }),
+      ).toThrow(ProviderRequestError);
+    }
+  });
+
+  it("handleProviderHttpRequest validates bodies and maps provider errors like the local server", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec D");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    const provider = createDemoProvider({
+      profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+      seller: h.seller,
+      quoteAmount: 2n,
+      journalStore: memoryStore().store,
+    });
+    const bad = await handleProviderHttpRequest(provider, "/quote", { rfqId: "1" });
+    expect(bad.status).toBe(400);
+    const wrongContract = await handleProviderHttpRequest(provider, "/quote", { rfqId: "1", rfqAddress: RFQ_B, specHash: spec });
+    expect(wrongContract).toMatchObject({ status: 400, body: { error: "wrong_contract" } });
+    const revision = await handleProviderHttpRequest(provider, "/quote", {
+      rfqId: "1",
+      rfqAddress: RFQ_A,
+      specHash: spec,
+      replaceQuote: true,
+      revision: 1,
+    });
+    expect(revision).toMatchObject({ status: 403, body: { error: "unauthorized_revision" } });
+    const ok = await handleProviderHttpRequest(provider, "/quote", { rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 });
+    expect(ok.status).toBe(200);
+    expect(JSON.stringify(ok.body)).not.toContain("2n");
+    expect(h.submitCalls).toBe(1);
+  });
+
+  it("rolls back an attempt that never broadcast (same pending nonce) and refuses while the nonce moved", async () => {
+    for (const nonceMoved of [false, true]) {
+      const h = makeMockSeller();
+      const spec = hashRfqSpec(`serverless spec E ${nonceMoved}`);
+      h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+      // Encryption (or a killed function) fails before any broadcast: no txHash, entry left unknown.
+      h.failBeforeOnSubmittedError = new Error("relayer unreachable");
+      let nonce = 5;
+      const first = memoryStore();
+      const p1 = createDemoProvider({
+        profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+        seller: h.seller,
+        quoteAmount: 2n,
+        journalStore: first.store,
+        pendingNonce: async () => nonce,
+      });
+      await expect(p1.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toThrow(/relayer/);
+      const saved = JSON.parse(first.state.saved!) as { entries: Record<string, { status: string; txHash: null; nonceAtWriteAhead: number }> };
+      expect(Object.values(saved.entries)[0]).toMatchObject({ status: "unknown", txHash: null, nonceAtWriteAhead: 5 });
+
+      if (nonceMoved) nonce = 6;
+      const second = memoryStore(first.state.saved);
+      let reads = 0;
+      const p2 = createDemoProvider({
+        profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+        seller: h.seller,
+        quoteAmount: 2n,
+        journalStore: second.store,
+        // A later read sees the (unseen) first broadcast: it must not change the nonce the retry is pinned to.
+        pendingNonce: async () => (reads++ === 0 ? nonce : nonce + 1),
+      });
+      const retry = p2.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 });
+      if (nonceMoved) {
+        await expect(retry).rejects.toMatchObject({ code: "quote_tx_unknown" });
+        expect(h.submitCalls).toBe(1);
+      } else {
+        const out = await retry;
+        expect(out.idempotentReplay).toBe(false);
+        expect(h.submitCalls).toBe(2);
+        // Both attempts are pinned to the recorded nonce, so an unseen first broadcast and the retry cannot both mine.
+        expect(h.sendNonces).toEqual([5, 5]);
+      }
+    }
+  });
+
+  it("does not sign when the seller nonce cannot be read", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec F");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    const m = memoryStore();
+    const provider = createDemoProvider({
+      profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+      seller: h.seller,
+      quoteAmount: 2n,
+      journalStore: m.store,
+      pendingNonce: async () => {
+        throw new Error("rpc down");
+      },
+    });
+    await expect(provider.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toMatchObject({
+      code: "chain_read_failed",
+    });
+    expect(h.submitCalls).toBe(0);
+    expect(m.state.saves).toBe(0);
+  });
+
+  it("records the on-chain quote as confirmed when its recorded tx is unknown but a new handle landed", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec G");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    h.failAfterSubmitError = new StipendError("transaction_failed", "receipt timeout");
+    const first = memoryStore();
+    const p1 = createDemoProvider({ profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!, seller: h.seller, quoteAmount: 2n, journalStore: first.store });
+    await expect(p1.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toThrow();
+    // Another same-nonce attempt won: the chain holds a quote, but the recorded tx can never be found.
+    const entry = h.rfqs.get(1n)!;
+    entry.quoted = true;
+    entry.quoteHandle = keccak256(toBytes("winner-handle"));
+    const p2 = createDemoProvider({
+      profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+      seller: h.seller,
+      quoteAmount: 2n,
+      journalStore: memoryStore(first.state.saved).store,
+      recoverTx: async () => ({ state: "unknown", reason: "transaction not found" }),
+    });
+    const out = await p2.handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 });
+    expect(out.idempotentReplay).toBe(true);
+    expect(out.quoteHandle).toBe(entry.quoteHandle);
+    expect(h.submitCalls).toBe(1);
+  });
+
+  it("keeps the nonce reservation durable when the retry fails after a rollback", async () => {
+    const h = makeMockSeller();
+    const spec = hashRfqSpec("serverless spec H");
+    h.rfqs.set(1n, { specHash: spec, quoted: false, quoteHandle: zeroHash, amount: 0n });
+    h.failBeforeOnSubmittedError = new Error("killed mid-send");
+    const first = memoryStore();
+    const mk = (store: { snapshot: string | null; save(s: string): Promise<void> }, nonce: number) =>
+      createDemoProvider({
+        profile: DEFAULT_DEMO_PROVIDER_PROFILES[0]!,
+        seller: h.seller,
+        quoteAmount: 2n,
+        journalStore: store,
+        pendingNonce: async () => nonce,
+      });
+    await expect(mk(first.store, 5).handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toThrow();
+    const reserved = first.state.saved!;
+
+    // R2: the rollback is allowed (nonce still 5), but its write-ahead save fails: storage must still hold nonce 5.
+    const failing = { state: { saved: reserved }, store: { snapshot: reserved, save: async () => Promise.reject(new Error("kv down")) } };
+    await expect(mk(failing.store, 5).handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toMatchObject({
+      code: "journal_write_failed",
+    });
+    expect(failing.state.saved).toBe(reserved);
+    expect(h.submitCalls).toBe(1);
+
+    // R3: the unseen first broadcast is now visible (pending nonce 6): fail closed, nothing sent.
+    await expect(mk(memoryStore(reserved).store, 6).handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toMatchObject({
+      code: "quote_tx_unknown",
+    });
+    expect(h.submitCalls).toBe(1);
+
+    // A definitive pre-broadcast error after a committed rollback restores the original reservation, not an empty entry.
+    h.failBeforeOnSubmittedError = new ConfigError("gas estimate reverted");
+    const r4 = memoryStore(reserved);
+    await expect(mk(r4.store, 5).handleQuote({ rfqId: "1", rfqAddress: RFQ_A, specHash: spec, chainId: 97 })).rejects.toThrow();
+    const after = JSON.parse(r4.state.saved!) as { entries: Record<string, { status: string; nonceAtWriteAhead: number }> };
+    expect(Object.values(after.entries)[0]).toMatchObject({ status: "unknown", nonceAtWriteAhead: 5 });
+    expect(h.sendNonces).toEqual([5, 5]);
   });
 });

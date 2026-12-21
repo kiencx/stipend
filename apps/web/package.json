@@ -20,6 +20,7 @@
     "seed:ledger": "node scripts/seed-ledger.mjs"
   },
   "dependencies": {
+    "@stipend/mcp": "workspace:*",
     "@stipend/sdk": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "next": "16.5.3",

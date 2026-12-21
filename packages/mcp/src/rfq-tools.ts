@@ -169,7 +169,9 @@ interface JournalFile {
 }
 
 const DEFAULT_EXPLORER = "https://testnet.bscscan.com";
-const PROVIDER_TIMEOUT_MS = 30_000;
+// Above the hosted providers' 60 s function limit, so the agent sees the provider's own answer (or its replayable
+// outcome) rather than abandoning a quote that is still landing.
+const PROVIDER_TIMEOUT_MS = 75_000;
 const MAX_PROVIDER_BODY_BYTES = 32_768;
 const SAFE_PROVIDER_ERROR_CODES = new Set([
   "unauthorized",
@@ -185,6 +187,11 @@ const SAFE_PROVIDER_ERROR_CODES = new Set([
   "invalid_request",
   "not_open",
   "unauthorized_seller",
+  // Hosted (serverless) providers: retry shortly / not configured / storage or RPC temporarily down.
+  "provider_busy",
+  "provider_unavailable",
+  "journal_unavailable",
+  "chain_read_failed",
 ]);
 
 /** Fields a hostile/malformed provider MUST NEVER be allowed to sneak to the AI model. */

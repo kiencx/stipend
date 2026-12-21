@@ -701,3 +701,34 @@ describe("M-02: End-to-End Authenticated Seller-to-Buyer Delivery", () => {
     }
   });
 });
+
+describe("Hosted provider delivery label", () => {
+  it("labels provider_fhe_verified only for the in-process flag, never from the HTTP body", async () => {
+    const chain = makeChainFixture();
+    const now = () => 1_800_000_520;
+    const fromBody = await fulfillDeliveryRequest(
+      { ...(await signedFulfillPayload({})), verificationMode: "provider_fhe_verified" },
+      { store: createMemoryDeliveryStore(), chain, nowSeconds: now },
+    );
+    expect(fromBody.status).toBe(200);
+    expect((fromBody.body as { delivery: StoredDeliveryRecord }).delivery.verificationMode).toBe("seller_eip712_attestation");
+
+    const inProcess = await fulfillDeliveryRequest(await signedFulfillPayload({}), {
+      store: createMemoryDeliveryStore(),
+      chain,
+      nowSeconds: now,
+      providerVerified: true,
+    });
+    expect(inProcess.status).toBe(200);
+    expect((inProcess.body as { delivery: StoredDeliveryRecord }).delivery.verificationMode).toBe("provider_fhe_verified");
+
+    // The flag never bypasses a check: a wrong payout handle is still refused.
+    const wrong = await fulfillDeliveryRequest(await signedFulfillPayload({ payoutHandle: LOSE_PAYOUT_HANDLE }), {
+      store: createMemoryDeliveryStore(),
+      chain,
+      nowSeconds: now,
+      providerVerified: true,
+    });
+    expect(wrong.status).toBeGreaterThanOrEqual(400);
+  });
+});
