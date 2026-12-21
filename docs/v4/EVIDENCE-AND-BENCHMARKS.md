@@ -131,3 +131,26 @@ five transactions are to StipendRFQ `0xD8505C19…898D` with status 1.
 Delivery: Meridian delivered (HTTP 200, `provider_fhe_verified`); AlphaFlow and Keystone answered 402 `zero_payout`.
 Report hash `0x5e67165cddc193b218e0d74bfca7da8a1456558ee119f3ca50dba2d8f954023a`. 2 min 54 s from click to signed
 report. Quote transaction links came from `QuoteSubmitted` logs, as added after RFQ #7.
+
+### RFQ #10: first run with secret per-RFQ bids (21 Dec 2026)
+
+First run after commit `564a8fb`, started from a browser with no wallet. Run record:
+https://stipend-theta.vercel.app/procurement?run=-lQPH32-QkZL. Receipts re-read from the public BSC testnet RPC; all
+five transactions are to StipendRFQ `0xD8505C19…898D` with status 1.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Open RFQ #10 | [`0x007901e2…`](https://testnet.bscscan.com/tx/0x007901e2f8eb665fd41ebeb1a60a1f8d483bca0253f9b70d71251de5cef8e016) | 149783704 | 351,761 |
+| Quote · Keystone | [`0x779ec8b6…`](https://testnet.bscscan.com/tx/0x779ec8b6ef38b97150940d1acb06e332fb1f797360ead29ac77b64f1f61d059a) | 149783835 | 361,655 |
+| Quote · AlphaFlow | [`0x25e2ec34…`](https://testnet.bscscan.com/tx/0x25e2ec347525d9880570cf6d5333dd0396a3b25a9b058838b6a1583d8f3d195b) | 149783836 | 356,795 |
+| Quote · Meridian | [`0x158a6d59…`](https://testnet.bscscan.com/tx/0x158a6d599bbe8f16e9ab42bbbb57bbedde4a5a904279968e0c9c283e5b415b8c) | 149783836 | 359,238 |
+| Settle | [`0x2acd527d…`](https://testnet.bscscan.com/tx/0x2acd527de3c7549f5c239ecd1deb10f0414a12026571cf65857b51ec43419f48) | 149784047 | 2,382,528 |
+| **Total** | 5 transactions | | **3,811,977** |
+
+Bids published by the demo suppliers after settlement (self-reported; on chain they stay ciphertexts): AlphaFlow 1.21,
+Meridian 1.34, Keystone 1.78 cUSDCMock. AlphaFlow, the lowest bidder, was paid and delivered (HTTP 200,
+`provider_fhe_verified`); Meridian and Keystone decrypted a payout of 0 and answered 402 `zero_payout`. The page showed
+"FHE paid the lowest bid ✓", and its in-browser signature check recovered the AlphaFlow seller `0x2178…64f3` with a
+matching report hash `0xf732fd37f2f1711461907d9cfc4e7134af2e3df708ac835923c2beabac252c36`. 2 min 49 s from click to
+signed report. Earlier runs (#5–#9) used fixed prices, so Meridian won each of them; this is the first run whose winner
+was not knowable from the code.
