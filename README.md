@@ -3,7 +3,7 @@
 [![CI](https://github.com/kiencx/stipend/actions/workflows/ci.yml/badge.svg)](https://github.com/kiencx/stipend/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**[Try the sealed auction replay](https://stipend-theta.vercel.app/procurement)** · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Run locally](docs/v4/GUIDES.md)
+**[Watch the V4 video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Try the sealed auction replay](https://stipend-theta.vercel.app/procurement)** · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Run locally](docs/v4/GUIDES.md)
 
 An AI agent can buy a report without disclosing its budget to suppliers. Two or three approved sellers submit encrypted quotes. On BSC testnet (97), Zama FHEVM ranks the bids, checks the owner's encrypted spending policy and routes payment in one settlement transaction. First-price is the default. Opting into second-price reveals the clearing price to the paid winner.
 
@@ -18,7 +18,7 @@ Addresses, timing and participation are public. The signed off-chain report iden
 ### Encrypted spending allowances for AI agents
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-Pitch video (v3): https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
+V4 video: https://youtu.be/KaLmFCJ0ycg · V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 

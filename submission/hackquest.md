@@ -165,6 +165,7 @@ Zama
 | Repository | https://github.com/kiencx/stipend |
 | Live demo | https://stipend-theta.vercel.app |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
+| Video (V4) | https://youtu.be/KaLmFCJ0ycg |
 | Pitch video (v3) | https://youtu.be/FGIuJcRsf3E |
 | Earlier demo video | https://youtu.be/JkpdtOnT57g |
 | X thread | https://x.com/Kiencx999/status/2133583296231874911 |
