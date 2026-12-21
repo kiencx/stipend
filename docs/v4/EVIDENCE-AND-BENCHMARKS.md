@@ -90,3 +90,19 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 - Mainnet deployment once Zama FHEVM and a production ERC-7984 stablecoin wrapper launch on BNB Chain mainnet.
 - Amount-scoped ERC-7984 operator approvals (removing legacy all-or-nothing token operator scope).
 - Multi-instance durable supplier delivery stores (Redis/SQL compare-and-set) for independent commercial API vendors.
+
+## Hosted one-click live run (21 Dec 2026)
+
+First run of the "Run a live sealed auction" button on https://stipend-theta.vercel.app/procurement, started from a
+browser with no wallet. Run record: https://stipend-theta.vercel.app/procurement?run=M6mUu8_7MuRY
+
+| Step | Result |
+| --- | --- |
+| Live-run operator | `0xb05E7B95b900d1C73777a37EB5c81A5F706Cf637` (set with `setOperator`, tx [`0x3975b19d…`](https://testnet.bscscan.com/tx/0x3975b19d53fb9706432de44dd12a630933cb6a8d4973d984d83642851d12ce9e)) |
+| Allowance | #17 bound to StipendRFQ, tx [`0x3b9ad95d…`](https://testnet.bscscan.com/tx/0x3b9ad95ddb1ef86a10914ca5e007f6956dd22b8a8a7d8436d4c77bf39bd48a84) |
+| Open RFQ #7 | [`0x53221580…`](https://testnet.bscscan.com/tx/0x53221580fcae3d5d7724bed74dd650671b7f3a04825ddd27d512070329812973), block 149735047, status 1 |
+| Quotes | 3 of 3 recorded on chain (read from `getRfq` seller states) |
+| Settle | [`0xb769fa46…`](https://testnet.bscscan.com/tx/0xb769fa469254b6af9637bb3f4cbc58d8da51b7c55b17a52d7ddfad1bf1a1252e), block 149735397, 2,382,528 gas, status 1 |
+| Delivery | Meridian delivered (HTTP 200, `provider_fhe_verified`); AlphaFlow and Keystone answered 402 `zero_payout` |
+| Report hash | `0xb0437166ea40337b07d5f821c5c55a3dbbecee5a451e8c0cade946a3bce8be8d` |
+| Duration | 2 min 53 s from click to signed report |
