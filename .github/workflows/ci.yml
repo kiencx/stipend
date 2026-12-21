@@ -80,6 +80,10 @@ jobs:
     timeout-minutes: 45
     env:
       BNB_SMART_CHAIN_TESTNET_RPC_URL: ${{ secrets.BNB_SMART_CHAIN_TESTNET_RPC_URL || vars.BNB_SMART_CHAIN_TESTNET_RPC_URL || 'https://bsc-testnet-rpc.publicnode.com' }}
+      # Pinned fork block, after the StipendRFQ deployment (149531984). A fixed block gives every run the same chain
+      # state and lets Foundry's RPC cache (restored by foundry-toolchain) answer most reads, so a flaky public RPC
+      # no longer fails a different benchmark on each attempt. Override with the repository variable to move it.
+      BSC_TESTNET_FORK_BLOCK: ${{ vars.BSC_TESTNET_FORK_BLOCK || '149570000' }}
     defaults:
       run:
         working-directory: contracts
