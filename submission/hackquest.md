@@ -143,7 +143,7 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
 - On this test token an operator can move any amount until its expiry. A bug in Stipend would be a bug with the owner's
   whole balance: keep the authorization short and use a dedicated spending wallet.
 - Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
-- In second-price mode the winner is paid the second-lowest quote. If that second price is above the owner's encrypted cap, the payment is refused and every seller receives zero, even when the lowest quote alone would have fitted. First-price mode (used by the one-click live run) pays the winner's own quote.
+- In second-price mode the winner is paid the second-lowest quote. If that second price is above the owner's encrypted cap, the payment is refused and every seller receives zero, even when the lowest quote alone would have fitted. First-price mode (used by the one-click live run) pays the winner's own quote. In the live run each demo supplier prices every RFQ from a server secret (1.20–1.87 cUSDCMock, distinct per RFQ) and publishes its bid only after settlement, so anyone can check the published bids against who was paid. The bids are self-reported by the demo providers; on chain they stay ciphertexts.
 - Testnet only, test tokens only, not audited.
 
 ### What's next
@@ -195,7 +195,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 494 tests (SDK 151, web app 166, MCP server 52, live-run scripts 125). 749 in all.
+- **TypeScript and scripts:** 524 tests (SDK 151, web app 196, MCP server 52, live-run scripts 125). 779 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

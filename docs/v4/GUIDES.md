@@ -19,7 +19,7 @@ pnpm --filter @stipend-protocol/sdk gen:check
 pnpm build
 pnpm --filter @stipend-protocol/mcp build
 
-# Run all offline automated suites (713 tests, zero network/RPC needed)
+# Run all offline automated suites (743 tests, zero network/RPC needed)
 (cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
 node --test scripts/test/*.test.mjs
 pnpm test
@@ -62,10 +62,24 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    supplier for the report. Only the supplier whose own decrypted payout is positive delivers (HTTP 200, signed and filed
    in the delivery archive); the others answer HTTP 402 `zero_payout`. If the owner's encrypted limit is used up, every
    payout is 0 and the run ends `done` with outcome `no_payout`.
-   Honesty note: the demo suppliers run inside this same deployment and their fixed prices are public in this repository,
-   so the run does not hide prices from the team operating it. What it demonstrates is what the chain reveals: quotes, the
-   winner and the budget appear only as ciphertext handles; each supplier can decrypt only its own payout; the page, as
-   the buyer, learns who delivered.
+   Prices: each supplier's bid is a secret per RFQ, derived with HMAC-SHA256 from a server secret over (chainId,
+   rfqAddress, rfqId, supplier) and mapped to 1.20–1.87 cUSDCMock in 0.01 steps, pairwise distinct (range chosen so the contract's
+   8 payments per period × 1.87 = 14.96 stays within allowance #17's 15.00 period cap, whatever the daily run limit and
+   however the period, which starts at the allowance's creation time, lines up with UTC days, for periods holding only
+   secret-price payments; the period current at deployment already holds three 2.40 payments (RFQs #7–#9, 21 Dec 2026),
+   so that one period can still hit the cap or tripwire, and runs then end `no_payout` until it rolls over). A retried
+   quote submits the same amount. Each run stores a non-secret fingerprint of the price key; if the key changed before
+   the reveal, no bids are published (`bidsWithheld`) rather than wrong ones.
+   Once the settle transaction is confirmed, the run record publishes the bids of the suppliers whose quote is on chain
+   and the lowest bidder (`sealedBids`; never before settlement, never for a cancelled run), and the page checks that
+   the supplier that delivered is the lowest bidder. It also shows the run's total gas (settled or cancelled runs) and has a **Verify signature**
+   button that rebuilds the EIP-712 `FulfillDelivery` message in the browser and recovers the seller.
+   Honesty note: the demo suppliers run inside this same deployment, so the team operating it could know the prices; that
+   is why they publish their bids after settlement, so anyone can check the published bids against who was paid. The
+   bids are self-reported by the demo providers; on chain they stay ciphertexts. What the run demonstrates is what the chain
+   reveals: quotes, the winner and the budget appear only as ciphertext handles; each supplier can decrypt only its own
+   payout; the page, as the buyer, learns who delivered. Runs before this change (RFQs #5–#9) used fixed prices
+   3.10 / 2.40 / 2.75.
 2. The page polls `POST /api/procurement/live-run/advance` every ~4 s; each call performs at most one step under a 65 s
    KV lease, records every transaction hash before anything can retry it, and reconciles from chain (orderRef holder, RFQ
    status, receipt, operator nonce) instead of sending again. Supplier calls in one step are capped at 40 s (unfinished
@@ -81,7 +95,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    operator wallet; the SDK refuses to send unless it matches), `STIPEND_PROVIDER_AUTH_TOKEN` and all three provider seller
    keys, each deriving to its supplier's address (as for the hosted providers; with any one missing the feature stays off,
    so no RFQ is opened that a supplier cannot quote), `KV_REST_API_URL` + `KV_REST_API_TOKEN` (required in production), optional
-   `STIPEND_LIVE_RUN_DAILY_LIMIT`. With any of these missing in production the API answers 503 `live_run_unavailable` and
+   `STIPEND_LIVE_RUN_DAILY_LIMIT`, optional `STIPEND_PROVIDER_PRICE_SECRET` (≥32 characters; key of the secret prices,
+   default derived from `STIPEND_PROVIDER_AUTH_TOKEN`; a shorter value turns the feature off rather than using a default). With any of these missing in production the API answers 503 `live_run_unavailable` and
    the page shows only the replay. The operator wallet needs a little tBNB; the bound allowance must have room for the
    winning price, which is why runs are capped per day.
 

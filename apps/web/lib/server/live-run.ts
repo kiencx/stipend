@@ -17,12 +17,13 @@
  *   holder for open, RFQ status for settle/cancel, then the recorded receipt, then the nonce) and never sends again
  *   while an earlier attempt may still land. The contract adds a second wall: one orderRef can only hold one RFQ, and a
  *   settled RFQ cannot be settled again.
- * - Records hold public chain data and what the buyer receives. Never a key, a token, a raw IP, an error stack or a
- *   price.
+ * - Records hold public chain data and what the buyer receives. Never a key, a token, a raw IP or an error stack. The
+ *   providers' secret per-RFQ bids are added (`sealedBids`) only once the RFQ is settled on chain, so anyone can check
+ *   the FHE result; before that no price is stored or returned (`publicLiveRun` also strips them from every response).
  */
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
-import { createPublicClient, createWalletClient, isAddressEqual, TransactionReceiptNotFoundError } from "viem";
+import { createPublicClient, createWalletClient, isAddressEqual, TransactionReceiptNotFoundError, zeroHash } from "viem";
 import type { Address, Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { after } from "next/server";
@@ -39,9 +40,13 @@ import {
 import type { OpenRfqParams, OpenRfqResult, RfqPublicRecord, RfqTxResult, SettleRfqResult } from "@stipend-protocol/sdk";
 import { ADDRESSES, CHAIN_ID, RPC_URL } from "../config";
 import { canonicalizeDeliveryReport } from "../rfq/delivery-protocol";
+import type { LiveRunAttestation } from "../rfq/verify-attestation";
+import { MAX_GAS_ATTEMPTS } from "../rfq/live-run-limits";
 import type { StoredDeliveryRecord } from "../rfq/delivery-protocol";
 import { RECORD_TTL_SECONDS, getDeliveryStore } from "./delivery-store";
-import { HOSTED_PROVIDERS, hostedProfile, hostedProviderReady, providerAuthToken, providerTransport } from "./demo-providers";
+import { HOSTED_PROVIDERS, hostedBidKeyFingerprint, hostedBidPrices, hostedProfile, hostedProviderReady, providerAuthToken, providerTransport } from "./demo-providers";
+import { providerPriceReady } from "./provider-prices";
+import type { SealedBidRfq } from "./provider-prices";
 import { providerPostResponse } from "./provider-routes";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -73,6 +78,11 @@ const QUOTE_RETRY_MIN_SECONDS_LEFT = 30;
 const MAX_QUOTE_ATTEMPTS = 2;
 const MAX_DELIVERY_ATTEMPTS = 3;
 const MAX_TX_SEND_ATTEMPTS = 3;
+export { MAX_GAS_ATTEMPTS };
+/** Upper bound on reading the receipts for the gas total inside one advance. */
+const GAS_READ_BUDGET_MS = 10_000;
+/** Phases in which the RFQ is settled on chain: the only ones whose records may carry the revealed bids. */
+export const SETTLED_PHASES: ReadonlySet<LiveRunPhase> = new Set(["delivering", "done"]);
 /** Longer than anything start() does (a few KV calls); its writes are also guarded by the lock (setIfHolder). */
 const START_LOCK_MS = 45_000;
 /** A step does not START a transaction after this much of its lease has gone: a send plus receipt must fit. */
@@ -143,6 +153,8 @@ export interface LiveRunDelivery {
   attempts: number;
 }
 
+export type { LiveRunAttestation };
+
 export interface LiveRunReport {
   readonly providerId: string;
   readonly providerName: string;
@@ -155,6 +167,35 @@ export interface LiveRunReport {
   readonly signature: Hex | null;
   readonly verificationMode: string | null;
   readonly archived: boolean;
+  /**
+   * The public EIP-712 message the seller signed (from the buyer's delivery archive), so a browser can recompute the
+   * typed data and recover the signer. Null when the archive copy was not filed. Optional: older records lack it.
+   */
+  readonly attestation?: LiveRunAttestation | null;
+}
+
+/** One provider's bid, published after settlement. Only providers whose quote is on chain are listed. */
+export interface LiveRunSealedBid {
+  readonly providerId: string;
+  readonly providerName: string;
+  /** Token base units (6 decimals), decimal string. */
+  readonly price: string;
+  readonly quoted: true;
+}
+
+export interface LiveRunSealedBids {
+  readonly bids: readonly LiveRunSealedBid[];
+  /** The quoted provider with the lowest bid (bids are pairwise distinct); null if nobody quoted. */
+  readonly lowestBidder: string | null;
+  readonly revealedAt: string;
+}
+
+export type LiveRunGasTxKind = "open" | "quote" | "settle" | "cancel";
+
+export interface LiveRunGas {
+  readonly txs: readonly { readonly kind: LiveRunGasTxKind; readonly providerId: string | null; readonly txHash: Hex; readonly gasUsed: string }[];
+  /** Sum of `gasUsed`, decimal string. */
+  readonly total: string;
 }
 
 export interface LiveRun {
@@ -188,6 +229,20 @@ export interface LiveRun {
   /** Last transient problem (the run continues) or the reason it failed. */
   error: { code: string; message: string } | null;
   steps: number;
+  /**
+   * How the providers priced this run: `secret_per_rfq_v1` for runs created since prices became secret per RFQ. Older
+   * records (fixed prices) lack it and never get bids revealed, since today's derivation would not match their quotes.
+   */
+  readonly bidPricing?: "secret_per_rfq_v1";
+  /** Non-secret fingerprint of the price key when the run was created; a reveal needs the same key (else no bids). */
+  readonly bidKeyFingerprint?: string | null;
+  /** Why bids were not revealed after settlement, when they could not be: the price key changed or is unavailable. */
+  bidsWithheld?: "key_changed" | "key_unavailable" | null;
+  /** The providers' bids, set only after the RFQ settled on chain (never in earlier phases). Optional: older records. */
+  sealedBids?: LiveRunSealedBids | null;
+  /** Gas used by the run's transactions, read once after it finished. Optional: older records. */
+  gas?: LiveRunGas | null;
+  gasAttempts?: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -224,6 +279,8 @@ export interface LiveRunChain {
   /** The operator's nonce including pooled transactions. */
   pendingNonce(): Promise<number>;
   receiptStatus(hash: Hex): Promise<"success" | "reverted" | "pending">;
+  /** gasUsed from the transaction's receipt (throws when the receipt cannot be read). */
+  gasUsed?(hash: Hex): Promise<bigint>;
   /** Hash of the RfqOpened transaction for `orderRef` (indexed), when the open landed but its hash was not saved. */
   findOpenTx?(orderRef: Hex, rfqId: bigint, createdAtSeconds: number): Promise<Hex | null>;
   /** Latest QuoteSubmitted tx per seller (lowercase address) for `rfqId`, to link quotes whose HTTP answer was lost. */
@@ -242,6 +299,13 @@ export interface LiveRunDeps {
   readonly chain: LiveRunChain;
   callProvider(providerId: string, path: "/quote" | "/deliver", body: Record<string, unknown>): Promise<ProviderCallResult>;
   findDelivery(rfqId: string, seller: Address): Promise<StoredDeliveryRecord | null>;
+  /**
+   * The providers' secret bids for one RFQ (base units), keyed by providerId. Called only after the RFQ settled on chain.
+   * Optional: without it no bids are revealed.
+   */
+  bidPrices?(rfq: SealedBidRfq): ReadonlyMap<string, bigint>;
+  /** Non-secret fingerprint of the current price key, or null when none is configured. */
+  bidKeyFingerprint?(): string | null;
   /** Wall clock, ms. */
   now(): number;
   newRunId(): string;
@@ -380,7 +444,7 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function newRun(id: string, nowMs: number): LiveRun {
+function newRun(id: string, nowMs: number, bidKeyFingerprint: string | null): LiveRun {
   const specText = liveRunSpecText(id);
   const sellers = HOSTED_PROVIDERS.map((p) => ({
     providerId: p.id,
@@ -415,7 +479,43 @@ function newRun(id: string, nowMs: number): LiveRun {
     chainTime: null,
     error: null,
     steps: 0,
+    bidPricing: "secret_per_rfq_v1",
+    bidKeyFingerprint,
+    bidsWithheld: null,
+    sealedBids: null,
+    gas: null,
+    gasAttempts: 0,
   };
+}
+
+/**
+ * The run as any API response may show it. The revealed bids are dropped unless the RFQ is settled on chain (defence in
+ * depth: they are only ever set after settlement).
+ */
+export function publicLiveRun(run: LiveRun): LiveRun;
+export function publicLiveRun(run: LiveRun | null): LiveRun | null;
+export function publicLiveRun(run: LiveRun | null): LiveRun | null {
+  if (!run) return null;
+  if (SETTLED_PHASES.has(run.phase) || !("sealedBids" in run)) return run;
+  const { sealedBids: _hidden, ...rest } = run;
+  void _hidden;
+  return rest;
+}
+
+/** The quoted provider with the lowest bid. */
+export function lowestBidder(bids: readonly { readonly providerId: string; readonly price: string; readonly quoted: boolean }[]): string | null {
+  let best: { id: string; price: bigint } | null = null;
+  for (const b of bids) {
+    if (!b.quoted) continue;
+    const price = BigInt(b.price);
+    if (!best || price < best.price) best = { id: b.providerId, price };
+  }
+  return best?.id ?? null;
+}
+
+/** True when a finished run (settled or cancelled) still lacks its gas total and may try to read it again. */
+export function needsGas(run: LiveRun): boolean {
+  return (run.phase === "done" || run.phase === "cancelled") && !run.gas && (run.gasAttempts ?? 0) < MAX_GAS_ATTEMPTS;
 }
 
 function parseRun(raw: string | null): LiveRun | null {
@@ -521,7 +621,13 @@ export function createLiveRunService(deps: LiveRunDeps) {
       if (q.yourRemaining <= 0) {
         return { kind: "quota_exhausted", scope: "client", resetsAt: q.resetsAt, quota: q };
       }
-      const run = newRun(deps.newRunId(), nowMs);
+      let fingerprint: string | null = null;
+      try {
+        fingerprint = deps.bidKeyFingerprint?.() ?? null;
+      } catch {
+        fingerprint = null;
+      }
+      const run = newRun(deps.newRunId(), nowMs, fingerprint);
       // Both writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.current, run.id, LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
@@ -536,24 +642,40 @@ export function createLiveRunService(deps: LiveRunDeps) {
   async function advance(runId: string): Promise<AdvanceResult> {
     if (!RUN_ID_PATTERN.test(runId)) return { run: null, busy: false };
     const existing = await loadRun(runId);
-    if (!existing || isTerminal(existing)) return { run: existing, busy: false }; // no lease traffic for these
+    const gasWanted = (r: LiveRun) => Boolean(deps.chain.gasUsed) && needsGas(r);
+    // No lease traffic for these (a finished run only comes back once or twice to read its gas total).
+    if (!existing || (isTerminal(existing) && !gasWanted(existing))) return { run: existing, busy: false };
     const leaseKey = KEYS.lease(runId);
     const token = await kv.acquire(leaseKey, LIVE_RUN_LEASE_MS);
     if (!token) return { run: await loadRun(runId), busy: true };
     try {
       const run = await loadRun(runId);
-      if (!run || isTerminal(run)) return { run, busy: false };
+      if (!run || (isTerminal(run) && !gasWanted(run))) return { run, busy: false };
       stepStartedAt.set(run, deps.now());
-      const save = async () => {
-        run.updatedAt = iso(deps.now());
+      const save = async (opts: { keepUpdatedAt?: boolean } = {}) => {
+        if (!opts.keepUpdatedAt) run.updatedAt = iso(deps.now());
         const ok = await kv.setIfHolder(leaseKey, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS);
         if (!ok) throw new LiveRunLeaseLostError();
       };
+      if (isTerminal(run)) {
+        // Finished earlier: only the gas total is still missing. Keep updatedAt (it marks when the run finished).
+        await recordGas(run);
+        await save({ keepUpdatedAt: true });
+        return { run, busy: false };
+      }
       try {
         const changed = await step(run, save);
         if (changed) {
           run.steps += 1;
-          await save();
+          if (gasWanted(run) && deps.now() - (stepStartedAt.get(run) ?? deps.now()) < LIVE_RUN_STEP_BUDGET_MS / 2) {
+            // Just finished with time to spare: read the gas total now (bounded), so the page has it at once.
+            const finishedAt = iso(deps.now());
+            await recordGas(run);
+            run.updatedAt = finishedAt;
+            await save({ keepUpdatedAt: true });
+          } else {
+            await save();
+          }
         }
       } catch (e) {
         if (e instanceof LiveRunLeaseLostError) throw e;
@@ -869,12 +991,82 @@ export function createLiveRunService(deps: LiveRunDeps) {
     const rfq = await deps.operator().getRfq(BigInt(run.rfqId!));
     reconcileQuotes(run, rfq);
     await fillQuoteTxs(run);
-    if (rfq.status === "settled") run.phase = "delivering";
+    if (rfq.status === "settled") enterDelivering(run);
     else if (rfq.status === "cancelled") finishCancelled(run, run.cancelReason ?? "cancelled_on_chain");
     else if (rfq.quoteCount < Math.max(2, rfq.effectiveQuorum)) startCancel(run, "insufficient_quotes");
     else if (chainNow >= rfq.settleBy) startCancel(run, "settle_window_expired");
     else run.phase = "settling";
     return true;
+  }
+
+  /** The RFQ is settled on chain (confirmed): move to delivery and publish the providers' bids. */
+  function enterDelivering(run: LiveRun): void {
+    run.phase = "delivering";
+    revealBids(run);
+  }
+
+  /**
+   * Publishes the bids of the providers whose quote is on chain. Only called once the RFQ is settled on chain (the phase
+   * is then `delivering`), never earlier. A missing price key leaves `sealedBids` null; the run itself goes on.
+   */
+  function revealBids(run: LiveRun): void {
+    if (!SETTLED_PHASES.has(run.phase) || run.sealedBids || !deps.bidPrices || !run.rfqId) return;
+    if (run.bidPricing !== "secret_per_rfq_v1") return; // created before secret prices: its quotes used other prices
+    // The providers quoted under the key the run saw at creation; publish only if that key is still the one in use.
+    let current: string | null = null;
+    try {
+      current = deps.bidKeyFingerprint?.() ?? null;
+    } catch {
+      current = null;
+    }
+    if (!run.bidKeyFingerprint || !current) {
+      run.bidsWithheld = "key_unavailable";
+      return;
+    }
+    if (current !== run.bidKeyFingerprint) {
+      run.bidsWithheld = "key_changed";
+      return;
+    }
+    let prices: ReadonlyMap<string, bigint>;
+    try {
+      prices = deps.bidPrices({ chainId: run.chainId, rfqAddress: run.rfqAddress, rfqId: run.rfqId });
+    } catch {
+      run.bidsWithheld = "key_unavailable"; // never log or return the reason: it concerns the price secret
+      return;
+    }
+    const bids: LiveRunSealedBid[] = [];
+    for (const q of run.quotes) {
+      const price = prices.get(q.providerId);
+      if (q.status !== "submitted" || price === undefined) continue; // no quote on chain: no bid
+      bids.push({ providerId: q.providerId, providerName: q.providerName, price: price.toString(), quoted: true });
+    }
+    run.sealedBids = { bids, lowestBidder: lowestBidder(bids), revealedAt: iso(deps.now()) };
+    run.bidsWithheld = null;
+  }
+
+  /** Reads gasUsed for every transaction of the run, once. Any failure leaves `gas` null and counts an attempt. */
+  async function recordGas(run: LiveRun): Promise<void> {
+    if (!deps.chain.gasUsed || !needsGas(run)) return;
+    const wanted: { kind: LiveRunGasTxKind; providerId: string | null; txHash: Hex }[] = [];
+    if (run.txs.open) wanted.push({ kind: "open", providerId: null, txHash: run.txs.open });
+    for (const q of run.quotes) if (q.txHash) wanted.push({ kind: "quote", providerId: q.providerId, txHash: q.txHash });
+    if (run.txs.settle) wanted.push({ kind: "settle", providerId: null, txHash: run.txs.settle });
+    if (run.txs.cancel) wanted.push({ kind: "cancel", providerId: null, txHash: run.txs.cancel });
+    if (wanted.length === 0) {
+      run.gas = { txs: [], total: "0" }; // nothing was sent: done, no reads and no further attempts
+      return;
+    }
+    run.gasAttempts = (run.gasAttempts ?? 0) + 1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), GAS_READ_BUDGET_MS);
+    });
+    const reads = Promise.all(wanted.map((t) => Promise.resolve().then(() => deps.chain.gasUsed!(t.txHash))));
+    reads.catch(() => undefined);
+    const used = await Promise.race([reads, timeout]).catch(() => null).finally(() => clearTimeout(timer));
+    if (!used) return;
+    const txs = wanted.map((t, i) => ({ ...t, gasUsed: used[i]!.toString() }));
+    run.gas = { txs, total: used.reduce((a, b) => a + b, 0n).toString() };
   }
 
   /** Moves to `cancelling`, remembering why (the reason survives the cancel step and drives outcome and copy). */
@@ -915,7 +1107,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
     }
     if (r === "landed") {
       if (seen.status === "cancelled") finishCancelled(run, "cancelled_on_chain");
-      else run.phase = "delivering";
+      else enterDelivering(run);
     }
     return true;
   }
@@ -938,13 +1130,14 @@ export function createLiveRunService(deps: LiveRunDeps) {
     );
     if (typeof r === "object") return fail(run, r.refused);
     if (r === "landed") {
-      if (seen.status === "settled") run.phase = "delivering";
+      if (seen.status === "settled") enterDelivering(run);
       else finishCancelled(run, "insufficient_quotes");
     }
     return true;
   }
 
   async function stepDeliver(run: LiveRun): Promise<boolean> {
+    revealBids(run); // a record that reached delivery without its bids (e.g. older runs) gets them here
     const todo = run.deliveries.filter(
       (d) => d.status === "pending" || (d.status === "error" && d.attempts < MAX_DELIVERY_ATTEMPTS),
     );
@@ -1026,6 +1219,31 @@ export function createLiveRunService(deps: LiveRunDeps) {
       archived = null;
     }
     const match = archived && archived.reportHash.toLowerCase() === reportHash.toLowerCase() && isAddressEqual(archived.seller, d.seller);
+    const at = archived?.attestation;
+    const attestation: LiveRunAttestation | null =
+      match &&
+      at &&
+      Number.isInteger(archived!.chainId) &&
+      typeof archived!.rfqId === "string" &&
+      isHash(archived!.specHash) &&
+      isHash(archived!.payoutHandle) &&
+      isHash(at.nonce) &&
+      Number.isInteger(at.issuedAt) &&
+      Number.isInteger(at.expiresAt)
+        ? {
+            chainId: archived!.chainId,
+            rfqAddress: archived!.rfqAddress,
+            rfqId: archived!.rfqId,
+            specHash: archived!.specHash,
+            seller: archived!.seller,
+            payoutHandle: archived!.payoutHandle,
+            settlementTxHash: archived!.settlementTxHash ?? zeroHash,
+            reportHash: archived!.reportHash,
+            nonce: archived!.attestation.nonce,
+            issuedAt: archived!.attestation.issuedAt,
+            expiresAt: archived!.attestation.expiresAt,
+          }
+        : null;
     return {
       providerId: d.providerId,
       providerName: d.providerName,
@@ -1035,6 +1253,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       signature: match ? archived!.attestation.signature : null,
       verificationMode: match ? archived!.verificationMode : null,
       archived: Boolean(match),
+      attestation,
     };
   }
 
@@ -1187,7 +1406,8 @@ export function liveRunConfig(opts: { readonly providersReady?: () => boolean } 
   if (!operatorKey) return { available: false, reason: "operator_not_configured" };
   const authToken = providerAuthToken();
   const providersReady = opts.providersReady ?? (() => HOSTED_PROVIDERS.every((p) => hostedProviderReady(p)));
-  if (!authToken || !providersReady()) return { available: false, reason: "providers_not_configured" };
+  // Without a usable price key the providers refuse to quote (never a default price), so a run could not settle.
+  if (!authToken || !providerPriceReady(authToken) || !providersReady()) return { available: false, reason: "providers_not_configured" };
   if (isProduction() && !kvConfigured()) return { available: false, reason: "storage_not_configured" };
   return { available: true, operatorKey, authToken, dailyLimit: liveRunDailyLimit() };
 }
@@ -1230,6 +1450,9 @@ function operatorRuntime(key: Hex) {
         if (e instanceof TransactionReceiptNotFoundError) return "pending";
         throw e;
       }
+    },
+    async gasUsed(hash) {
+      return (await publicClient.getTransactionReceipt({ hash })).gasUsed;
     },
     async findOpenTx(orderRef, rfqId, createdAtSeconds) {
       const latestBlock = await publicClient.getBlock({ blockTag: "latest" });
@@ -1350,11 +1573,15 @@ export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: t
       blockTimestamp: () => runtime().chain.blockTimestamp(),
       pendingNonce: () => runtime().chain.pendingNonce(),
       receiptStatus: (hash) => runtime().chain.receiptStatus(hash),
+      gasUsed: (hash) => runtime().chain.gasUsed!(hash),
       findOpenTx: (orderRef, rfqId, createdAt) => runtime().chain.findOpenTx!(orderRef, rfqId, createdAt),
       findQuoteTxs: (rfqId, createdAt) => runtime().chain.findQuoteTxs!(rfqId, createdAt),
     },
     callProvider: (id, path, body) => callHostedProvider(config.authToken, id, path, body),
     findDelivery: (rfqId, seller) => getDeliveryStore().getRecord(CHAIN_ID, ADDRESSES.rfq, rfqId, seller),
+    // The same derivation the hosted providers quote with (same key source: STIPEND_PROVIDER_PRICE_SECRET, else the token).
+    bidPrices: (rfq) => hostedBidPrices(rfq, config.authToken),
+    bidKeyFingerprint: () => hostedBidKeyFingerprint(config.authToken),
     now: () => Date.now(),
     newRunId: () => randomBytes(9).toString("base64url"),
     keepAlive: (work) => {

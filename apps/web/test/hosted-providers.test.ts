@@ -12,7 +12,7 @@ import type { RfqPublicRecord, StipendRfqSeller } from "@stipend-protocol/sdk";
 vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
-import { HOSTED_PROVIDERS, hostedProfile } from "@/lib/server/demo-providers";
+import { HOSTED_PROVIDERS, hostedBidPrice, hostedProfile } from "@/lib/server/demo-providers";
 import type { HostedProviderDeps } from "@/lib/server/demo-providers";
 import { createKvProviderJournal, createMemoryProviderJournal } from "@/lib/server/provider-journal";
 import { providerPostResponse, providerProfileResponse } from "@/lib/server/provider-routes";
@@ -228,6 +228,8 @@ describe("Hosted provider routes", () => {
     const kv = fakeKv();
     const journal = createKvProviderJournal("https://kv.test", "kv-token", kv.impl);
     const deps = { runtime, journal, authToken: TOKEN };
+    // The secret per-RFQ price (its key derived from the provider token here), in the 1.20–1.87 range.
+    const price = hostedBidPrice("alphaflow-research", "1", TOKEN);
 
     const [r1, r2] = await Promise.all([
       providerPostResponse("alphaflow-research", "/quote", post(QUOTE_BODY), deps),
@@ -236,9 +238,12 @@ describe("Hosted provider routes", () => {
     const statuses = [r1.status, r2.status].sort();
     expect(statuses).toEqual([200, 409]);
     const busy = [r1, r2].find((r) => r.status === 409)!;
+    const ok = [r1, r2].find((r) => r.status === 200)!;
+    expect(await ok.clone().text()).not.toContain(price.toString());
     expect(((await busy.json()) as { error: string }).error).toBe("provider_busy");
     expect(chain.submits).toBe(1);
-    expect(chain.amounts).toEqual([HOSTED_PROVIDERS[0]!.price]);
+    expect(chain.amounts).toEqual([price]);
+    expect(price >= 1_200_000n && price <= 1_870_000n).toBe(true);
 
     // A retry on a new instance replays from the journal without a second transaction.
     const again = await providerPostResponse("alphaflow-research", "/quote", post(QUOTE_BODY), deps);
@@ -247,7 +252,7 @@ describe("Hosted provider routes", () => {
     expect(body.idempotentReplay).toBe(true);
     expect(chain.submits).toBe(1);
     const stored = [...kv.data.entries()].find(([k]) => k.includes(":journal:"))![1];
-    expect(stored).not.toContain("3100000");
+    expect(stored).not.toContain(price.toString());
     expect(stored).toContain('"status": "confirmed"');
     expect([...kv.data.keys()].some((k) => k.includes(":lease:"))).toBe(false);
   });

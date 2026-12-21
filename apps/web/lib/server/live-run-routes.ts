@@ -1,6 +1,7 @@
 /**
  * HTTP layer of the live sealed auction (`/api/procurement/live-run*`). See live-run.ts for the state machine.
- * Every response is public JSON: no key, token, raw IP, price or error stack. Unconfigured deployments answer
+ * Every response is public JSON: no key, token, raw IP or error stack, and no provider price before the RFQ is settled
+ * on chain (every run passes through `publicLiveRun`). Unconfigured deployments answer
  * 503 `live_run_unavailable` (the page then shows the replay only).
  */
 import "server-only";
@@ -13,6 +14,7 @@ import {
   createLiveRunService,
   defaultLiveRunDeps,
   liveRunConfig,
+  publicLiveRun,
 } from "./live-run";
 import type { LiveRun, LiveRunConfig, LiveRunDeps } from "./live-run";
 import { LIMITS, RATE_LIMITED_MESSAGE, allow, clientIp } from "./rate-limit";
@@ -44,7 +46,7 @@ function resolve(opts: LiveRunRouteOptions): { deps: LiveRunDeps } | { unavailab
 
 /** What a page needs, plus the server clock so it can count down without trusting the visitor's clock. */
 function view(run: LiveRun | null) {
-  return { run, serverTime: Math.floor(Date.now() / 1000) };
+  return { run: publicLiveRun(run), serverTime: Math.floor(Date.now() / 1000) };
 }
 
 function failure(e: unknown): Response {

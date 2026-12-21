@@ -3,13 +3,18 @@
  * "Run a live sealed auction on chain 97": one button, no wallet. The server acts as the buyer's AI operator and runs a
  * real StipendRFQ round against the three hosted demo suppliers (see lib/server/live-run.ts). This page polls
  * `advance` every ~4 s while a run is in progress; any visitor's page may advance it (the server lease makes that safe).
+ * After settlement it shows the providers' bids (published by the providers only then), checks the FHE winner against the
+ * lowest bid, verifies the seller's EIP-712 signature in the browser and shows the run's total gas.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { LiveRun, LiveRunPhase } from "@/lib/server/live-run";
+import type { LiveRun, LiveRunPhase, LiveRunReport } from "@/lib/server/live-run";
 import { SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
-import { formatDate, shortHex } from "@/lib/format";
+import { formatDate, formatToken, shortHex } from "@/lib/format";
+import { verifyReportSignature } from "@/lib/rfq/verify-attestation";
+import type { ExpectedRfq, SignatureCheck } from "@/lib/rfq/verify-attestation";
 import { cancelExplanation, cancelStepLabel } from "@/lib/rfq/live-run-copy";
+import { MAX_GAS_ATTEMPTS } from "@/lib/rfq/live-run-limits";
 import { CopyButton, StepRow, useTicker } from "../client-ui";
 import type { RowStatus } from "../client-ui";
 import { AddressLink, Badge, Button, Card, ExternalLink, Eyebrow, SealGlyph, TxLink } from "../ui";
@@ -17,6 +22,12 @@ import { AddressLink, Badge, Button, Card, ExternalLink, Eyebrow, SealGlyph, TxL
 const POLL_MS = 4_000;
 const BACKOFF_MS = 10_000;
 const TERMINAL: ReadonlySet<LiveRunPhase> = new Set(["done", "failed", "cancelled"]);
+/** Extra polls a finished run may make to pick up its gas total (the server also bounds its own receipt reads). */
+const MAX_GAS_POLLS = MAX_GAS_ATTEMPTS;
+
+function providerLabel(name: string): string {
+  return name.replace(/\s*\((Hosted|Local) Demo Provider\)/, "");
+}
 
 interface Quota {
   readonly usedToday: number;
@@ -96,6 +107,8 @@ export function LiveRunPanel() {
   /** When the server first answered `busy` (another request is running a step) in the current streak, ms. */
   const [busySince, setBusySince] = useState<number | null>(null);
   const [shared, setShared] = useState(false);
+  /** Follow-up polls made after the run finished, to read its gas total. */
+  const [gasPolls, setGasPolls] = useState(0);
 
   const syncClock = useCallback((serverTime: unknown) => {
     if (typeof serverTime === "number") setOffset(serverTime - Date.now() / 1000);
@@ -139,10 +152,11 @@ export function LiveRunPanel() {
 
   const runId = run?.id;
   const terminal = run ? TERMINAL.has(run.phase) : true;
+  const wantsGas = Boolean(run && (run.phase === "done" || run.phase === "cancelled") && !run.gas && (run.gasAttempts ?? 0) < MAX_GAS_ATTEMPTS && gasPolls < MAX_GAS_POLLS);
 
-  // Poll `advance` while the run is in progress.
+  // Poll `advance` while the run is in progress (and a few times after it finished, for its gas total).
   useEffect(() => {
-    if (!runId || terminal) return;
+    if (!runId || (terminal && !wantsGas)) return;
     let cancelled = false;
     const delay = pollTick === 0 ? 600 : pollError ? BACKOFF_MS : POLL_MS;
     const t = window.setTimeout(async () => {
@@ -167,14 +181,17 @@ export function LiveRunPanel() {
       } catch {
         if (!cancelled) setPollError("Network error while polling; retrying.");
       } finally {
-        if (!cancelled) setPollTick((n) => n + 1);
+        if (!cancelled) {
+          if (terminal) setGasPolls((n) => n + 1);
+          setPollTick((n) => n + 1);
+        }
       }
     }, delay);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [runId, terminal, pollTick, pollError, syncClock]);
+  }, [runId, terminal, wantsGas, pollTick, pollError, syncClock]);
 
   const nowMs = useTicker(Boolean(run) && !terminal, 1_000);
   const nowSec = nowMs / 1000 + offset;
@@ -192,6 +209,7 @@ export function LiveRunPanel() {
         setShared(false);
         syncClock(body.serverTime);
         setPollTick(0);
+        setGasPolls(0);
         setPollError(null);
         if (status && res.status === 201 && status.quota) {
           setStatus({ ...status, quota: { ...status.quota, usedToday: status.quota.usedToday + 1, yourRemaining: Math.max(0, status.quota.yourRemaining - 1) } });
@@ -284,8 +302,10 @@ export function LiveRunPanel() {
             <li>Real transactions on BSC Testnet (chain 97) with {TOKEN_SYMBOL} test tokens. No real money moves.</li>
             <li>
               The three suppliers are demo services run by the Stipend team inside this same deployment, each with its own test
-              wallet. Their prices are fixed and public in the open-source repository, so this demo does not hide prices from
-              the team that runs it.
+              wallet. Each one prices every RFQ from a server secret (1.20–1.87 {TOKEN_SYMBOL}), so nobody can predict the winner
+              from the code, but the team that runs them could. That is why they publish their own bids after settlement, so
+              anyone can check the published bids against who was paid. The bids are self-reported by the demo providers; on
+              chain they stay ciphertexts.
             </li>
             <li>
               What the run shows is what the chain reveals: quotes, the winner and the owner&apos;s budget go on chain only as
@@ -379,7 +399,7 @@ function RunView({
             <span className="flex flex-col gap-0.5">
               {run.quotes.map((q) => (
                 <span key={q.providerId} className="flex flex-wrap items-center gap-x-2">
-                  <span className="text-ink-2">{q.providerName.replace(/\s*\(Hosted Demo Provider\)|\s*\(Local Demo Provider\)/, "")}</span>
+                  <span className="text-ink-2">{providerLabel(q.providerName)}</span>
                   {q.status === "submitted" ? (
                     <span className="inline-flex items-center gap-1 text-moss">
                       <SealGlyph className="size-3" /> sealed quote submitted
@@ -427,7 +447,7 @@ function RunView({
               <span className="flex flex-col gap-0.5">
                 {run.deliveries.map((d) => (
                   <span key={d.providerId}>
-                    <span className="text-ink-2">{d.providerName.replace(/\s*\((Hosted|Local) Demo Provider\)/, "")}</span>:{" "}
+                    <span className="text-ink-2">{providerLabel(d.providerName)}</span>:{" "}
                     {d.status === "delivered"
                       ? "payout > 0 → delivered the signed report (HTTP 200)"
                       : d.status === "zero_payout"
@@ -449,7 +469,9 @@ function RunView({
         />
       </ol>
 
+      <SealedBids run={run} />
       <Result run={run} />
+      <GasLine run={run} />
 
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-3 text-[12.5px] text-muted">
         <span>Share this run:</span>
@@ -517,18 +539,121 @@ function Result({ run }: { run: LiveRun }) {
       <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12.5px] sm:grid-cols-[auto_1fr]">
         <dt className="text-muted">Supplier</dt>
         <dd className="min-w-0 break-words">
-          {r.providerName.replace(/\s*\((Hosted|Local) Demo Provider\)/, "")} · <AddressLink address={r.seller} />
+          {providerLabel(r.providerName)} · <AddressLink address={r.seller} />
         </dd>
         <dt className="text-muted">Report hash</dt>
         <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">{r.reportHash}</dd>
         <dt className="text-muted">Seller signature</dt>
         <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">{r.signature ? shortHex(r.signature, 12, 8) : "not archived"}</dd>
       </dl>
+      {r.signature && r.attestation && run.rfqId && (
+        <VerifySignature report={r} expected={{ chainId: run.chainId, rfqAddress: run.rfqAddress, rfqId: run.rfqId, specHash: run.specHash }} />
+      )}
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
         The supplier released this only after decrypting its own payout and finding it above zero. Suppliers that decrypted 0
         answered HTTP 402 (see each row above). On chain the quotes, the winner and the budget remain ciphertext handles; the buyer (and, because
         runs are public, every visitor) learns the winner only from who delivered.
       </p>
     </div>
+  );
+}
+
+/** "Sealed bids, revealed after settlement": the providers publish their bids only once the RFQ is settled on chain. */
+function SealedBids({ run }: { run: LiveRun }) {
+  const sb = run.sealedBids;
+  if (run.phase !== "delivering" && run.phase !== "done") return null;
+  if (!sb) {
+    if (!run.bidsWithheld) return null;
+    return (
+      <p className="mt-4 text-[12.5px] text-muted" data-testid="live-run-bids-withheld">
+        Bids not revealed:{" "}
+        {run.bidsWithheld === "key_changed"
+          ? "the price key changed after this run quoted, so today's key would publish the wrong bids."
+          : "the price key is not available on this deployment."}
+      </p>
+    );
+  }
+  const delivered = run.deliveries.find((d) => d.status === "delivered")?.providerId ?? null;
+  const lowest = sb.bids.find((b) => b.providerId === sb.lowestBidder);
+  return (
+    <div className="mt-4 rounded-[var(--radius-card)] border border-line bg-paper/60 p-4" data-testid="live-run-sealed-bids">
+      <p className="text-[13px] font-medium text-ink">Sealed bids, revealed after settlement</p>
+      <ul className="mt-2 space-y-1 text-[13px]">
+        {sb.bids.map((b) => {
+          const tx = run.quotes.find((q) => q.providerId === b.providerId)?.txHash;
+          const isLowest = b.providerId === sb.lowestBidder;
+          return (
+            <li key={b.providerId} className="flex flex-wrap items-center gap-x-2">
+              <span className="text-ink-2">{providerLabel(b.providerName)}</span>
+              <span className="tabular font-mono text-ink">
+                {formatToken(BigInt(b.price))} {TOKEN_SYMBOL}
+              </span>
+              {isLowest && <Badge tone="moss">lowest</Badge>}
+              {tx && <TxLink hash={tx} label="quote tx" />}
+            </li>
+          );
+        })}
+      </ul>
+      {run.phase === "done" && lowest && (
+        <p className="mt-2 text-[13px]">
+          {delivered === sb.lowestBidder ? (
+            <span className="font-medium text-moss">FHE paid the lowest bid ✓</span>
+          ) : delivered ? (
+            <span className="text-ink-2">
+              The supplier that delivered is not the lowest bidder ({providerLabel(lowest.providerName)}). Shown as is: check the
+              settle transaction and the allowance limits.
+            </span>
+          ) : (
+            <span className="text-ink-2">No supplier delivered, so the lowest bid cannot be compared with a payout here.</span>
+          )}
+        </p>
+      )}
+      <p className="mt-2 text-[12px] leading-relaxed text-muted">
+        These are demo suppliers run by the Stipend team. They publish their own bids after settlement, so anyone can check
+        the published bids against who was paid. The bids are self-reported by the demo providers; on chain they stay
+        ciphertexts.
+      </p>
+    </div>
+  );
+}
+
+function VerifySignature({ report, expected }: { report: LiveRunReport; expected: ExpectedRfq }) {
+  const [check, setCheck] = useState<SignatureCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-3 text-[12.5px]">
+      <Button
+        variant="outline"
+        size="sm"
+        busy={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            setCheck(await verifyReportSignature(report, expected));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Verify signature
+      </Button>
+      {check && (
+        <span role="status" className={check.ok ? "font-medium text-moss" : "text-seal-ink"}>
+          {check.ok
+            ? `Signed by ${shortHex(check.signer)} ✓ and the report hash matches the report shown`
+            : `Check failed: ${check.message}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function GasLine({ run }: { run: LiveRun }) {
+  if (!run.gas || run.gas.txs.length === 0) return null;
+  return (
+    <p className="mt-3 text-[12.5px] text-muted">
+      Total gas: <span className="tabular font-mono text-ink-2">{BigInt(run.gas.total).toLocaleString("en-US")}</span> across{" "}
+      {run.gas.txs.length} transaction{run.gas.txs.length === 1 ? "" : "s"}
+    </p>
   );
 }

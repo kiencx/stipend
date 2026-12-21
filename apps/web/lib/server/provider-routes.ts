@@ -18,6 +18,7 @@ import {
 import type { ArchiveOutcome, HostedProviderDeps } from "./demo-providers";
 import { ADDRESSES, CHAIN_ID } from "../config";
 import { ProviderJournalUnavailableError, getProviderJournal } from "./provider-journal";
+import { providerPriceReady } from "./provider-prices";
 import type { ProviderJournalBackend } from "./provider-journal";
 
 const MAX_BODY_BYTES = 8_192;
@@ -71,15 +72,21 @@ export async function providerPostResponse(
   }
   const revHeader = request.headers.get("x-stipend-revision-token")?.trim();
   const archive: ArchiveOutcome = { stored: false };
+  // The price key falls back to the effective provider token (see provider-prices.ts).
+  const providerDeps: HostedProviderDeps = { ...deps, authToken: expected };
 
   try {
     if (path === "/deliver") {
-      const provider = buildHostedProvider(cfg, READ_ONLY_JOURNAL, archive, deps);
+      const provider = buildHostedProvider(cfg, READ_ONLY_JOURNAL, archive, providerDeps);
       const out = await handleProviderHttpRequest(provider, "/deliver", body as Record<string, unknown>);
       const outBody = out.status === 200 ? { ...(out.body as object), buyerArchive: archive } : out.body;
       return json(out.status, outBody);
     }
 
+    if (!providerPriceReady(expected)) {
+      // Never quote at a default price: a deployment without a usable price key does not quote at all.
+      return json(503, { error: "provider_unavailable", message: "Provider pricing is not configured on this deployment." });
+    }
     let journal: ProviderJournalBackend;
     try {
       journal = deps.journal ?? getProviderJournal();
@@ -94,7 +101,7 @@ export async function providerPostResponse(
       return json(409, { error: "provider_busy", message: "This provider is already handling a quote; retry in a few seconds." });
     }
     try {
-      const provider = buildHostedProvider(cfg, lease.store, archive, deps);
+      const provider = buildHostedProvider(cfg, lease.store, archive, providerDeps);
       const out = await handleProviderHttpRequest(
         provider,
         "/quote",

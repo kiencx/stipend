@@ -20,8 +20,11 @@ cannot read the budget; only the owner and the viewers the owner adds can decryp
    and seller views to see what each one can decrypt. The replay uses recorded chain-97 data.
 3. **[Live run](https://stipend-theta.vercel.app/procurement): a real sealed auction, one click.** "Run a live sealed
    auction" opens a real RFQ on chain 97, the three hosted demo suppliers submit encrypted quotes, the server settles after
-   the 150-second deadline, and the winner delivers a signed report while the others answer 402. About 3–4 minutes, test
-   tokens only, a few runs per day; each run has a shareable link. If the daily cap is used up, every payout is 0 and
+   the 150-second deadline, and the winner delivers a signed report while the others answer 402. Each supplier prices
+   every RFQ from a server secret, so the winner cannot be read from the code; after settlement the suppliers publish
+   their bids so anyone can check the published bids against who was paid. The bids are self-reported by the demo
+   providers; on chain they stay ciphertexts. A button verifies the seller's signature in the browser, and the run shows its total gas. About 3–4 minutes, test tokens only, a few
+   runs per day; each run has a shareable link. If the daily cap is used up, every payout is 0 and
    nobody delivers: that is the encrypted limit working.
 4. **[Claude buying on chain 97](docs/qa/stipend-v4-codex-live/live.json).** A headless Claude model with only the
    Stipend MCP tools opened an RFQ, collected encrypted quotes from three demo suppliers, settled
@@ -51,8 +54,8 @@ Not hidden: participation and timing, the delivering supplier, and what a winner
   first-price mode and 5.16M in second-price mode (24% and 26% of the per-transaction limit).
 - A separate [MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md): a bid of 1.70 won at 2.40 in second-price
   mode; with a 5.00 limit, bids of 6.00 and 7.00 paid zero and tripped the lock.
-- 749 automated tests, run in [CI](.github/workflows/ci.yml): 255 contract tests (219 unit, 36 fork tests against the
-  live token on chain 97) and 494 SDK, MCP, web and script tests ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
+- 779 automated tests, run in [CI](.github/workflows/ci.yml): 255 contract tests (219 unit, 36 fork tests against the
+  live token on chain 97) and 524 SDK, MCP, web and script tests ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 The signed off-chain report identifies its supplier. Each seller checks its own payout before it delivers. The server
 authenticates signatures and never decrypts amounts. Use synthetic data and test tokens only.

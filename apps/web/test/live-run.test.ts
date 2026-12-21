@@ -11,7 +11,9 @@ import type { OpenRfqParams, RfqPublicRecord } from "@stipend-protocol/sdk";
 vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
-import { canonicalizeDeliveryReport } from "@/lib/rfq/delivery-protocol";
+import { buildFulfillTypedData, canonicalizeDeliveryReport } from "@/lib/rfq/delivery-protocol";
+import { verifyReportSignature } from "@/lib/rfq/verify-attestation";
+import { privateKeyToAccount } from "viem/accounts";
 import { cancelExplanation, cancelStepLabel } from "@/lib/rfq/live-run-copy";
 import type { StoredDeliveryRecord } from "@/lib/rfq/delivery-protocol";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
@@ -27,8 +29,11 @@ import {
   createLiveRunService,
   createMemoryLiveRunKv,
   liveRunConfig,
+  lowestBidder,
+  MAX_GAS_ATTEMPTS,
+  publicLiveRun,
 } from "@/lib/server/live-run";
-import type { LiveRun, LiveRunDeps, LiveRunKv, LiveRunOperator, ProviderCallResult } from "@/lib/server/live-run";
+import type { LiveRun, LiveRunDeps, LiveRunKv, LiveRunOperator, LiveRunPhase, ProviderCallResult } from "@/lib/server/live-run";
 import {
   liveRunAdvanceResponse,
   liveRunByIdResponse,
@@ -40,7 +45,7 @@ const T0 = Date.UTC(2026, 11, 21, 12, 0, 0);
 const AUTH = "a".repeat(48);
 const SALT = "s".repeat(64);
 const IP = "203.0.113.77";
-const WINNER = HOSTED_PROVIDERS[1]!; // Meridian quotes the lowest price
+const WINNER = HOSTED_PROVIDERS[1]!; // the fake's winner (only providers decide delivery; prices are secret per RFQ)
 const hash = (label: string): Hex => keccak256(toBytes(label));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -105,6 +110,12 @@ interface Options {
   /** Replaces a provider's /deliver answer. */
   deliverImpl?: Record<string, () => ProviderCallResult>;
   stepBudgetMs?: number;
+  /** The providers' secret bids (revealed after settlement). */
+  bidPrices?: Record<string, bigint>;
+  /** Current price-key fingerprint (default "fp-1" when bidPrices is given). */
+  fingerprint?: () => string | null;
+  /** Receipt gasUsed reader for the chain fake. */
+  gasUsed?: (hash: Hex) => Promise<bigint>;
 }
 
 function harness(o: Options = {}) {
@@ -218,7 +229,10 @@ function harness(o: Options = {}) {
       findOpenTx: async (_ref, rfqId) => (rfqId === 7n ? hash("open-1") : null),
       findQuoteTxs: async (rfqId) =>
         rfqId === 7n ? Object.fromEntries(HOSTED_PROVIDERS.map((p) => [p.sellerAddress.toLowerCase(), hash(`quote-log-${p.id}`)])) : {},
+      ...(o.gasUsed ? { gasUsed: o.gasUsed } : {}),
     },
+    ...(o.bidPrices ? { bidPrices: () => new Map(Object.entries(o.bidPrices!)) } : {}),
+    ...(o.bidPrices || o.fingerprint ? { bidKeyFingerprint: o.fingerprint ?? (() => "fp-1") } : {}),
     callProvider,
     findDelivery: async (_rfqId: string, seller: Address) =>
       seller === WINNER.sellerAddress
@@ -616,6 +630,10 @@ describe("live run routes", () => {
     vi.stubEnv("KV_REST_API_URL", "https://kv.invalid");
     vi.stubEnv("KV_REST_API_TOKEN", "kv-token");
     vi.stubEnv("STIPEND_LIVE_RUN_DAILY_LIMIT", "3");
+    // A dedicated price secret that is too short is refused (never a default price), so the feature stays off.
+    vi.stubEnv("STIPEND_PROVIDER_PRICE_SECRET", "short");
+    expect(liveRunConfig({ providersReady: () => true })).toEqual({ available: false, reason: "providers_not_configured" });
+    vi.stubEnv("STIPEND_PROVIDER_PRICE_SECRET", "p".repeat(40));
     const ok = liveRunConfig({ providersReady: () => true });
     expect(ok.available).toBe(true);
     expect(ok.available && ok.dailyLimit).toBe(3);
@@ -1131,5 +1149,394 @@ describe("live run: third review regressions", () => {
     expect(outcomeOfCancel("insufficient_quotes")).toBe("insufficient_quotes");
     expect(outcomeOfCancel("settle_window_expired")).toBe("settle_window_expired");
     expect(outcomeOfCancel("settle_refused:revert_payment_limit_reached")).toBe("settle_refused");
+  });
+});
+
+describe("live run: sealed bids revealed after settlement", () => {
+  // Meridian (the fake's winner) bids lowest here; the others' bids are distinct and higher.
+  const BIDS = { "alphaflow-research": 2_310_000n, "meridian-onchain": 1_870_000n, "keystone-liquidity": 2_050_000n };
+  const PRICE_TEXT = /"price"|2310000|1870000|2050000|sealedBids"\s*:\s*\{/;
+
+  const req = (method: string, path: string, body?: unknown) =>
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: { "x-forwarded-for": "198.51.100.9", "content-type": "application/json" },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+
+  it("no price is stored or returned before settlement; after it, only quoted providers' bids and the lowest bidder", async () => {
+    const h = harness({
+      bidPrices: BIDS,
+      // Keystone never quotes: it has no bid to reveal.
+      quoteFail: { "keystone-liquidity": { status: 503, body: { error: "provider_unavailable" } } },
+    });
+    const started = await liveRunStartResponse(req("POST", "/api/procurement/live-run"), { deps: h.deps });
+    const id = ((await started.clone().json()) as { run: LiveRun }).run.id;
+    const before: string[] = [await started.text()];
+    const seen = new Set<LiveRunPhase>();
+    let writesBeforeSettlement = 0;
+    for (let i = 0; i < 12; i++) {
+      writesBeforeSettlement = h.writes.length;
+      const res = await liveRunAdvanceResponse(req("POST", "/api/procurement/live-run/advance", { runId: id }), { deps: h.deps });
+      const text = await res.text();
+      const run = (JSON.parse(text) as { run: LiveRun }).run;
+      seen.add(run.phase);
+      if (run.phase === "delivering" || run.phase === "done") break;
+      before.push(text);
+      const byId = await liveRunByIdResponse(req("GET", `/x/${id}`), id, { deps: h.deps });
+      before.push(await byId.text());
+      const status = await liveRunStatusResponse(req("GET", "/api/procurement/live-run"), { deps: h.deps });
+      before.push(await status.text());
+      if (run.phase === "waiting") h.passTime(151);
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(["quoting", "waiting", "settling"]));
+    // Every response and every stored record before settlement: no bid, no price.
+    const stored = h.writes.slice(0, writesBeforeSettlement).join("\n");
+    expect(stored).toContain('"phase":"settling"');
+    expect([...before].join("\n")).not.toMatch(PRICE_TEXT);
+    expect(stored).not.toMatch(PRICE_TEXT);
+
+    const r = await adv(h, id);
+    expect(r.phase).toBe("done");
+    // Every record ever written in a phase before settlement carries no bid.
+    const records = h.writes.filter((w) => w.startsWith("{")).map((w) => JSON.parse(w) as LiveRun);
+    const unsettledRecords = records.filter((x) => x.phase !== "delivering" && x.phase !== "done");
+    expect(unsettledRecords.length).toBeGreaterThan(5);
+    for (const x of unsettledRecords) expect(JSON.stringify(x)).not.toMatch(PRICE_TEXT);
+    expect(r.sealedBids).toMatchObject({
+      bids: [
+        { providerId: "alphaflow-research", price: "2310000", quoted: true },
+        { providerId: "meridian-onchain", price: "1870000", quoted: true },
+      ],
+      lowestBidder: "meridian-onchain",
+    });
+    expect(r.sealedBids!.bids.some((b) => b.providerId === "keystone-liquidity")).toBe(false);
+    expect(r.deliveries.find((d) => d.status === "delivered")?.providerId).toBe(r.sealedBids!.lowestBidder);
+    const byId = await liveRunByIdResponse(req("GET", `/x/${id}`), id, { deps: h.deps });
+    expect(((await byId.json()) as { run: LiveRun }).run.sealedBids?.lowestBidder).toBe("meridian-onchain");
+  });
+
+  it("a cancelled run (never settled) reveals nothing", async () => {
+    const h = harness({
+      bidPrices: BIDS,
+      quoteFail: {
+        "alphaflow-research": { status: 503, body: { error: "x" } },
+        "keystone-liquidity": { status: 503, body: { error: "x" } },
+      },
+    });
+    const run = await startRun(h);
+    let r = await adv(h, run.id);
+    r = await adv(h, run.id);
+    h.passTime(151);
+    for (let i = 0; i < 4 && r.phase !== "cancelled"; i++) r = await adv(h, run.id);
+    expect(r.phase).toBe("cancelled");
+    expect(r.sealedBids ?? null).toBeNull();
+    expect(h.writes.join("\n")).not.toMatch(PRICE_TEXT);
+  });
+
+  it("publicLiveRun strips bids from a record in every non-settled phase (defence in depth)", async () => {
+    const h = harness({ bidPrices: BIDS });
+    const base = await startRun(h);
+    const bids = { bids: [{ providerId: "meridian-onchain", providerName: "M", price: "1870000", quoted: true as const }], lowestBidder: "meridian-onchain", revealedAt: "x" };
+    const unsettled: LiveRunPhase[] = ["opening", "quoting", "waiting", "settling", "cancelling", "failed", "cancelled"];
+    for (const phase of unsettled) {
+      const shown = publicLiveRun({ ...base, phase, sealedBids: bids });
+      const text = JSON.stringify({ run: shown });
+      expect(text).not.toMatch(PRICE_TEXT);
+      expect("sealedBids" in shown).toBe(false);
+    }
+    for (const phase of ["delivering", "done"] as const) {
+      expect(publicLiveRun({ ...base, phase, sealedBids: bids }).sealedBids).toEqual(bids);
+    }
+    expect(publicLiveRun(null)).toBeNull();
+  });
+
+  it("a missing price key leaves the bids unrevealed and the run goes on", async () => {
+    const h = harness();
+    h.deps = { ...h.deps, bidPrices: () => { throw new Error("no key"); } } as LiveRunDeps;
+    const svc = createLiveRunService(h.deps);
+    const run = await startRun({ ...h, svc });
+    let r = run;
+    for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+      r = (await svc.advance(run.id)).run!;
+      if (r.phase === "waiting") h.passTime(151);
+    }
+    expect(r.phase).toBe("done");
+    expect(r.outcome).toBe("delivered");
+    expect(r.sealedBids ?? null).toBeNull();
+  });
+
+  it("a run created before secret prices (no bidPricing) never gets bids revealed", async () => {
+    const h = harness({ bidPrices: BIDS });
+    const run = await startRun(h);
+    // Simulate an older stored record: drop the pricing marker.
+    const key = `stipend:live:run:v1:${run.id}`;
+    const stored = JSON.parse((await h.deps.kv.get(key))!) as Record<string, unknown>;
+    delete stored.bidPricing;
+    await h.deps.kv.set(key, JSON.stringify(stored), 3600);
+    let r = run;
+    for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+      r = await adv(h, run.id);
+      if (r.phase === "waiting") h.passTime(151);
+    }
+    expect(r.phase).toBe("done");
+    expect(r.sealedBids ?? null).toBeNull();
+  });
+
+  it("publishes no bids if the price key changed after the run quoted (fingerprint mismatch)", async () => {
+    let fp: string | null = "fp-1";
+    const h = harness({ bidPrices: BIDS, fingerprint: () => fp });
+    const run = await startRun(h);
+    expect(run.bidKeyFingerprint).toBe("fp-1");
+    let r = run;
+    for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+      if (r.phase === "settling") fp = "fp-2"; // key rotated between quoting and settlement
+      r = await adv(h, run.id);
+      if (r.phase === "waiting") h.passTime(151);
+    }
+    expect(r.phase).toBe("done");
+    expect(r.sealedBids ?? null).toBeNull();
+    expect(r.bidsWithheld).toBe("key_changed");
+    expect(r.outcome).toBe("delivered");
+  });
+
+  it("publishes no bids when the price key is unavailable at reveal or was at creation", async () => {
+    for (const [atStart, atReveal] of [["fp-1", null], [null, "fp-1"]] as const) {
+      let fp: string | null = atStart;
+      const h = harness({ bidPrices: BIDS, fingerprint: () => fp });
+      const run = await startRun(h);
+      fp = atReveal;
+      let r = run;
+      for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+        r = await adv(h, run.id);
+        if (r.phase === "waiting") h.passTime(151);
+      }
+      expect(r.sealedBids ?? null).toBeNull();
+      expect(r.bidsWithheld).toBe("key_unavailable");
+    }
+  });
+
+  it("lowestBidder ignores providers without a quote on chain", () => {
+    expect(lowestBidder([])).toBeNull();
+    expect(
+      lowestBidder([
+        { providerId: "a", price: "2000000", quoted: true },
+        { providerId: "b", price: "1600000", quoted: false },
+        { providerId: "c", price: "1700000", quoted: true },
+      ]),
+    ).toBe("c");
+  });
+});
+
+describe("live run: total gas", () => {
+  async function finish(h: ReturnType<typeof harness>): Promise<LiveRun> {
+    const run = await startRun(h);
+    let r = run;
+    for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+      r = await adv(h, run.id);
+      if (r.phase === "waiting") h.passTime(151);
+    }
+    expect(r.phase).toBe("done");
+    return r;
+  }
+
+  it("reads every receipt once when the run finishes and never again", async () => {
+    let reads = 0;
+    const h = harness({
+      gasUsed: async (hsh) => {
+        reads += 1;
+        return hsh === hash("open-1") ? 1_000_000n : hsh === hash("settle-1") ? 900_000n : 600_000n;
+      },
+    });
+    const r = await finish(h);
+    expect(r.gas).toMatchObject({ total: String(1_000_000 + 900_000 + 3 * 600_000) });
+    expect(r.gas!.txs.map((t) => t.kind)).toEqual(["open", "quote", "quote", "quote", "settle"]);
+    expect(r.gas!.txs.filter((t) => t.kind === "quote").map((t) => t.providerId)).toEqual(HOSTED_PROVIDERS.map((p) => p.id));
+    expect(reads).toBe(5);
+    const updatedAt = r.updatedAt;
+    await adv(h, r.id);
+    await adv(h, r.id);
+    expect(reads).toBe(5);
+    expect((await h.svc.loadRun(r.id))!.updatedAt).toBe(updatedAt);
+  });
+
+  it("tolerates RPC failure: gas stays null and is retried on later advances, at most MAX_GAS_ATTEMPTS times", async () => {
+    let calls = 0;
+    let failing = true;
+    const h = harness({
+      gasUsed: async () => {
+        calls += 1;
+        if (failing) throw new Error("rpc down");
+        return 100_000n;
+      },
+    });
+    const r = await finish(h);
+    expect(r.gas ?? null).toBeNull();
+    expect(r.gasAttempts).toBe(1);
+    expect(r.error).toBeNull();
+    const finishedAt = r.updatedAt;
+    let again = await adv(h, r.id);
+    expect(again.gasAttempts).toBe(2);
+    expect(again.gas ?? null).toBeNull();
+    expect(again.updatedAt).toBe(finishedAt); // the "took" time is not stretched by gas reads
+    failing = true;
+    again = await adv(h, r.id);
+    expect(again.gasAttempts).toBe(MAX_GAS_ATTEMPTS);
+    const before = calls;
+    failing = false;
+    again = await adv(h, r.id); // out of attempts: no more reads, no lease traffic
+    expect(calls).toBe(before);
+    expect(again.gas ?? null).toBeNull();
+  });
+
+  it("a later attempt succeeds after an RPC failure", async () => {
+    let failing = true;
+    const h = harness({
+      gasUsed: async () => {
+        if (failing) throw new Error("rpc down");
+        return 200_000n;
+      },
+    });
+    const r = await finish(h);
+    failing = false;
+    const again = await adv(h, r.id);
+    expect(again.gas?.total).toBe("1000000");
+    expect(again.gasAttempts).toBe(2);
+  });
+
+  it("is recorded for cancelled runs too (open, quotes, cancel), once", async () => {
+    let reads = 0;
+    const h = harness({
+      gasUsed: async () => {
+        reads += 1;
+        return 1_000n;
+      },
+      quoteFail: {
+        "alphaflow-research": { status: 503, body: { error: "x" } },
+        "keystone-liquidity": { status: 503, body: { error: "x" } },
+      },
+    });
+    const run = await startRun(h);
+    let r = await adv(h, run.id);
+    r = await adv(h, run.id);
+    h.passTime(151);
+    for (let i = 0; i < 4 && r.phase !== "cancelled"; i++) r = await adv(h, run.id);
+    expect(r.phase).toBe("cancelled");
+    expect(r.gas?.txs.map((t) => t.kind)).toEqual(["open", "quote", "cancel"]);
+    expect(r.gas?.total).toBe("3000");
+    expect(reads).toBe(3);
+    await adv(h, run.id);
+    expect(reads).toBe(3);
+  });
+
+  it("a cancelled run retries gas on later advances within the same bound", async () => {
+    let failing = true;
+    const h = harness({
+      gasUsed: async () => {
+        if (failing) throw new Error("rpc down");
+        return 10n;
+      },
+      quoteFail: {
+        "alphaflow-research": { status: 503, body: { error: "x" } },
+        "keystone-liquidity": { status: 503, body: { error: "x" } },
+      },
+    });
+    const run = await startRun(h);
+    let r = await adv(h, run.id);
+    r = await adv(h, run.id);
+    h.passTime(151);
+    for (let i = 0; i < 4 && r.phase !== "cancelled"; i++) r = await adv(h, run.id);
+    expect(r.phase).toBe("cancelled");
+    expect(r.gas ?? null).toBeNull();
+    const finishedAt = r.updatedAt;
+    failing = false;
+    r = await adv(h, run.id);
+    expect(r.gas?.total).toBe("30");
+    expect(r.gasAttempts).toBe(2);
+    expect(r.updatedAt).toBe(finishedAt);
+  });
+
+  it("failed runs record no gas", async () => {
+    let reads = 0;
+    const h = harness({
+      gasUsed: async () => {
+        reads += 1;
+        return 1n;
+      },
+    });
+    const run = await startRun(h);
+    // Force a failed run: a reverted open receipt.
+    const stored = JSON.parse((await h.deps.kv.get(`stipend:live:run:v1:${run.id}`))!) as LiveRun;
+    await h.deps.kv.set(`stipend:live:run:v1:${run.id}`, JSON.stringify({ ...stored, phase: "failed" }), 3600);
+    await adv(h, run.id);
+    expect(reads).toBe(0);
+  });
+});
+
+describe("live run: report signature can be verified from the run record", () => {
+  it("stores the public signed message, and the browser check recovers the seller", async () => {
+    const h = harness();
+    const winnerKey = privateKeyToAccount(`0x${"77".repeat(32)}`);
+    const nonce = hash("nonce");
+    const archivedRecord = (rfqId: string): StoredDeliveryRecord => ({
+      deliveryId: "d",
+      chainId: 97,
+      rfqAddress: ADDRESSES.rfq,
+      rfqId,
+      specHash: h.c.rfq.specHash,
+      seller: winnerKey.address,
+      payoutHandle: hash("payout"),
+      settlementTxHash: null,
+      report: { title: "Stablecoin flows", summary: "Synthetic summary.", findings: ["one", "two"] },
+      reportHash: h.reportHash,
+      deliveredAt: "x",
+      verificationMode: "provider_fhe_verified",
+      trustBoundary: "untrusted_supplier_data",
+      promptInjectionSuspected: false,
+      matchedSignals: [],
+      htmlTagsEscapedNotice: false,
+      attestation: { nonce, issuedAt: 1_900_000_000, expiresAt: 1_900_000_120, signature: "0x" as Hex },
+    });
+    let sig: Hex = "0x";
+    const deps: LiveRunDeps = {
+      ...h.deps,
+      async findDelivery(rfqId) {
+        const rec = archivedRecord(rfqId);
+        const typed = buildFulfillTypedData({
+          chainId: 97,
+          rfqAddress: ADDRESSES.rfq,
+          message: {
+            rfqId: BigInt(rfqId),
+            specHash: rec.specHash,
+            seller: rec.seller,
+            payoutHandle: rec.payoutHandle,
+            settlementTxHash: zeroHash,
+            reportHash: rec.reportHash,
+            nonce,
+            issuedAt: 1_900_000_000n,
+            expiresAt: 1_900_000_120n,
+          },
+        });
+        sig = await winnerKey.signTypedData(typed);
+        return { ...rec, attestation: { ...rec.attestation, signature: sig } };
+      },
+    };
+    // The fake's winning seller address is the hosted one; the archive record's seller must match the delivering seller.
+    const svc = createLiveRunService({ ...deps, findDelivery: async (rfqId, seller) => ({ ...(await deps.findDelivery(rfqId, seller))!, seller }) });
+    const run = await startRun({ ...h, svc });
+    let r = run;
+    for (let i = 0; i < 8 && r.phase !== "done"; i++) {
+      r = (await svc.advance(run.id)).run!;
+      if (r.phase === "waiting") h.passTime(151);
+    }
+    expect(r.report?.attestation).toMatchObject({ rfqId: "7", seller: WINNER.sellerAddress, settlementTxHash: zeroHash, nonce, reportHash: h.reportHash });
+    // The stored message names the hosted seller, but another key signed a different message: explicit failure.
+    const expected = { chainId: r.chainId, rfqAddress: r.rfqAddress, rfqId: r.rfqId!, specHash: r.specHash };
+    expect(await verifyReportSignature(r.report!, expected)).toMatchObject({ ok: false, reason: "wrong_signer" });
+    // Same record with the signer as the seller: passes.
+    const asSigner = { ...r.report!, seller: winnerKey.address, attestation: { ...r.report!.attestation!, seller: winnerKey.address } };
+    expect(await verifyReportSignature(asSigner, expected)).toEqual({ ok: true, signer: winnerKey.address });
+    // The same valid signature does not pass for another run's RFQ.
+    expect(await verifyReportSignature(asSigner, { ...expected, rfqId: "8" })).toMatchObject({ ok: false, reason: "wrong_rfq" });
   });
 });

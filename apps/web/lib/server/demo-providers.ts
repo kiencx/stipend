@@ -24,20 +24,20 @@ import { bscTestnet, createStipendRfqSeller, recoverRfqTransaction } from "@stip
 import type { FheClient, StipendRfqSeller } from "@stipend-protocol/sdk";
 import { DEFAULT_DEMO_PROVIDER_PROFILES, createDemoProvider } from "@stipend-protocol/mcp/providers";
 import type { DemoProviderInstance, ProviderJournalStore } from "@stipend-protocol/mcp/providers";
-import { ADDRESSES } from "../config";
+import { ADDRESSES, CHAIN_ID } from "../config";
 import { RPC_URL } from "../endpoints";
 import { buildFulfillTypedData, canonicalizeDeliveryReport } from "../rfq/delivery-protocol";
 import { idempotentSends } from "../transport";
 import { RPC_FALLBACK_URLS } from "../endpoints";
 import { fulfillDeliveryRequest } from "./delivery-service";
+import { ProviderPriceConfigError, priceKeyFingerprint, providerPriceKey, sealedBidPrices } from "./provider-prices";
+import type { SealedBidRfq } from "./provider-prices";
 
 export interface HostedProviderConfig {
   readonly id: string;
   readonly sellerAddress: Address;
   /** Environment variables tried in order for this seller's key (names only; the derived address must match). */
   readonly keyEnv: readonly string[];
-  /** This provider's private price, in token base units (6 decimals). Never returned or logged. */
-  readonly price: bigint;
 }
 
 export const HOSTED_PROVIDERS: readonly HostedProviderConfig[] = [
@@ -48,19 +48,16 @@ export const HOSTED_PROVIDERS: readonly HostedProviderConfig[] = [
     // from the merchant wallet (it only verifies and decrypts); a transaction sent from it elsewhere (e.g. the seller
     // portal) while a quote attempt is unresolved keeps that attempt fail-closed (quote_tx_unknown) for that RFQ.
     keyEnv: ["STIPEND_PROVIDER_ALPHAFLOW_KEY", "MERCHANT_PRIVATE_KEY"],
-    price: 3_100_000n,
   },
   {
     id: "meridian-onchain",
     sellerAddress: "0x6bEfDc670E25466205104d1a6397370C9241e090",
     keyEnv: ["STIPEND_PROVIDER_MERIDIAN_KEY"],
-    price: 2_400_000n,
   },
   {
     id: "keystone-liquidity",
     sellerAddress: "0x033026ffDb6C488eDe7afdF85A9b761b74D08115",
     keyEnv: ["STIPEND_PROVIDER_KEYSTONE_KEY"],
-    price: 2_750_000n,
   },
 ];
 
@@ -69,6 +66,43 @@ export class ProviderConfigError extends Error {
     super(message);
     this.name = "ProviderConfigError";
   }
+}
+
+/**
+ * The hosted providers' secret bids for one RFQ (token base units), computed jointly so they are pairwise distinct and
+ * stable per RFQ. Prices are no longer constants in the code: see provider-prices.ts (range, secret, why). `authToken` is
+ * the fallback source of the price key when STIPEND_PROVIDER_PRICE_SECRET is unset. Never log or return these before the
+ * RFQ is settled. Throws ProviderConfigError when no price key can be built.
+ */
+export function hostedBidPrices(rfq: SealedBidRfq, authToken: string | null | undefined): Map<string, bigint> {
+  let key: Buffer;
+  try {
+    key = providerPriceKey(authToken);
+  } catch (e) {
+    if (e instanceof ProviderPriceConfigError) throw new ProviderConfigError(e.message);
+    throw e;
+  }
+  return sealedBidPrices(
+    key,
+    rfq,
+    HOSTED_PROVIDERS.map((p) => p.id),
+  );
+}
+
+/** Fingerprint of the current price key (non-secret), or null when no price key can be built. */
+export function hostedBidKeyFingerprint(authToken: string | null | undefined): string | null {
+  try {
+    return priceKeyFingerprint(providerPriceKey(authToken));
+  } catch {
+    return null;
+  }
+}
+
+/** This provider's secret bid for one RFQ on the hosted RFQ contract. */
+export function hostedBidPrice(providerId: string, rfqId: string, authToken: string | null | undefined): bigint {
+  const price = hostedBidPrices({ chainId: CHAIN_ID, rfqAddress: ADDRESSES.rfq, rfqId }, authToken).get(providerId);
+  if (price === undefined) throw new ProviderConfigError(`Unknown provider ${providerId}.`);
+  return price;
 }
 
 export function hostedProviderConfig(id: string): HostedProviderConfig | undefined {
@@ -213,6 +247,8 @@ export interface HostedProviderDeps {
   readonly nowSeconds?: () => number;
   /** Test seam: overrides ARCHIVE_DEADLINE_MS. */
   readonly archiveDeadlineMs?: number;
+  /** Fallback source of the price key (the route's effective provider token); defaults to STIPEND_PROVIDER_AUTH_TOKEN. */
+  readonly authToken?: string | null;
 }
 
 /**
@@ -232,7 +268,9 @@ export function buildHostedProvider(
   return createDemoProvider({
     profile: { id: profile.id, name: profile.name, specialty: profile.specialty, serviceTitle: profile.serviceTitle },
     seller: runtime.seller,
-    quoteAmount: cfg.price,
+    // Secret per-RFQ price (deterministic, so a retried or recovered quote submits the same amount). The provider only
+    // operates on CHAIN_ID / ADDRESSES.rfq (createDemoProvider refuses any other), so the price is keyed on those.
+    quoteAmount: (req) => hostedBidPrice(cfg.id, req.rfqId, deps.authToken !== undefined ? deps.authToken : providerAuthToken()),
     journalStore,
     pendingNonce: () => runtime.pendingNonce(),
     recoverTx: (txHash) => recoverRfqTransaction(runtime.publicClient, txHash, ADDRESSES.rfq, ADDRESSES.stipend),
