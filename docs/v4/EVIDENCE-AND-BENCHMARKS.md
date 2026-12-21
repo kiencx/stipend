@@ -106,3 +106,22 @@ browser with no wallet. Run record: https://stipend-theta.vercel.app/procurement
 | Delivery | Meridian delivered (HTTP 200, `provider_fhe_verified`); AlphaFlow and Keystone answered 402 `zero_payout` |
 | Report hash | `0xb0437166ea40337b07d5f821c5c55a3dbbecee5a451e8c0cade946a3bce8be8d` |
 | Duration | 2 min 53 s from click to signed report |
+
+### RFQ #9: the run in the demo video (21 Dec 2026)
+
+Recorded from a browser with no wallet for the V4 video (https://youtu.be/xypX822GkJs, from 2:02). Run record:
+https://stipend-theta.vercel.app/procurement?run=ALVzg6K7Q7E9. Receipts re-read from the public BSC testnet RPC; all
+five transactions are to StipendRFQ `0xD8505C19…898D` with status 1.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Open RFQ #9 | [`0xc944ab87…`](https://testnet.bscscan.com/tx/0xc944ab87037f19c35a70ae139785f22d0bf32634351c00891b7ff59e6009f715) | 149765019 | 351,749 |
+| Quote · AlphaFlow | [`0xae55131b…`](https://testnet.bscscan.com/tx/0xae55131b49b16b49dcf3c6782262b4fd95708a8ec995d41355f548398bca2e0a) | 149765151 | 356,819 |
+| Quote · Meridian | [`0x153b4852…`](https://testnet.bscscan.com/tx/0x153b485258cbdc70c2eaa6046e3db524b2117623df498eb1b8305041479494bd) | 149765153 | 359,262 |
+| Quote · Keystone | [`0xff5c7632…`](https://testnet.bscscan.com/tx/0xff5c7632c8c29101c53e0f7b7e3a02ab5eed01cc6e57838fd68201281496c31e) | 149765153 | 361,607 |
+| Settle | [`0xc55b7a46…`](https://testnet.bscscan.com/tx/0xc55b7a46ea6227a5fe90213534c7f3a6b505012319749f2f018cc3302eddb3e0) | 149765370 | 2,382,528 |
+| **Total** | 5 transactions | | **3,811,965** |
+
+Delivery: Meridian delivered (HTTP 200, `provider_fhe_verified`); AlphaFlow and Keystone answered 402 `zero_payout`.
+Report hash `0x5e67165cddc193b218e0d74bfca7da8a1456558ee119f3ca50dba2d8f954023a`. 2 min 54 s from click to signed
+report. Quote transaction links came from `QuoteSubmitted` logs, as added after RFQ #7.
