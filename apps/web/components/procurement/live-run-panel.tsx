@@ -384,6 +384,8 @@ function RunView({
                     <span className="inline-flex items-center gap-1 text-moss">
                       <SealGlyph className="size-3" /> sealed quote submitted
                     </span>
+                  ) : q.status === "error" && q.error === "provider_busy" && (run.phase === "quoting" || run.phase === "waiting") ? (
+                    <span>submitting… (checked on chain when bidding closes)</span>
                   ) : q.status === "error" ? (
                     <span className="text-seal-ink">no quote ({q.error ?? "error"})</span>
                   ) : (

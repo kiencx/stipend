@@ -216,6 +216,8 @@ function harness(o: Options = {}) {
       pendingNonce: async () => c.nonce,
       receiptStatus: async (h) => c.receipts.get(h) ?? "pending",
       findOpenTx: async (_ref, rfqId) => (rfqId === 7n ? hash("open-1") : null),
+      findQuoteTxs: async (rfqId) =>
+        rfqId === 7n ? Object.fromEntries(HOSTED_PROVIDERS.map((p) => [p.sellerAddress.toLowerCase(), hash(`quote-log-${p.id}`)])) : {},
     },
     callProvider,
     findDelivery: async (_rfqId: string, seller: Address) =>
@@ -731,6 +733,8 @@ describe("live run: review regressions", () => {
       ["error", "no_quote_on_chain"],
       ["submitted", null],
     ]);
+    // Quotes whose HTTP answer was lost are linked from their QuoteSubmitted logs; a seller with no quote gets none.
+    expect(r.quotes.map((q) => q.txHash)).toEqual([hash(`quote-log-${HOSTED_PROVIDERS[0]!.id}`), null, hash(`quote-log-${HOSTED_PROVIDERS[2]!.id}`)]);
     expect(r.phase).toBe("settling");
     r = await adv(h, run.id);
     expect(r.phase).toBe("delivering");

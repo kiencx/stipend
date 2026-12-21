@@ -226,6 +226,8 @@ export interface LiveRunChain {
   receiptStatus(hash: Hex): Promise<"success" | "reverted" | "pending">;
   /** Hash of the RfqOpened transaction for `orderRef` (indexed), when the open landed but its hash was not saved. */
   findOpenTx?(orderRef: Hex, rfqId: bigint, createdAtSeconds: number): Promise<Hex | null>;
+  /** Latest QuoteSubmitted tx per seller (lowercase address) for `rfqId`, to link quotes whose HTTP answer was lost. */
+  findQuoteTxs?(rfqId: bigint, createdAtSeconds: number): Promise<Record<string, Hex>>;
 }
 
 export interface ProviderCallResult {
@@ -849,12 +851,24 @@ export function createLiveRunService(deps: LiveRunDeps) {
     }
   }
 
+  /** Links quotes that landed on chain but whose tx hash never came back over HTTP (budget cut, kill, provider_busy). */
+  async function fillQuoteTxs(run: LiveRun): Promise<void> {
+    if (!deps.chain.findQuoteTxs || !run.quotes.some((q) => q.status === "submitted" && !q.txHash)) return;
+    const found = await deps.chain
+      .findQuoteTxs(BigInt(run.rfqId!), Math.floor(Date.parse(run.createdAt) / 1000))
+      .catch(() => ({}) as Record<string, Hex>);
+    for (const q of run.quotes) {
+      if (q.status === "submitted" && !q.txHash) q.txHash = found[q.seller.toLowerCase()] ?? null;
+    }
+  }
+
   async function stepWait(run: LiveRun): Promise<boolean> {
     const chainNow = await deps.chain.blockTimestamp();
     run.chainTime = chainNow;
     if (chainNow < (run.deadline ?? 0)) return false; // bidding still open: nothing to do (not persisted)
     const rfq = await deps.operator().getRfq(BigInt(run.rfqId!));
     reconcileQuotes(run, rfq);
+    await fillQuoteTxs(run);
     if (rfq.status === "settled") run.phase = "delivering";
     else if (rfq.status === "cancelled") finishCancelled(run, run.cancelReason ?? "cancelled_on_chain");
     else if (rfq.quoteCount < Math.max(2, rfq.effectiveQuorum)) startCancel(run, "insufficient_quotes");
@@ -1239,6 +1253,32 @@ function operatorRuntime(key: Hex) {
       const hit = logs.find((l) => (l.args as { rfqId?: bigint }).rfqId === rfqId);
       return hit?.transactionHash ?? null;
     },
+    async findQuoteTxs(rfqId, createdAtSeconds) {
+      const latestBlock = await publicClient.getBlock({ blockTag: "latest" });
+      const sampleNumber = latestBlock.number > 1_000n ? latestBlock.number - 1_000n : 0n;
+      const sample = await publicClient.getBlock({ blockNumber: sampleNumber });
+      const { fromBlock, toBlock } = openLogWindow({
+        latestBlock: latestBlock.number,
+        latestTimestamp: Number(latestBlock.timestamp),
+        sampleBlock: sample.number,
+        sampleTimestamp: Number(sample.timestamp),
+        createdAtSeconds,
+      });
+      const logs = await publicClient.getContractEvents({
+        address: ADDRESSES.rfq,
+        abi: stipendRfqAbi,
+        eventName: "QuoteSubmitted",
+        args: { rfqId },
+        fromBlock,
+        toBlock,
+      });
+      const out: Record<string, Hex> = {};
+      for (const l of logs) {
+        const seller = (l.args as { seller?: Address }).seller;
+        if (seller && l.transactionHash) out[seller.toLowerCase()] = l.transactionHash; // later logs (replacements) win
+      }
+      return out;
+    },
   };
   g.__stipendLiveRunOperator = { address: account.address, operator, chain };
   return g.__stipendLiveRunOperator;
@@ -1311,6 +1351,7 @@ export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: t
       pendingNonce: () => runtime().chain.pendingNonce(),
       receiptStatus: (hash) => runtime().chain.receiptStatus(hash),
       findOpenTx: (orderRef, rfqId, createdAt) => runtime().chain.findOpenTx!(orderRef, rfqId, createdAt),
+      findQuoteTxs: (rfqId, createdAt) => runtime().chain.findQuoteTxs!(rfqId, createdAt),
     },
     callProvider: (id, path, body) => callHostedProvider(config.authToken, id, path, body),
     findDelivery: (rfqId, seller) => getDeliveryStore().getRecord(CHAIN_ID, ADDRESSES.rfq, rfqId, seller),

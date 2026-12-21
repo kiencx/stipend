@@ -101,7 +101,7 @@ browser with no wallet. Run record: https://stipend-theta.vercel.app/procurement
 | Live-run operator | `0xb05E7B95b900d1C73777a37EB5c81A5F706Cf637` (set with `setOperator`, tx [`0x3975b19d…`](https://testnet.bscscan.com/tx/0x3975b19d53fb9706432de44dd12a630933cb6a8d4973d984d83642851d12ce9e)) |
 | Allowance | #17 bound to StipendRFQ, tx [`0x3b9ad95d…`](https://testnet.bscscan.com/tx/0x3b9ad95ddb1ef86a10914ca5e007f6956dd22b8a8a7d8436d4c77bf39bd48a84) |
 | Open RFQ #7 | [`0x53221580…`](https://testnet.bscscan.com/tx/0x53221580fcae3d5d7724bed74dd650671b7f3a04825ddd27d512070329812973), block 149735047, status 1 |
-| Quotes | 3 of 3 recorded on chain (read from `getRfq` seller states) |
+| Quotes | 3 of 3 recorded on chain, block 149735178–9: AlphaFlow [`0xa633c6c9…`](https://testnet.bscscan.com/tx/0xa633c6c9ed7febfa86516a30ea8e886f4282b5cfb6ed42c2d7a1625cd79ba579), Meridian [`0x79aa27d8…`](https://testnet.bscscan.com/tx/0x79aa27d85c389344ccf1276681257d0a0c48176079dbf2223f3d2b04531dca5c), Keystone [`0x0d60948a…`](https://testnet.bscscan.com/tx/0x0d60948af0cd893b09e96c85aefac78428d8c850a8d6573490f4705e9fa09324). Their HTTP answers ran past the 40 s step budget on a cold start, so the run read them from chain; later runs link them from `QuoteSubmitted` logs |
 | Settle | [`0xb769fa46…`](https://testnet.bscscan.com/tx/0xb769fa469254b6af9637bb3f4cbc58d8da51b7c55b17a52d7ddfad1bf1a1252e), block 149735397, 2,382,528 gas, status 1 |
 | Delivery | Meridian delivered (HTTP 200, `provider_fhe_verified`); AlphaFlow and Keystone answered 402 `zero_payout` |
 | Report hash | `0xb0437166ea40337b07d5f821c5c55a3dbbecee5a451e8c0cade946a3bce8be8d` |
