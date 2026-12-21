@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { VerifiedPayment } from "@stipend/sdk";
+import type { VerifiedPayment } from "@stipend-protocol/sdk";
 import { deliver } from "@/lib/server/merchant";
 
 const payment = (over: Partial<VerifiedPayment> = {}): VerifiedPayment =>

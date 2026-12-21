@@ -14,13 +14,13 @@
 import { useState } from "react";
 import { isAddressEqual, zeroHash } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
-import { ContractRevertError, StipendError, assessRfqLifecycle } from "@stipend/sdk";
+import { ContractRevertError, StipendError, assessRfqLifecycle } from "@stipend-protocol/sdk";
 import type {
   AllowanceInfo,
   OwnerDecryptedRfqResult,
   RfqContractState,
   RfqPublicRecord,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import { CHAIN_ID, TOKEN_SYMBOL } from "@/lib/config";
 import { errorMessage, formatDate, formatToken, relativeTime, shortHex } from "@/lib/format";
 import { withDecryptSteps } from "@/lib/owner-session";

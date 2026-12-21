@@ -3,7 +3,7 @@
 // mine / decrypt phase shows its own state.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { FheClient, StipendOwner } from "@stipend/sdk";
+import type { FheClient, StipendOwner } from "@stipend-protocol/sdk";
 import type { Hex, WalletClient } from "viem";
 import { publicClient } from "./chain";
 import { fheFor, onPermit } from "./fhe-runtime";
@@ -36,7 +36,7 @@ export async function ownerFhe(walletClient: WalletClient): Promise<FheClient> {
 }
 
 export async function ownerClient(walletClient: WalletClient, ctl?: RunControl, what?: string): Promise<StipendOwner> {
-  const [{ createStipendOwner }, fhe] = await Promise.all([import("@stipend/sdk"), ownerFhe(walletClient)]);
+  const [{ createStipendOwner }, fhe] = await Promise.all([import("@stipend-protocol/sdk"), ownerFhe(walletClient)]);
   return createStipendOwner({ publicClient: publicClient(), walletClient: trackedWallet(walletClient, ctl, what), fhe });
 }
 

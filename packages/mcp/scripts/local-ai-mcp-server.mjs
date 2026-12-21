@@ -5,7 +5,7 @@
  * Boots:
  * - Three real independent local HTTP demo provider servers (`startDemoProviderServer` on 127.0.0.1:0)
  * - A faithful local simulated FHE StipendRFQ + Stipend V3 chain (zero live chain-97 txs, zero `.env` keys)
- * - The exact production `@stipend/mcp` stdio server (`buildRfqServer` + `createRfqTools`)
+ * - The exact production `@stipend-protocol/mcp` stdio server (`buildRfqServer` + `createRfqTools`)
  *
  * Supports scenario presets via `STIPEND_DEMO_SCENARIO`:
  * - `first_price_paid` (default): quotes 3.10 / 2.40 / 2.75 under 5.00 encrypted cap; Seller 1 (Meridian) wins and delivers.
@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { isAddressEqual, keccak256, toBytes, zeroHash } from "viem";
-import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend/sdk";
+import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend-protocol/sdk";
 import {
   DEFAULT_DEMO_PROVIDER_PROFILES,
   SecretRegistry,

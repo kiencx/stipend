@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "@stipend/sdk";
+import { confidentialTokenAbi, stipendAbi, stipendFaucetAbi } from "@stipend-protocol/sdk";
 import { CONTRACT_ERRORS, contractErrorMessage, currentPeriodPhrase, errorMessage, formatBnb, formatDate, formatDuration, formatMs, formatToken, parseTokenInput, perPeriodPhrase, periodLabel, relativeTime, shortHex, tokenInputError } from "@/lib/format";
 
 describe("format", () => {

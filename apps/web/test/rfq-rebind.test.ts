@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Address } from "viem";
-import { assessAllowanceRebindImpact } from "@stipend/sdk";
+import { assessAllowanceRebindImpact } from "@stipend-protocol/sdk";
 import {
   visibleRecoveryCheckpoint,
   canConfirmRebind,

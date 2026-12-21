@@ -1,7 +1,7 @@
 /**
  * Phase 6 — Complete End-to-End AI Procurement Validation Matrix (Scenarios A–J).
  *
- * Executes ALL 10 required scenarios (Section 12 of V4 Handoff) through the real `@stipend/mcp` protocol
+ * Executes ALL 10 required scenarios (Section 12 of V4 Handoff) through the real `@stipend-protocol/mcp` protocol
  * (`McpServer` + `InMemoryTransport` + `@modelcontextprotocol/client`) and three independent local HTTP demo
  * provider servers (`startDemoProviderServer` on 127.0.0.1), verifying:
  *   A — Successful first-price procurement (default)
@@ -28,7 +28,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { isAddressEqual, keccak256, toBytes, zeroHash } from "viem";
 import type { Address, Hex, TransactionReceipt } from "viem";
-import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend/sdk";
+import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend-protocol/sdk";
 import type {
   AllowanceInfo,
   OpenRfqParams,
@@ -37,7 +37,7 @@ import type {
   RfqPublicRecord,
   StipendRfqSeller,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import {
   DEFAULT_DEMO_PROVIDER_PROFILES,
   SecretRegistry,

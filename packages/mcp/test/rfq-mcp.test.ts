@@ -8,7 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { isAddressEqual, keccak256, toBytes, zeroHash } from "viem";
 import type { Address, Hex, TransactionReceipt } from "viem";
-import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend/sdk";
+import { RfqPricing, RfqStatus, StipendError, deployment, stipendRfqBuildMetadata } from "@stipend-protocol/sdk";
 import type {
   AllowanceInfo,
   OpenRfqParams,
@@ -17,7 +17,7 @@ import type {
   RfqPublicRecord,
   StipendRfqSeller,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import { ConfigurationError, loadOptionalRfqConfig, loadRfqStandaloneConfig } from "../src/config.js";
 import {
   DEFAULT_DEMO_PROVIDER_PROFILES,
@@ -938,7 +938,7 @@ describe("MCP confidential AI procurement end-to-end", () => {
       recoverTx: async (h) => (h === `0x${"aa".repeat(32)}` ? customRecovery : origRecover(h)),
     };
 
-    const { hashRfqSpec, orderRefOf } = await import("@stipend/sdk");
+    const { hashRfqSpec, orderRefOf } = await import("@stipend-protocol/sdk");
     const ordRef = orderRefOf("state-machine-order");
     const spec = hashRfqSpec("State machine spec");
     writeFileSync(
@@ -1206,7 +1206,7 @@ describe("MCP confidential AI procurement end-to-end", () => {
     const providers = await startThreeProviders(chain, [2_000_000n, 2_500_000n, 3_000_000n]);
     const dir = mkdtempSync(join(tmpdir(), "stipend-rfq-matrix-"));
     cleanupDirs.push(dir);
-    const { hashRfqSpec, orderRefOf } = await import("@stipend/sdk");
+    const { hashRfqSpec, orderRefOf } = await import("@stipend-protocol/sdk");
 
     // 1. Journal strictness: wrong version, malformed quoteTxs (null), numeric rfqId, and prototype provider ID.
     const badVer = join(dir, "bad-ver.json");
@@ -1688,7 +1688,7 @@ describe("MCP confidential AI procurement end-to-end", () => {
 
     // Production createRfqOperatorPort wires real verifyStipendRfqDeployment() and rejects unverified bytecode.
     const { createRfqOperatorPort } = await import("../src/rfq-tools.js");
-    const { createStipendRfqOperator } = await import("@stipend/sdk");
+    const { createStipendRfqOperator } = await import("@stipend-protocol/sdk");
     const { privateKeyToAccount } = await import("viem/accounts");
     const opAcct = privateKeyToAccount(`0x${"22".repeat(32)}`);
     const fakePc = {

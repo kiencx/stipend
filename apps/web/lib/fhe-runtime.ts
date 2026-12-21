@@ -5,7 +5,7 @@
 // (it signs that account's decryption permits). Sharing the relayer means the FHE key and the WASM are loaded once.
 // Decrypted values live only in the FHE clients' in-memory storage and in React state; `forgetAccounts` drops the
 // clients of accounts that are no longer in use (wallet change).
-import type { FheClient } from "@stipend/sdk";
+import type { FheClient } from "@stipend-protocol/sdk";
 import type { PublicClient, WalletClient } from "viem";
 import { RPC_URL } from "./endpoints";
 
@@ -39,15 +39,15 @@ export const fheStore = {
 };
 
 type Modules = {
-  createZamaFhe: typeof import("@stipend/sdk").createZamaFhe;
-  relayer: Parameters<typeof import("@stipend/sdk").createZamaFhe>[0]["relayer"];
+  createZamaFhe: typeof import("@stipend-protocol/sdk").createZamaFhe;
+  relayer: Parameters<typeof import("@stipend-protocol/sdk").createZamaFhe>[0]["relayer"];
 };
 let modules: Promise<Modules> | undefined;
 
 /** Loads the SDK (WASM is embedded in this chunk, ~3 MB gzipped) and builds one shared web relayer. */
 function loadModules(): Promise<Modules> {
   modules ??= (async () => {
-    const [{ createZamaFhe }, { web }] = await Promise.all([import("@stipend/sdk"), import("@stipend/sdk/web")]);
+    const [{ createZamaFhe }, { web }] = await Promise.all([import("@stipend-protocol/sdk"), import("@stipend-protocol/sdk/web")]);
     // `createRelayer` is how the Zama SDK instantiates a relayer from its config (not part of the public type). Memoize
     // it so every FHE client of the page shares one relayer; if the shape ever changes, fall back to one per client.
     const base = web() as ReturnType<typeof web> & { createRelayer?: (...a: unknown[]) => unknown };

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { getAddress, isAddress, isHex } from "viem";
 import type { Address, Hex } from "viem";
-import { DEFAULT_RPC_URL, toBaseUnits } from "@stipend/sdk";
+import { DEFAULT_RPC_URL, toBaseUnits } from "@stipend-protocol/sdk";
 import type { ConfiguredProcurementProvider, RfqMcpConfig } from "./rfq-tools.js";
 
 export interface McpConfig {

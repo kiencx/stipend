@@ -1,7 +1,11 @@
-# @stipend/mcp
+# @stipend-protocol/mcp
+
+## Run from npm
+
+Use Node.js 22.12+ and dedicated testnet wallets only. Configure the environment below for either RFQ or HTTP 402 mode before starting. Run `npx --yes @stipend-protocol/mcp@0.1.0` as a stdio server. Missing configuration stops startup. Never paste keys into chat. Hosted demo providers require separate authorization. Commands using pnpm and repository paths below are for source checkouts.
 
 An MCP server (stdio) that lets an AI agent pay for HTTP 402 resources from its **encrypted Stipend allowance** on BNB
-Smart Chain testnet (chain 97). Built on `@stipend/sdk`'s agent API and the official MCP TypeScript SDK v2
+Smart Chain testnet (chain 97). Built on `@stipend-protocol/sdk`'s agent API and the official MCP TypeScript SDK v2
 (`@modelcontextprotocol/server` 2.5.0).
 
 The allowance's caps are encrypted on chain: the agent cannot read them, a payment over a cap moves 0, and the merchant
@@ -58,7 +62,7 @@ Payments are real testnet transactions. The agent needs a little tBNB for gas (a
 | `STIPEND_ALLOWED_ORIGINS` | no (recommended) | Comma-separated origins the tools may call. Unset: any public URL; local and private hosts refused. |
 | `STIPEND_RPC_URL` | no | Chain-97 RPC. Default `https://bsc-testnet-rpc.publicnode.com`. |
 
-Create the allowance in the web app's owner console (or with `@stipend/sdk`'s `createStipendOwner`) for the agent's
+Create the allowance in the web app's owner console (or with `@stipend-protocol/sdk`'s `createStipendOwner`) for the agent's
 address, and forward it a little tBNB.
 
 ## Connecting an MCP client
@@ -69,7 +73,7 @@ environment variables above. Two common hosts are shown below.
 ### Claude Code
 
 ```sh
-pnpm install && pnpm build && pnpm --filter @stipend/mcp build
+pnpm install && pnpm build && pnpm --filter @stipend-protocol/mcp build
 
 claude mcp add stipend \
   --env STIPEND_AGENT_PRIVATE_KEY=0x... \
@@ -110,9 +114,9 @@ price you paid and the transaction."
 ## Tests
 
 ```sh
-pnpm --filter @stipend/mcp test     # unit tests with a mocked agent, the three tools through an in-memory MCP client, and the
+pnpm --filter @stipend-protocol/mcp test     # unit tests with a mocked agent, the three tools through an in-memory MCP client, and the
                                     # redirect / proof-binding guardrails with the real SDK agent against local HTTP servers
-pnpm --filter @stipend/mcp build && node packages/mcp/scripts/live-run.mjs   # live, chain 97: a scripted MCP client buys
+pnpm --filter @stipend-protocol/mcp build && node packages/mcp/scripts/live-run.mjs   # live, chain 97: a scripted MCP client buys
                                                                              # the demo merchant's quote (spends gas)
 ```
 
@@ -120,7 +124,7 @@ The live run's record is in [`docs/leak-lab-mcp.md`](../../docs/leak-lab-mcp.md)
 
 ## Stipend V4 — Confidential AI Procurement (Sealed RFQ)
 
-When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are set, `@stipend/mcp` exposes seven narrowly scoped procurement tools (either standalone via `STIPEND_OPERATOR_PRIVATE_KEY` or alongside the three V3 tools):
+When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are set, `@stipend-protocol/mcp` exposes seven narrowly scoped procurement tools (either standalone via `STIPEND_OPERATOR_PRIVATE_KEY` or alongside the three V3 tools):
 
 | Tool | What it does |
 |---|---|
@@ -147,3 +151,6 @@ When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are set, `@stipend
 - **Operator-only key:** The MCP server refuses to execute RFQ writes if configured with the contract owner's key or a configured seller's key. The operator has zero FHE ACL grants on quotes, winner flags, spending caps, escrow receipts, or payouts.
 - **Untrusted supplier content:** All delivered reports are isolated as passive data (`trustBoundary: "untrusted_supplier_data"`) and never treated as tool instructions.
 - **Local demo providers (`providers.ts`):** `createDemoProvider` and `startDemoProviderServer` implement three locally controlled demo providers (AlphaFlow Research, Meridian Onchain Desk, Keystone Liquidity Labs) for end-to-end testing and demonstration. They are not independent commercial vendors.
+## Compatibility notes for 0.1.0
+
+The project uses TypeScript strict mode with `skipLibCheck: true`. Checking dependency declarations with TypeScript 5.9.3 reports errors in @zama-fhe/sdk 3.9.2, including a missing `operation` property even with its optional ethers and TanStack peers installed. This affects declaration checking. The Stipend client and MCP server run as ES modules.

@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { keccak256, toBytes, zeroHash } from "viem";
 import type { Address, Hex, TransactionReceipt } from "viem";
-import { ConfigError, ContractRevertError, RfqPricing, RfqStatus, StipendError, deployment, hashRfqSpec, stipendRfqBuildMetadata } from "@stipend/sdk";
-import type { AllowanceInfo, RfqPublicRecord, StipendRfqSeller, TxReceiptRecovery } from "@stipend/sdk";
+import { ConfigError, ContractRevertError, RfqPricing, RfqStatus, StipendError, deployment, hashRfqSpec, stipendRfqBuildMetadata } from "@stipend-protocol/sdk";
+import type { AllowanceInfo, RfqPublicRecord, StipendRfqSeller, TxReceiptRecovery } from "@stipend-protocol/sdk";
 import {
   DEFAULT_DEMO_PROVIDER_PROFILES,
   ProviderRequestError,

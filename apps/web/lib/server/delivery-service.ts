@@ -28,8 +28,8 @@ import {
   getRfqRecord,
   stipendRfqAbi,
   verifyStipendRfqDeployment,
-} from "@stipend/sdk";
-import type { RfqContractState, RfqContractVerification, RfqPublicRecord } from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
+import type { RfqContractState, RfqContractVerification, RfqPublicRecord } from "@stipend-protocol/sdk";
 import { CHAIN_ID } from "../config";
 import { RPC_URL } from "../endpoints";
 import { chainTransport } from "../transport";

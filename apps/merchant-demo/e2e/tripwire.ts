@@ -29,8 +29,8 @@ import {
   DEFAULT_RPC_URL,
   deployment,
   toBaseUnits,
-} from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
+} from "@stipend-protocol/sdk";
+import { createNodeFhe } from "@stipend-protocol/sdk/node";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "../../..");

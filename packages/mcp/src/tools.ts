@@ -1,8 +1,8 @@
 // The three tools, as plain functions over an agent port (the SDK agent in production, a fake in tests). They never
 // return the agent key or an invoice secret (see redact.ts) and never raise the configured price limit.
 import type { Address, Hex } from "viem";
-import { ALLOWANCE_HEADER, PAYMENT_HEADER, fromBaseUnits, invoicePrice, parseInvoice, toBaseUnits, withoutSecret } from "@stipend/sdk";
-import type { AllowanceInfo, FetchWithPayEvent, IssuedInvoice, PaymentProof, PaymentResult, StipendAgent } from "@stipend/sdk";
+import { ALLOWANCE_HEADER, PAYMENT_HEADER, fromBaseUnits, invoicePrice, parseInvoice, toBaseUnits, withoutSecret } from "@stipend-protocol/sdk";
+import type { AllowanceInfo, FetchWithPayEvent, IssuedInvoice, PaymentProof, PaymentResult, StipendAgent } from "@stipend-protocol/sdk";
 import type { McpConfig } from "./config.js";
 import { SecretRegistry } from "./redact.js";
 

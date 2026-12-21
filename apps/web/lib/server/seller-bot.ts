@@ -8,7 +8,7 @@
 import "server-only";
 import { parseAbi } from "viem";
 import type { Address } from "viem";
-import { deployment, getAllowance, getEncryptedState } from "@stipend/sdk";
+import { deployment, getAllowance, getEncryptedState } from "@stipend-protocol/sdk";
 import { ACL_ADDRESS, ITEM, USDC_MOCK, sellerQuote, visibleCeiling } from "../leak-lab/rules";
 import type { BotResponse, PublicRead, StipendRead } from "../leak-lab/rules";
 import { getMerchant } from "./merchant";

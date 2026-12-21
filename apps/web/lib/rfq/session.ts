@@ -12,7 +12,7 @@ import type {
   StipendRfqOwner,
   StipendRfqSeller,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import type { Address, Hex, WalletClient } from "viem";
 import { publicClient } from "../chain";
 import { ownerFhe, trackedWallet } from "../owner-session";
@@ -155,7 +155,7 @@ export async function rfqOwnerClient(
   ctl?: RunControl,
   what = "RFQ transaction",
 ): Promise<StipendRfqOwner> {
-  const [{ createStipendRfqOwner }, fhe] = await Promise.all([import("@stipend/sdk"), ownerFhe(walletClient)]);
+  const [{ createStipendRfqOwner }, fhe] = await Promise.all([import("@stipend-protocol/sdk"), ownerFhe(walletClient)]);
   return createStipendRfqOwner({
     publicClient: publicClient(),
     walletClient: trackedWallet(walletClient, ctl, what),
@@ -170,7 +170,7 @@ export async function rfqOperatorClient(
   ctl?: RunControl,
   what = "RFQ operator transaction",
 ): Promise<StipendRfqOperator> {
-  const { createStipendRfqOperator } = await import("@stipend/sdk");
+  const { createStipendRfqOperator } = await import("@stipend-protocol/sdk");
   return createStipendRfqOperator({
     publicClient: publicClient(),
     walletClient: trackedWallet(walletClient, ctl, what),
@@ -184,7 +184,7 @@ export async function rfqSellerClient(
   ctl?: RunControl,
   what = "sealed quote transaction",
 ): Promise<StipendRfqSeller> {
-  const [{ createStipendRfqSeller }, fhe] = await Promise.all([import("@stipend/sdk"), ownerFhe(walletClient)]);
+  const [{ createStipendRfqSeller }, fhe] = await Promise.all([import("@stipend-protocol/sdk"), ownerFhe(walletClient)]);
   return createStipendRfqSeller({
     publicClient: publicClient(),
     walletClient: trackedWallet(walletClient, ctl, what),
@@ -199,7 +199,7 @@ export async function deployOwnRfqContract(
   ctl?: RunControl,
   onSubmitted?: (hash: Hex) => void,
 ): Promise<{ readonly rfqAddress: Address; readonly txHash: Hex; readonly blockNumber: bigint }> {
-  const { deployStipendRfq } = await import("@stipend/sdk");
+  const { deployStipendRfq } = await import("@stipend-protocol/sdk");
   return deployStipendRfq({
     publicClient: publicClient(),
     walletClient: trackedWallet(walletClient, ctl, "StipendRFQ deployment"),
@@ -286,7 +286,7 @@ export async function verifyBrowserRfqContract(
   rfqAddress: Address,
   options?: { readonly expectedOwner?: Address },
 ): Promise<RfqContractVerification> {
-  const { verifyStipendRfqDeployment } = await import("@stipend/sdk");
+  const { verifyStipendRfqDeployment } = await import("@stipend-protocol/sdk");
   return verifyStipendRfqDeployment(publicClient(), rfqAddress, options);
 }
 
@@ -294,7 +294,7 @@ export async function assertVerifiedBrowserRfq(
   rfqAddress: Address,
   options?: { readonly expectedOwner?: Address },
 ): Promise<RfqContractVerification> {
-  const { assertVerifiedStipendRfq } = await import("@stipend/sdk");
+  const { assertVerifiedStipendRfq } = await import("@stipend-protocol/sdk");
   return assertVerifiedStipendRfq(publicClient(), rfqAddress, options);
 }
 
@@ -319,7 +319,7 @@ export async function readRfqDashboardSnapshot(
     stipendRfqAbi,
     deployment,
     verifyStipendRfqDeployment,
-  } = await import("@stipend/sdk");
+  } = await import("@stipend-protocol/sdk");
   const pc = clientOverride ?? publicClient();
   const verification = await verifyStipendRfqDeployment(pc, rfqAddress, { deployment });
   if (verification.status !== "verified") {
@@ -388,7 +388,7 @@ export async function recoverBrowserRfqTx(
   rfqAddress: Address,
   stipendAddress?: Address,
 ): Promise<TxReceiptRecovery> {
-  const { recoverRfqTransaction } = await import("@stipend/sdk");
+  const { recoverRfqTransaction } = await import("@stipend-protocol/sdk");
   return recoverRfqTransaction(publicClient(), txHash, rfqAddress, stipendAddress);
 }
 

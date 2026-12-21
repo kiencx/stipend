@@ -1,6 +1,6 @@
 // The demo agent's step-by-step log of one purchase, driven by `fetchWithPay` events. Pure reducer (unit tested).
 // Holds the invoice terms (the agent's own quote, without the secret) and public data only.
-import type { FetchWithPayEvent } from "@stipend/sdk";
+import type { FetchWithPayEvent } from "@stipend-protocol/sdk";
 
 export type StepKey = "request" | "encrypt" | "tx" | "verify" | "result";
 export type StepStatus = "pending" | "running" | "done" | "failed" | "skipped";

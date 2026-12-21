@@ -1,8 +1,8 @@
 /**
- * @stipend/sdk: owner, agent and merchant clients for Stipend (encrypted spending allowances for AI agents) on BNB
+ * @stipend-protocol/sdk: owner, agent and merchant clients for Stipend (encrypted spending allowances for AI agents) on BNB
  * Smart Chain testnet, chain 97, with the Zama Protocol.
  *
- * This entry is runtime-neutral. Get an FHE client from `@stipend/sdk/node` (`createNodeFhe`) or `@stipend/sdk/web`
+ * This entry is runtime-neutral. Get an FHE client from `@stipend-protocol/sdk/node` (`createNodeFhe`) or `@stipend-protocol/sdk/web`
  * (`createWebFhe`), or build one with {@link createZamaFhe} and the relayer of your choice.
  */
 export {

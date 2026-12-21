@@ -85,12 +85,12 @@ decryption attempt is refused by the Zama SDK's check of the on-chain ACL before
 
 - **Contracts:** Solidity 0.8.27, Foundry, Zama `@fhevm/solidity` 0.14.9 (`ZamaBscConfig`), the ERC-7984 confidential
   test token deployed on BSC testnet (cUSDCMock). `Stipend.sol` is non-upgradeable, has no admin and holds no funds.
-- **SDK (`@stipend/sdk`):** TypeScript, viem, `@zama-fhe/sdk` 3.9.2. Owner, agent and merchant clients, an x402-style HTTP
+- **SDK (`@stipend-protocol/sdk`):** TypeScript, viem, `@zama-fhe/sdk` 3.9.2. Owner, agent and merchant clients, an x402-style HTTP
   402 gate with signed stateless invoices, finality and reorg checks before delivery.
 - **Web app:** Next.js 16, React 19, wagmi (EIP-6963 wallet discovery), Tailwind CSS 4, deployed on Vercel. Landing, Leak
   Lab, owner console, demo agent, merchant view, docs; the demo merchant API and the Leak Lab seller bot are route
   handlers.
-- **MCP server (`@stipend/mcp`):** the MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.5.0), stdio, tools
+- **MCP server (`@stipend-protocol/mcp`):** the MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.5.0), stdio, tools
   `stipend_fetch`, `stipend_pay`, `stipend_status`, with a hard price limit, a required merchant list, no redirects
   followed and no key or invoice secret in any tool result.
 - **Network:** BNB Smart Chain testnet (chain 97) with the Zama Protocol (coprocessors, KMS, ACL, relayer).
@@ -102,10 +102,10 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
 - a feasibility spike on chain 97 that checked seven assumptions about the confidential token and FHEVM (and found the
   handle-collision issue described below);
 - `Stipend.sol` and a testnet faucet, deployed and verified on Sourcify;
-- `@stipend/sdk` with an end-to-end run on testnet;
+- `@stipend-protocol/sdk` with an end-to-end run on testnet;
 - the web app with the Leak Lab, the owner console, a read-only view for viewers (auditors), an in-browser demo agent
   and a demo merchant;
-- `@stipend/mcp`;
+- `@stipend-protocol/mcp`;
 - internal security reviews (each finding with its fix or mitigation and a test, in `docs/security-review.md`), CI, and the
   documentation.
 
@@ -152,7 +152,7 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
 - A scoped operator (a maximum amount instead of all-or-nothing), if the token offers one.
 - Production merchant infrastructure: a shared invoice store with atomic compare-and-set for goods delivered once, and a
   dedicated RPC.
-- Agent integrations on top of `@stipend/mcp`.
+- Agent integrations on top of `@stipend-protocol/mcp`.
 
 ## Track
 
@@ -166,6 +166,8 @@ Zama
 | Live demo | https://stipend-theta.vercel.app |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
 | Video (V4) | https://youtu.be/KaLmFCJ0ycg |
+| MCP server on npm | https://www.npmjs.com/package/@stipend-protocol/mcp |
+| SDK on npm | https://www.npmjs.com/package/@stipend-protocol/sdk |
 | Pitch video (v3) | https://youtu.be/FGIuJcRsf3E |
 | Earlier demo video | https://youtu.be/JkpdtOnT57g |
 | X thread | https://x.com/Kiencx999/status/2133583296231874911 |

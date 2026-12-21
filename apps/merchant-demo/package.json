@@ -12,7 +12,7 @@
     "e2e:agent-mcp": "tsx e2e/agent-mcp.ts"
   },
   "dependencies": {
-    "@stipend/sdk": "workspace:*",
+    "@stipend-protocol/sdk": "workspace:*",
     "viem": "2.58.13"
   },
   "devDependencies": {

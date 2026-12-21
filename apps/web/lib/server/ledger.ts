@@ -15,7 +15,7 @@
 import "server-only";
 import { parseEventLogs } from "viem";
 import type { Hex, Log } from "viem";
-import { deployment, stipendAbi, toBaseUnits } from "@stipend/sdk";
+import { deployment, stipendAbi, toBaseUnits } from "@stipend-protocol/sdk";
 import { ADDRESSES } from "../config";
 import { ITEM } from "../leak-lab/rules";
 import { PRODUCTS } from "../products";

@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createWalletClient, custom, keccak256, toBytes, verifyTypedData, zeroHash } from "viem";
 import type { Address, Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { RfqPricing, RfqStatus, bscTestnet, deployment, hashRfqSpec } from "@stipend/sdk";
-import type { RfqPublicRecord, StipendRfqSeller } from "@stipend/sdk";
+import { RfqPricing, RfqStatus, bscTestnet, deployment, hashRfqSpec } from "@stipend-protocol/sdk";
+import type { RfqPublicRecord, StipendRfqSeller } from "@stipend-protocol/sdk";
 
 vi.mock("server-only", () => ({}));
 

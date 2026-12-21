@@ -26,14 +26,14 @@ import type { AddressInfo } from "node:net";
 import { dirname } from "node:path";
 import { isAddress, isAddressEqual, isHex } from "viem";
 import type { Address, Hex } from "viem";
-import { ConfigError, ContractRevertError, StipendError, hashRfqSpec } from "@stipend/sdk";
+import { ConfigError, ContractRevertError, StipendError, hashRfqSpec } from "@stipend-protocol/sdk";
 import type {
   RfqPublicRecord,
   SellerPayoutVerification,
   StipendRfqSeller,
   SubmitQuoteResult,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import { redactUrls } from "./redact.js";
 
 export interface DemoProviderProfile {

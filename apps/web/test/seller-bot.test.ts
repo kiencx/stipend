@@ -12,8 +12,8 @@ vi.mock("@/lib/server/merchant", () => ({
     publicClient: { getBlockNumber: async () => 100n, readContract: async () => false },
   }),
 }));
-vi.mock("@stipend/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@stipend/sdk")>()),
+vi.mock("@stipend-protocol/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@stipend-protocol/sdk")>()),
   getAllowance: async () => ({
     owner: "0x00000000000000000000000000000000000000a1",
     agent: "0x00000000000000000000000000000000000000a2",

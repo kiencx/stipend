@@ -12,7 +12,7 @@
  */
 import { isAddressEqual } from "viem";
 import type { Address } from "viem";
-import type { AllowanceRebindImpact } from "@stipend/sdk";
+import type { AllowanceRebindImpact } from "@stipend-protocol/sdk";
 import type { AllowanceSetupCheckpoint } from "./storage";
 
 export type PendingBindAction =

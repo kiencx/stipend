@@ -13,7 +13,7 @@
  * - Allowance #12 used in that run was revoked at cleanup (tx `0xcaea8102...ca3d`) and must never be reused.
  */
 import type { Address, Hex } from "viem";
-import type { RfqPricingMode } from "@stipend/sdk";
+import type { RfqPricingMode } from "@stipend-protocol/sdk";
 
 export interface VerifiedRfqScenario {
   readonly id: "A" | "D" | "B" | "C";

@@ -117,7 +117,7 @@ its proof after its own receipt and retries on `payment_pending`.
 
 ## MCP server guardrails
 
-`@stipend/mcp` ([`packages/mcp/README.md`](../packages/mcp/README.md)) adds client-side limits on top of the contract:
+`@stipend-protocol/mcp` ([`packages/mcp/README.md`](../packages/mcp/README.md)) adds client-side limits on top of the contract:
 
 - a hard maximum price per payment (`STIPEND_MAX_PRICE`, required; a tool call can only lower it);
 - a required list of merchants it may pay (`STIPEND_EXPECTED_PAY_TO`);

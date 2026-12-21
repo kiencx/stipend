@@ -8,7 +8,7 @@
 | [`security-review.md`](security-review.md) | Findings of the internal security reviews, one row each: severity, fix and the test that pins it. |
 | [`deployment.md`](deployment.md) | Contract addresses and deploy transactions, Sourcify status, the `forge verify-contract` commands for BscScan, the live smoke run on chain 97 (gas, HCU, decryptions, ACL) and the 1-wei deploy incident. |
 | [`fhevm-spike.md`](fhevm-spike.md) | The feasibility spike before the contract was written: seven assumptions about the confidential token and FHEVM on chain 97, how each was checked, and the handle-collision finding. |
-| [`sdk-e2e.md`](sdk-e2e.md) | `@stipend/sdk`: proof binding and reorg protection, the one-command testnet E2E run, the headless-browser check, latency. |
+| [`sdk-e2e.md`](sdk-e2e.md) | `@stipend-protocol/sdk`: proof binding and reorg protection, the one-command testnet E2E run, the headless-browser check, latency. |
 | [`web-app.md`](web-app.md) | The web app: screens, the merchant API and the signed-invoice decision, mobile layout, CSP and cross-origin isolation, the Playwright E2E run. |
 | [`leak-lab-mcp.md`](leak-lab-mcp.md) | The Leak Lab (recorded run with every transaction), the MCP server and its live run, the EIP-6963 wallet picker, CI. |
 | [`deploy-vercel.md`](deploy-vercel.md) | Deploying the web app on Vercel: settings, environment variables, rate limits, the post-deploy smoke checklist and its recorded results. |

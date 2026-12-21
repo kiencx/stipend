@@ -1,5 +1,5 @@
 // A real LLM agent pays through Stipend's MCP server on BSC testnet (chain 97), against the deployed demo merchant.
-// `pnpm --filter @stipend/merchant-demo e2e:agent-mcp` (after `pnpm build` and `pnpm --filter @stipend/mcp build`).
+// `pnpm --filter @stipend/merchant-demo e2e:agent-mcp` (after `pnpm build` and `pnpm --filter @stipend-protocol/mcp build`).
 //
 // Story: the owner creates an allowance for the test agent (caps 5.00 per payment and 12.00 per day, encrypted; at most
 // 4 payment attempts per day) and turns the tripwire on. Claude Code runs headless (`claude -p`) with only the three
@@ -19,8 +19,8 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, formatEther, http, parseEther } from "viem";
 import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, createStipendOwner, DEFAULT_RPC_URL, deployment, toBaseUnits } from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
+import { bscTestnet, createStipendOwner, DEFAULT_RPC_URL, deployment, toBaseUnits } from "@stipend-protocol/sdk";
+import { createNodeFhe } from "@stipend-protocol/sdk/node";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "../../..");

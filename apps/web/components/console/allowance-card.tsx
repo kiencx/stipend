@@ -254,7 +254,7 @@ function Overview({
                 const fhe = await ownerFhe(walletClient);
                 const decrypt = (hs: Hex[]) => fhe.decryptUint64(hs.map((handle) => ({ handle, contractAddress: ADDRESSES.stipend })));
                 if (role === "owner") {
-                  const { getEncryptedState, getTripwireState, deployment } = await import("@stipend/sdk");
+                  const { getEncryptedState, getTripwireState, deployment } = await import("@stipend-protocol/sdk");
                   // Fresh handles, not the cached row: spending and the tripwire change with every payment.
                   const [handles, trip] = await Promise.all([getEncryptedState(publicClient(), deployment, row.id), getTripwireState(publicClient(), deployment, row.id)]);
                   void qc.invalidateQueries({ queryKey: ["allowances", account] });

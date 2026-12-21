@@ -9,7 +9,7 @@
  */
 import { getAddress, isAddress, isHex } from "viem";
 import type { Address, Hex } from "viem";
-import type { PendingRfqTx } from "@stipend/sdk";
+import type { PendingRfqTx } from "@stipend-protocol/sdk";
 import { CHAIN_ID } from "../config";
 
 export interface SavedOrderMeta {

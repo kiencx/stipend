@@ -1,6 +1,6 @@
 # Deploying the web app on Vercel
 
-The app (`apps/web`) is a Next.js 16 App Router project inside a pnpm workspace. It depends on `@stipend/sdk`
+The app (`apps/web`) is a Next.js 16 App Router project inside a pnpm workspace. It depends on `@stipend-protocol/sdk`
 (`packages/sdk`), which must be built first. Nothing here needs a paid plan or an external database: merchant invoices are
 stateless (signed into the invoice secret), see `/docs#merchant-storage` on the site.
 
@@ -12,7 +12,7 @@ stateless (signed into the invoice secret), see `/docs#merchant-storage` on the 
 | Root directory | `apps/web` |
 | Node.js version | 22.x (also pinned by `"engines": { "node": "22.x" }` in `apps/web/package.json`) |
 | Install command | `pnpm install --frozen-lockfile` (from `apps/web/vercel.json`; Vercel detects the workspace root and its `pnpm-lock.yaml`) |
-| Build command | `pnpm --filter @stipend/sdk build && pnpm --filter @stipend/web build` (from `apps/web/vercel.json`) |
+| Build command | `pnpm --filter @stipend-protocol/sdk build && pnpm --filter @stipend/web build` (from `apps/web/vercel.json`) |
 | Output | default (`.next`) |
 | "Include source files outside of the Root Directory" | enabled (the app imports `packages/sdk`) |
 
@@ -89,7 +89,7 @@ judge browsing the merchant page, buying twice and running the Leak Lab in the s
 **When the limit is hit anyway**, every page says "Too many requests from your network to this demo in the last minute.
 Wait a minute and try again." (`apps/web/lib/http.ts`) instead of a raw status. A paid request refused with 403 or 429 does
 not lose the payment: the SDK throws `PaymentDeliveryError` with the proof and the status (`packages/sdk/src/agent.ts`), the
-demo agent offers "Resume delivery (no new payment)", and `@stipend/mcp` returns a `resume_tx` with a note to wait.
+demo agent offers "Resume delivery (no new payment)", and `@stipend-protocol/mcp` returns a `resume_tx` with a note to wait.
 
 ## Post-deploy smoke checklist
 

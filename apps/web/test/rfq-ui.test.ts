@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { RfqPricing, RfqStatus, stipendRfqAbi, stipendRfqBuildMetadata } from "@stipend/sdk";
-import type { RfqLifecycleAssessment, RfqPublicRecord } from "@stipend/sdk";
+import { RfqPricing, RfqStatus, stipendRfqAbi, stipendRfqBuildMetadata } from "@stipend-protocol/sdk";
+import type { RfqLifecycleAssessment, RfqPublicRecord } from "@stipend-protocol/sdk";
 import type { Address, Hex } from "viem";
 import { CONTRACT_ERRORS } from "@/lib/format";
 import { VERIFIED_EVIDENCE } from "@/lib/rfq/evidence";

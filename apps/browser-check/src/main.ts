@@ -8,9 +8,9 @@
 import { connect, createConfig, getPublicClient, getWalletClient, http, injected } from "@wagmi/core";
 import { bscTestnet } from "viem/chains";
 import type { Address, Hex, PublicClient } from "viem";
-import { createStipendAgent, deployment, newInvoiceSecret, STIPEND_SCHEME } from "@stipend/sdk";
-import type { IssuedInvoice } from "@stipend/sdk";
-import { createWebFhe } from "@stipend/sdk/web";
+import { createStipendAgent, deployment, newInvoiceSecret, STIPEND_SCHEME } from "@stipend-protocol/sdk";
+import type { IssuedInvoice } from "@stipend-protocol/sdk";
+import { createWebFhe } from "@stipend-protocol/sdk/web";
 
 interface Step {
   name: string;

@@ -1,6 +1,6 @@
 // Formatting and parsing helpers. Pure functions (unit tested in test/format.test.ts).
 import { formatUnits, parseUnits } from "viem";
-import { RFQ_CONTRACT_ERRORS } from "@stipend/sdk";
+import { RFQ_CONTRACT_ERRORS } from "@stipend-protocol/sdk";
 import { TOKEN_DECIMALS } from "./config";
 
 /** "0x1234…abcd". */

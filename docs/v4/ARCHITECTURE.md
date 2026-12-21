@@ -10,13 +10,13 @@
 flowchart TB
   subgraph OwnerSide["Owner Control Plane (Browser Wallet)"]
     OwnerUI["Buyer Dashboard (/procurement)<br/>& Owner Console (/app)"]
-    OwnerFHE["Browser Zama FHE Client<br/>(@stipend/sdk/web)"]
+    OwnerFHE["Browser Zama FHE Client<br/>(@stipend-protocol/sdk/web)"]
     OwnerUI --> OwnerFHE
   end
 
   subgraph AgentSide["AI Operator Plane (Dedicated Operator Key — Zero ACL Grants)"]
     LLM["AI Model (e.g. Claude via MCP)"]
-    MCP["@stipend/mcp (7 stipend_rfq_* tools)<br/>Strict key guard · OrderRef journal · Untrusted-data isolation"]
+    MCP["@stipend-protocol/mcp (7 stipend_rfq_* tools)<br/>Strict key guard · OrderRef journal · Untrusted-data isolation"]
     LLM <-->|stdio MCP| MCP
   end
 
@@ -58,7 +58,7 @@ sequenceDiagram
   autonumber
   participant Owner as Owner Wallet
   participant AI as AI Model (Claude)
-  participant MCP as @stipend/mcp (Operator Key)
+  participant MCP as @stipend-protocol/mcp (Operator Key)
   participant S as Suppliers (S0, S1, S2)
   participant RFQ as StipendRFQ (Chain 97)
   participant V3 as Stipend V3 (Chain 97)

@@ -28,7 +28,7 @@ export interface StipendMerchantOptions {
    *  that account. */
   readonly payTo?: Address;
   readonly deployment?: StipendDeployment;
-  /** Default: in memory. Use `FileInvoiceStore` from `@stipend/sdk/node` to survive restarts. */
+  /** Default: in memory. Use `FileInvoiceStore` from `@stipend-protocol/sdk/node` to survive restarts. */
   readonly store?: InvoiceStore;
   /** Invoice lifetime in seconds. Default 300. */
   readonly invoiceTtlSeconds?: number;

@@ -12,8 +12,8 @@ pnpm test:network       # read-only checks on chain 97 + relayer/KMS + Sepolia, 
 pnpm e2e:testnet        # the full story below, spends gas; exit 1 on any mismatch
 pnpm browser:check      # headless Chromium (Playwright) on chain 97; one small paid step
 pnpm merchant:demo      # the demo merchant on http://127.0.0.1:8402/api/data
-pnpm --filter @stipend/sdk gen        # regenerate ABIs/addresses from contracts/out + deployments/97.json
-pnpm --filter @stipend/sdk gen:check  # fail if the generated files are stale
+pnpm --filter @stipend-protocol/sdk gen        # regenerate ABIs/addresses from contracts/out + deployments/97.json
+pnpm --filter @stipend-protocol/sdk gen:check  # fail if the generated files are stale
 ```
 
 Keys come from the gitignored root `.env` (owner `DEPLOYER_PRIVATE_KEY`, agent `SPIKE_AGENT_PRIVATE_KEY`, merchant `SPIKE_MERCHANT_PRIVATE_KEY`); nothing prints or writes them.
@@ -64,7 +64,7 @@ First run, before these fixes (allowance id 2, 05:44 UTC): setOperator [0x6a5ab6
 
 ## Browser check (`pnpm browser:check`)
 
-**Result: works, no workaround needed.** Encryption, a Stipend payment and user decryption all ran in headless Chromium 160 against chain 97, with `@zama-fhe/sdk` through `@stipend/sdk/web` (`web()` relayer) and `@wagmi/core` (`injected()` connector, `getWalletClient`).
+**Result: works, no workaround needed.** Encryption, a Stipend payment and user decryption all ran in headless Chromium 160 against chain 97, with `@zama-fhe/sdk` through `@stipend-protocol/sdk/web` (`web()` relayer) and `@wagmi/core` (`injected()` connector, `getWalletClient`).
 
 Setup: `apps/browser-check`, a plain Vite 8 page. The Playwright test injects a minimal EIP-1193 provider as `window.ethereum`; every request goes to the Node test process (`page.exposeFunction`), which signs with the agent's throwaway key read from `.env` at runtime. The key never enters the page or the bundle. Wallet methods used: `wallet_requestPermissions`, `eth_requestAccounts`, `eth_chainId`, `eth_signTypedData_v4` (the decryption permit, once), `eth_sendTransaction` (the payment). No browser extension.
 

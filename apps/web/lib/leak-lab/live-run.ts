@@ -11,8 +11,8 @@
 import { createWalletClient, parseAbi, parseEther, parseEventLogs } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, deployment, withoutSecret } from "@stipend/sdk";
-import type { IssuedInvoice, StipendAgent } from "@stipend/sdk";
+import { bscTestnet, deployment, withoutSecret } from "@stipend-protocol/sdk";
+import type { IssuedInvoice, StipendAgent } from "@stipend-protocol/sdk";
 import { publicClient } from "../chain";
 import { apiErrorMessage } from "../http";
 import { chainTransport } from "../transport";
@@ -188,7 +188,7 @@ export async function runLive(funder: WalletClient, cb: LiveCallbacks): Promise<
     await pub.waitForTransactionReceipt({ hash: approveHash });
     end("approve");
 
-    const { createStipendOwner, createStipendAgent } = await import("@stipend/sdk");
+    const { createStipendOwner, createStipendAgent } = await import("@stipend-protocol/sdk");
     const ownerSdk = createStipendOwner({ publicClient: pub, walletClient: ownerWallet, fhe: await ownerFhe });
 
     begin("faucet");

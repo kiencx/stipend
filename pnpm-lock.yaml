@@ -10,7 +10,7 @@ importers:
 
   apps/browser-check:
     dependencies:
-      '@stipend/sdk':
+      '@stipend-protocol/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@wagmi/core':
@@ -35,7 +35,7 @@ importers:
 
   apps/merchant-demo:
     dependencies:
-      '@stipend/sdk':
+      '@stipend-protocol/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       viem:
@@ -54,10 +54,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@stipend/mcp':
+      '@stipend-protocol/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
-      '@stipend/sdk':
+      '@stipend-protocol/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@tanstack/react-query':
@@ -118,7 +118,7 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
-      '@stipend/sdk':
+      '@stipend-protocol/sdk':
         specifier: workspace:*
         version: link:../sdk
       viem:

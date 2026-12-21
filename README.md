@@ -8,7 +8,7 @@ encrypted quotes. On BNB Smart Chain testnet (97), Zama FHEVM ranks the quotes, 
 limits and pays the winner in one settlement transaction. Losing sellers receive an encrypted zero. Nobody, including the
 agent, reads the budget.
 
-**[Watch the video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md)
+**[Watch the video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md) · [npm](https://www.npmjs.com/package/@stipend-protocol/mcp)
 
 ## See it in 90 seconds, no wallet
 
@@ -145,11 +145,24 @@ viewers (auditors) who can decrypt caps and spending. Components, trust boundari
 
 ## Use it from an AI agent
 
-[`packages/mcp`](packages/mcp/README.md) (`@stipend/mcp`) is a stdio MCP server with `stipend_fetch(url)`,
+[`packages/mcp`](packages/mcp/README.md) (`@stipend-protocol/mcp`) is a stdio MCP server with `stipend_fetch(url)`,
 `stipend_pay(invoice)` and `stipend_status()`. It pays HTTP 402 invoices from the allowance with a hard client-side price limit
 and a required list of merchants, and never returns the key or an invoice secret. It is a standard stdio MCP server;
 configuration for Claude Code and Claude Desktop is in [`packages/mcp/README.md`](packages/mcp/README.md). A scripted MCP
 client bought from the deployed demo merchant with it: [`docs/leak-lab-mcp.md`](docs/leak-lab-mcp.md).
+
+**Install from npm.** Both packages are published at 0.1.0 and need Node.js 22.12+. Use dedicated testnet wallets only and
+keep keys in the MCP client's environment, never in a prompt.
+
+```sh
+npx --yes @stipend-protocol/mcp@0.1.0            # stdio MCP server; stops if its configuration is missing
+npm install @stipend-protocol/sdk@0.1.0 viem@2.58.13
+```
+
+[@stipend-protocol/mcp on npm](https://www.npmjs.com/package/@stipend-protocol/mcp) ·
+[@stipend-protocol/sdk on npm](https://www.npmjs.com/package/@stipend-protocol/sdk). The hosted demo providers accept
+quote and delivery requests only with an authorization token, so the procurement tools need your own providers or a token
+from us; the HTTP 402 tools work with the public demo merchant.
 
 **A real model, on chain 97 (19 Dec 2026).** Claude Code ran headless with only the three Stipend tools, on allowance #7
 (caps 5.00 per payment and 12.00 per day, encrypted, tripwire on; the server's own price limit loose at 10.00). It paid
@@ -240,9 +253,9 @@ Stipend is a testnet deployment. Running it on BNB Chain mainnet needs:
 | Path | What |
 |---|---|
 | `contracts/` | Foundry project: `Stipend.sol`, `StipendFaucet.sol`, the legacy ERC-7984 interface, unit/ACL/security/fuzz tests with a mock FHEVM, fork tests against the real token, deploy script. See [`contracts/README.md`](contracts/README.md). |
-| `packages/sdk/` | `@stipend/sdk`: owner, agent and merchant clients (viem + `@zama-fhe/sdk`), the x402-style gate, signed (stateless) or stored invoices. |
+| `packages/sdk/` | `@stipend-protocol/sdk`: owner, agent and merchant clients (viem + `@zama-fhe/sdk`), the x402-style gate, signed (stateless) or stored invoices. |
 | `apps/web/` | Next.js web app: landing, Leak Lab, owner console, demo agent, merchant view, docs, and the demo merchant API and Leak Lab seller bot (route handlers). |
-| `packages/mcp/` | `@stipend/mcp`: MCP server for AI agents (stdio), built on the SDK's agent API. |
+| `packages/mcp/` | `@stipend-protocol/mcp`: MCP server for AI agents (stdio), built on the SDK's agent API. |
 | `.github/workflows/ci.yml` | CI: typecheck, lint, unit tests, web build, contract unit suites, and the full contract suite with fork tests on every push to `main` and every pull request (public chain-97 RPC unless a repository secret or variable overrides it; retried up to 3 times). |
 | `apps/merchant-demo/` | A minimal Node merchant and the one-command testnet E2E script. |
 | `apps/browser-check/` | Headless-browser check of encryption, payment and decryption with an injected wallet. |
@@ -257,8 +270,8 @@ Requirements: Node 22 (≥ 22.12), pnpm 10 (`corepack enable`), Foundry for the 
 pnpm install
 cp .env.example .env        # testnet-only keys; MERCHANT_PRIVATE_KEY for the demo merchant
 (cd contracts && forge soldeer install && forge build)   # the SDK's tests check its ABIs against contracts/out
-pnpm build                  # builds @stipend/sdk
-pnpm --filter @stipend/mcp build
+pnpm build                  # builds @stipend-protocol/sdk
+pnpm --filter @stipend-protocol/mcp build
 
 pnpm test                   # SDK, web and MCP unit tests (no network)
 pnpm typecheck && pnpm lint

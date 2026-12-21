@@ -1,7 +1,7 @@
 /**
  * The three demo procurement providers (AlphaFlow, Meridian, Keystone) as serverless route handlers.
  *
- * Same provider logic as the local servers (`@stipend/mcp/providers`): each provider holds its own seller wallet and
+ * Same provider logic as the local servers (`@stipend-protocol/mcp/providers`): each provider holds its own seller wallet and
  * FHE client, encrypts its own quote, submits it, and on /deliver releases its report only after decrypting its OWN
  * payout and finding it > 0. What changes for serverless:
  * - The quote journal lives in KV under a per-seller lease (see provider-journal.ts) instead of a local file, and a
@@ -10,7 +10,7 @@
  *   seller key and stored as `provider_fhe_verified`), so the owner can read it in the web app later.
  *
  * Run one backend per seller wallet: the hosted journal (KV) and a local provider's file journal do not see each other,
- * so the local `@stipend/mcp` providers must not run with the same seller keys against the same RFQ contract.
+ * so the local `@stipend-protocol/mcp` providers must not run with the same seller keys against the same RFQ contract.
  *
  * Honesty: these are demo providers operated by the Stipend team on chain 97 test wallets, not third-party vendors.
  * Seller keys come only from server environment variables; they are never logged or returned.
@@ -20,10 +20,10 @@ import { randomBytes } from "node:crypto";
 import { createPublicClient, createWalletClient, fallback, getAddress, http, isAddressEqual, isHex, zeroHash } from "viem";
 import type { Address, Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, createStipendRfqSeller, recoverRfqTransaction } from "@stipend/sdk";
-import type { FheClient, StipendRfqSeller } from "@stipend/sdk";
-import { DEFAULT_DEMO_PROVIDER_PROFILES, createDemoProvider } from "@stipend/mcp/providers";
-import type { DemoProviderInstance, ProviderJournalStore } from "@stipend/mcp/providers";
+import { bscTestnet, createStipendRfqSeller, recoverRfqTransaction } from "@stipend-protocol/sdk";
+import type { FheClient, StipendRfqSeller } from "@stipend-protocol/sdk";
+import { DEFAULT_DEMO_PROVIDER_PROFILES, createDemoProvider } from "@stipend-protocol/mcp/providers";
+import type { DemoProviderInstance, ProviderJournalStore } from "@stipend-protocol/mcp/providers";
 import { ADDRESSES } from "../config";
 import { RPC_URL } from "../endpoints";
 import { buildFulfillTypedData, canonicalizeDeliveryReport } from "../rfq/delivery-protocol";
@@ -110,11 +110,11 @@ function sellerKey(cfg: HostedProviderConfig): Hex {
   throw new ProviderConfigError(`Provider ${cfg.id} is not configured on this deployment.`);
 }
 
-function lazyNodeFhe(options: Parameters<typeof import("@stipend/sdk/node").createNodeFhe>[0]): FheClient {
+function lazyNodeFhe(options: Parameters<typeof import("@stipend-protocol/sdk/node").createNodeFhe>[0]): FheClient {
   let inner: Promise<FheClient> | undefined;
   // A failed load is forgotten, so one transient import or WASM error does not poison this warm instance.
   const load = () =>
-    (inner ??= import("@stipend/sdk/node")
+    (inner ??= import("@stipend-protocol/sdk/node")
       .then((m) => m.createNodeFhe(options))
       .catch((e: unknown) => {
         inner = undefined;

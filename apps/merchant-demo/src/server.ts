@@ -4,7 +4,7 @@
 // Logs show method, path, status and invoice ids. Never a price paid or a decrypted amount.
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import type { StipendMerchant, VerifiedPayment } from "@stipend/sdk";
+import type { StipendMerchant, VerifiedPayment } from "@stipend-protocol/sdk";
 
 export interface Product {
   /** Path of the protected endpoint, e.g. "/api/data". */

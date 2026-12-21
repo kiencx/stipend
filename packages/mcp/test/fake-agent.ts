@@ -1,8 +1,8 @@
 // A fake agent for unit tests: no chain, no FHE. Mirrors the SDK agent's guards (price limit, payTo) closely enough
 // to test the tools, and records what it was asked to do.
 import type { Address, Hex } from "viem";
-import { PriceLimitError, InvoiceError, invoiceIdOf, invoicePrice, parseInvoice } from "@stipend/sdk";
-import type { AllowanceInfo, FetchWithPayOptions, IssuedInvoice, PaymentProof, PaymentResult } from "@stipend/sdk";
+import { PriceLimitError, InvoiceError, invoiceIdOf, invoicePrice, parseInvoice } from "@stipend-protocol/sdk";
+import type { AllowanceInfo, FetchWithPayOptions, IssuedInvoice, PaymentProof, PaymentResult } from "@stipend-protocol/sdk";
 import type { AgentPort } from "../src/tools.js";
 
 export const AGENT = "0x00000000000000000000000000000000000a6e17" as Address;

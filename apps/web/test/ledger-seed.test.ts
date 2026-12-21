@@ -2,7 +2,7 @@
 // amounts, and carries amounts ONLY for receipts the page shows (the newest SHOWN and the pinned ones); the chunk plan
 // covers every block exactly once.
 import { describe, expect, it } from "vitest";
-import { deployment } from "@stipend/sdk";
+import { deployment } from "@stipend-protocol/sdk";
 import { CHUNK, FINAL_MARGIN, PINNED_TXS, SHOWN, chunkPlan, loadSeed } from "@/lib/server/ledger";
 import type { LedgerSeed } from "@/lib/server/ledger";
 import seedJson from "@/lib/server/ledger-seed.json";

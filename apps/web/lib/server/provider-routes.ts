@@ -5,7 +5,7 @@
  * quote, and a 503 when the journal or the seller key is missing. Error bodies never carry keys, prices or RPC URLs.
  */
 import "server-only";
-import { constantTimeEquals, handleProviderHttpRequest } from "@stipend/mcp/providers";
+import { constantTimeEquals, handleProviderHttpRequest } from "@stipend-protocol/mcp/providers";
 import { readBoundedJsonBody } from "./delivery-service";
 import {
   READ_ONLY_JOURNAL,

@@ -4,7 +4,7 @@
 import { createWalletClient } from "viem";
 import type { Hex, WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { bscTestnet } from "@stipend/sdk";
+import { bscTestnet } from "@stipend-protocol/sdk";
 import { chainTransport } from "./transport";
 
 const STORAGE_KEY = "stipend.demoAgentKey.v1";

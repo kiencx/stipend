@@ -28,8 +28,8 @@ import {
   scanActiveRfqsForRebind,
   stipendAbi,
   stipendRfqAbi,
-} from "@stipend/sdk";
-import type { PendingRfqTx, RfqPricingMode, TxReceiptRecovery } from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
+import type { PendingRfqTx, RfqPricingMode, TxReceiptRecovery } from "@stipend-protocol/sdk";
 import { listAllowances, publicClient } from "@/lib/chain";
 import { ADDRESSES, CHAIN_ID, TBNB_FAUCET_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { demoAgentAddress, loadDemoAgentKey } from "@/lib/demo-agent";

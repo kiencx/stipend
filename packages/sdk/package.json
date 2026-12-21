@@ -1,5 +1,5 @@
 {
-  "name": "@stipend/sdk",
+  "name": "@stipend-protocol/sdk",
   "version": "0.1.0",
   "description": "Client for Stipend: encrypted spending allowances for AI agents (owner, agent, merchant) on BNB Smart Chain testnet with the Zama Protocol",
   "license": "MIT",
@@ -47,5 +47,14 @@
     "typescript": "5.9.3",
     "viem": "2.58.13",
     "vitest": "5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiencx/stipend.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/kiencx/stipend#readme",
+  "bugs": {
+    "url": "https://github.com/kiencx/stipend/issues"
   }
 }

@@ -1,5 +1,5 @@
 // Public catalogue of the demo merchant: what it sells, list prices, and the address payments must go to.
-import { deployment } from "@stipend/sdk";
+import { deployment } from "@stipend-protocol/sdk";
 import { getMerchant, MerchantUnavailableError } from "@/lib/server/merchant";
 import { PRODUCTS } from "@/lib/products";
 import { allow, clientIp, LIMITS, RATE_LIMITED_MESSAGE } from "@/lib/server/rate-limit";

@@ -44,8 +44,8 @@ jobs:
         working-directory: contracts
         run: forge soldeer install && forge build
       - run: pnpm install --frozen-lockfile
-      - name: Build @stipend/sdk and @stipend/mcp
-        run: pnpm build && pnpm --filter @stipend/mcp build
+      - name: Build @stipend-protocol/sdk and @stipend-protocol/mcp
+        run: pnpm build && pnpm --filter @stipend-protocol/mcp build
       - run: pnpm typecheck
       - run: pnpm lint
       - name: Unit tests (SDK incl. generated-ABI check, web, MCP)

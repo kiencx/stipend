@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FetchWithPayEvent, PaymentResult } from "@stipend/sdk";
+import type { FetchWithPayEvent, PaymentResult } from "@stipend-protocol/sdk";
 import { newPurchase, reducePurchase } from "@/lib/purchase-log";
 import type { PurchaseEvent, PurchaseLog } from "@/lib/purchase-log";
 

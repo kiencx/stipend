@@ -6,7 +6,7 @@
 // The agent key is read from the root .env (SPIKE_AGENT_PRIVATE_KEY, the smoke runs' test agent) and passed only in the
 // server's environment. Output: results/live-run.json (tool outputs, which the server already redacts). The script
 // checks that no key or invoice secret appears in any output, and prints nothing secret.
-// Usage: pnpm --filter @stipend/mcp build && node scripts/live-run.mjs [baseUrl] [allowanceId]
+// Usage: pnpm --filter @stipend-protocol/mcp build && node scripts/live-run.mjs [baseUrl] [allowanceId]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

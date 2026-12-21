@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { createPublicClient, createWalletClient, http, parseEventLogs } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, deployment, stipendAbi } from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
+import { bscTestnet, deployment, stipendAbi } from "@stipend-protocol/sdk";
+import { createNodeFhe } from "@stipend-protocol/sdk/node";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, "../lib/server/ledger-seed.json");

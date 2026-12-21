@@ -26,7 +26,7 @@ import {
   orderRefOf,
   recoverRfqTransaction,
   verifyStipendRfqDeployment,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import type {
   AllowanceInfo,
   OpenRfqParams,
@@ -40,7 +40,7 @@ import type {
   StipendDeployment,
   StipendRfqOperator,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import { SecretRegistry, isolateUntrustedText, redactUrls, stripSecrets } from "./redact.js";
 import type { ToolOutput } from "./tools.js";
 
@@ -105,7 +105,7 @@ export function createRfqOperatorPort(operator: StipendRfqOperator, publicClient
     listRfqs: (limit) => operator.listRfqs(limit),
     getOrderHolder: (orderRef) => operator.getOrderHolder(orderRef),
     async isSellerApproved(seller) {
-      const { stipendRfqAbi } = await import("@stipend/sdk");
+      const { stipendRfqAbi } = await import("@stipend-protocol/sdk");
       const [approved, epoch] = await Promise.all([
         publicClient.readContract({ address: operator.rfqAddress, abi: stipendRfqAbi, functionName: "approvedSeller", args: [seller] }),
         publicClient.readContract({ address: operator.rfqAddress, abi: stipendRfqAbi, functionName: "sellerEpoch", args: [seller] }),
@@ -113,7 +113,7 @@ export function createRfqOperatorPort(operator: StipendRfqOperator, publicClient
       return { approved, epoch };
     },
     async getBoundAllowance(allowanceId) {
-      const { stipendAbi } = await import("@stipend/sdk");
+      const { stipendAbi } = await import("@stipend-protocol/sdk");
       const state = await operator.getState();
       const dep: StipendDeployment = { ...operator.deployment, stipend: state.stipend, token: state.token };
       const [allowance, viewers, escrowAllowed] = await Promise.all([

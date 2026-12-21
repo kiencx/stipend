@@ -184,11 +184,11 @@ export default function DocsPage() {
           <section>
             <H2 id="integrate">Integrate the SDK</H2>
             <P>
-              <C>@stipend/sdk</C> wraps the contracts and the 402 loop for each role. FHE clients come from <C>@stipend/sdk/web</C> (browser) or{" "}
-              <C>@stipend/sdk/node</C> (servers, agents). Amounts are token base units (6 decimals).
+              <C>@stipend-protocol/sdk</C> wraps the contracts and the 402 loop for each role. FHE clients come from <C>@stipend-protocol/sdk/web</C> (browser) or{" "}
+              <C>@stipend-protocol/sdk/node</C> (servers, agents). Amounts are token base units (6 decimals).
             </P>
-            <Code label="Owner (browser)">{`import { createStipendOwner, toBaseUnits } from "@stipend/sdk";
-import { createWebFhe } from "@stipend/sdk/web";
+            <Code label="Owner (browser)">{`import { createStipendOwner, toBaseUnits } from "@stipend-protocol/sdk";
+import { createWebFhe } from "@stipend-protocol/sdk/web";
 
 const fhe = createWebFhe({ publicClient, walletClient });    // bound to the owner's account
 void fhe.warmUp();                                            // on page load: FHE key + WASM
@@ -203,8 +203,8 @@ const { id } = await owner.createAllowance({
 await owner.setTripwire(id, true);                            // optional: lock a period after its first refusal
 const { perTxCap, spentInPeriod, tripwire } = await owner.decryptAllowance(id); // owner and viewers only
 if (tripwire?.tripped) await owner.pause(id);                 // a refusal you did not expect: someone may be probing`}</Code>
-            <Code label="Agent (Node)">{`import { createStipendAgent, toBaseUnits } from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
+            <Code label="Agent (Node)">{`import { createStipendAgent, toBaseUnits } from "@stipend-protocol/sdk";
+import { createNodeFhe } from "@stipend-protocol/sdk/node";
 
 const agent = createStipendAgent({
   publicClient, walletClient, fhe: createNodeFhe({ publicClient, walletClient }),
@@ -214,8 +214,8 @@ const agent = createStipendAgent({
 });
 const res = await agent.fetchWithPay("https://merchant.example/api/quote");
 // 402 -> check invoice -> encrypt price -> Stipend.pay -> retry with X-PAYMENT -> 200`}</Code>
-            <Code label="Merchant (Next.js route handler)">{`import { createStipendMerchant, toBaseUnits } from "@stipend/sdk";
-import { createNodeFhe } from "@stipend/sdk/node";
+            <Code label="Merchant (Next.js route handler)">{`import { createStipendMerchant, toBaseUnits } from "@stipend-protocol/sdk";
+import { createNodeFhe } from "@stipend-protocol/sdk/node";
 
 const merchant = createStipendMerchant({
   publicClient,
@@ -236,7 +236,7 @@ export async function GET(request: Request) {
           <section>
             <H2 id="mcp">Use it from an AI agent (MCP)</H2>
             <P>
-              <C>@stipend/mcp</C> is a stdio MCP server with three tools: <C>stipend_fetch(url)</C> (request a URL; on 402 pay the invoice from
+              <C>@stipend-protocol/mcp</C> is a stdio MCP server with three tools: <C>stipend_fetch(url)</C> (request a URL; on 402 pay the invoice from
               the allowance and retry), <C>stipend_pay(invoice)</C> and <C>stipend_status()</C>. It is configured by environment: the agent key,
               the allowance id, a hard maximum price (a tool call can only lower it) and the merchants it may pay (required), optionally the
               origins it may call. Tool results never contain the key or an invoice secret.
@@ -290,7 +290,7 @@ export async function GET(request: Request) {
               </li>
               <li>
                 <strong>MCP procurement tools &amp; trust boundary:</strong> When configured with <C>STIPEND_RFQ_ADDRESS</C> and pre-approved
-                provider profiles, <C>@stipend/mcp</C> exposes seven narrowly scoped tools (<C>stipend_rfq_list_providers</C>,{" "}
+                provider profiles, <C>@stipend-protocol/mcp</C> exposes seven narrowly scoped tools (<C>stipend_rfq_list_providers</C>,{" "}
                 <C>stipend_rfq_create_request</C>, <C>stipend_rfq_status</C>, <C>stipend_rfq_request_quotes</C>,{" "}
                 <C>stipend_rfq_settle</C>, <C>stipend_rfq_receipt</C>, <C>stipend_rfq_retrieve_service</C>). It refuses owner or seller
                 private keys, strips forbidden plaintext price fields, persists crash-recovery journals by <C>orderRef</C>, and wraps
@@ -387,7 +387,7 @@ export async function GET(request: Request) {
             <H2 id="local">Run it locally</H2>
             <Code label="shell">{`pnpm install
 cp .env.example .env          # testnet-only keys; MERCHANT_PRIVATE_KEY for the demo merchant
-pnpm web:build                # builds @stipend/sdk, then the app (production)
+pnpm web:build                # builds @stipend-protocol/sdk, then the app (production)
 pnpm web:start                # http://localhost:3000
 
 pnpm test                     # SDK and web unit tests (no network)

@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { parseEther } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
 import { useConnection, useWalletClient } from "wagmi";
-import type { PaymentProof, StipendAgent } from "@stipend/sdk";
+import type { PaymentProof, StipendAgent } from "@stipend-protocol/sdk";
 import { listAllowances, listPayments, publicClient } from "@/lib/chain";
 import type { AllowanceRow } from "@/lib/chain";
 import { useCatalog } from "@/lib/catalog";
@@ -267,7 +267,7 @@ function FundGas({ agent }: { agent: Address }) {
 }
 
 async function makeAgent(walletClient: WalletClient, allowanceId: bigint, payTo: Address | undefined, maxPrice?: bigint): Promise<StipendAgent> {
-  const [{ createStipendAgent }, fhe] = await Promise.all([import("@stipend/sdk"), fheFor(publicClient(), walletClient)]);
+  const [{ createStipendAgent }, fhe] = await Promise.all([import("@stipend-protocol/sdk"), fheFor(publicClient(), walletClient)]);
   return createStipendAgent({
     publicClient: publicClient(),
     walletClient,

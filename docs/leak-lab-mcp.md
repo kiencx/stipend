@@ -63,9 +63,9 @@ run data (no secrets). Throwaway owner `0x3390fCcB481D5753A6726680FDCd3c4757F4f3
 
 Result: public allowance 45.00 paid (11.25× list), Stipend 4.00. The funder spent 0.00027 tBNB in total.
 
-## MCP server (`packages/mcp`, `@stipend/mcp`)
+## MCP server (`packages/mcp`, `@stipend-protocol/mcp`)
 
-Stdio server built on `@stipend/sdk`'s agent API (`createStipendAgent`, Node FHE client) and `@modelcontextprotocol/server`
+Stdio server built on `@stipend-protocol/sdk`'s agent API (`createStipendAgent`, Node FHE client) and `@modelcontextprotocol/server`
 2.5.0 (`McpServer`, `registerTool` with zod schemas, `serveStdio`). Tools, guardrails and the Claude Code / Claude Desktop
 configuration: [`packages/mcp/README.md`](../packages/mcp/README.md).
 
@@ -83,7 +83,7 @@ configuration: [`packages/mcp/README.md`](../packages/mcp/README.md).
   unless listed: the server runs next to the user's own services. Names that resolve to private addresses are not detected
   (no DNS lookup); the README says so and recommends the allowlist.
 
-Tests: `pnpm --filter @stipend/mcp test`, 19 tests at the time of this record (23 at commit `c11b30b`): config validation, price limit cannot be raised, lower per-call limit,
+Tests: `pnpm --filter @stipend-protocol/mcp test`, 19 tests at the time of this record (23 at commit `c11b30b`): config validation, price limit cannot be raised, lower per-call limit,
 unexpected payTo refused, origin allowlist, non-http URLs and private hosts refused, pay + receipt + resume, status, proof
 binding (other origin, other path, unbound `stipend_pay` with and without an origin list, `resource_url`), `redirect` on
 every tool request, the three tools through a real MCP `Client` over an in-memory transport, and the real SDK agent against

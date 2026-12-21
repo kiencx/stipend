@@ -34,9 +34,9 @@ import {
   DEFAULT_RPC_URL,
   deployment,
   toBaseUnits,
-} from "@stipend/sdk";
-import type { FetchWithPayEvent } from "@stipend/sdk";
-import { createNodeFhe, FileInvoiceStore } from "@stipend/sdk/node";
+} from "@stipend-protocol/sdk";
+import type { FetchWithPayEvent } from "@stipend-protocol/sdk";
+import { createNodeFhe, FileInvoiceStore } from "@stipend-protocol/sdk/node";
 import { createMerchantServer } from "../src/server.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

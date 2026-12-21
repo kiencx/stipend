@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http } from "viem";
 import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, createStipendMerchant, DEFAULT_RPC_URL, toBaseUnits } from "@stipend/sdk";
-import { createNodeFhe, FileInvoiceStore } from "@stipend/sdk/node";
+import { bscTestnet, createStipendMerchant, DEFAULT_RPC_URL, toBaseUnits } from "@stipend-protocol/sdk";
+import { createNodeFhe, FileInvoiceStore } from "@stipend-protocol/sdk/node";
 import { createMerchantServer } from "./server.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

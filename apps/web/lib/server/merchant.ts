@@ -14,8 +14,8 @@ import { createHmac } from "node:crypto";
 import { createPublicClient, createWalletClient, isHex } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { bscTestnet, createStipendMerchant, deployment, toBaseUnits } from "@stipend/sdk";
-import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend/sdk";
+import { bscTestnet, createStipendMerchant, deployment, toBaseUnits } from "@stipend-protocol/sdk";
+import type { FheClient, PaymentGate, StipendMerchant, VerifiedPayment } from "@stipend-protocol/sdk";
 import { RPC_URL } from "../endpoints";
 import { chainTransport, logsTransport } from "../transport";
 import { ITEM } from "../leak-lab/rules";
@@ -106,9 +106,9 @@ function cachedFhe(inner: FheClient, token: string): FheClient {
 /** The merchant's FHE client, loaded on first use. The Zama SDK is the heaviest module of this runtime (about a second
  *  of a cold start on the platform), and most requests never decrypt: the catalogue, 402 answers, and a ledger served
  *  from its seed and caches. */
-function lazyNodeFhe(options: Parameters<typeof import("@stipend/sdk/node").createNodeFhe>[0]): FheClient {
+function lazyNodeFhe(options: Parameters<typeof import("@stipend-protocol/sdk/node").createNodeFhe>[0]): FheClient {
   let inner: Promise<FheClient> | undefined;
-  const load = () => (inner ??= import("@stipend/sdk/node").then((m) => m.createNodeFhe(options)));
+  const load = () => (inner ??= import("@stipend-protocol/sdk/node").then((m) => m.createNodeFhe(options)));
   return {
     account: options.walletClient.account!.address,
     warmUp: async () => (await load()).warmUp(),

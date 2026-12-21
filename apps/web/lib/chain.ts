@@ -3,7 +3,7 @@
 // log scans stay on the primary RPC.
 import { createPublicClient, parseAbiItem, parseEventLogs } from "viem";
 import type { Address, Hex, Log, PublicClient } from "viem";
-import { bscTestnet, confidentialTokenAbi, deployment, stipendAbi, stipendFaucetAbi } from "@stipend/sdk";
+import { bscTestnet, confidentialTokenAbi, deployment, stipendAbi, stipendFaucetAbi } from "@stipend-protocol/sdk";
 import { findViewerIds, viewerScanIds } from "./shared";
 import { chainTransport, logsTransport } from "./transport";
 

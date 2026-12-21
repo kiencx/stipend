@@ -43,8 +43,8 @@ export interface CreateZamaFheOptions {
   readonly publicClient: PublicClient;
   /** Wallet client WITH an account. Signs the EIP-712 decryption permit; never sends a transaction here. */
   readonly walletClient: WalletClient;
-  /** `node()` from `@zama-fhe/sdk/node` or `web()` from `@zama-fhe/sdk/web`. Use the `@stipend/sdk/node` or
-   *  `@stipend/sdk/web` helpers to get the right one. */
+  /** `node()` from `@zama-fhe/sdk/node` or `web()` from `@zama-fhe/sdk/web`. Use the `@stipend-protocol/sdk/node` or
+   *  `@stipend-protocol/sdk/web` helpers to get the right one. */
   readonly relayer: RelayerConfig;
   /** Chain-97 RPC the Zama SDK uses for its own reads (ACL checks). Defaults to the preset's. */
   readonly rpcUrl?: string;

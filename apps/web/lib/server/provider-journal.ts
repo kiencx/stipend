@@ -16,7 +16,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { Address } from "viem";
-import type { ProviderJournalStore } from "@stipend/mcp/providers";
+import type { ProviderJournalStore } from "@stipend-protocol/mcp/providers";
 
 /** Longer than the quote route's maxDuration (60 s). */
 export const PROVIDER_LEASE_MS = 120_000;

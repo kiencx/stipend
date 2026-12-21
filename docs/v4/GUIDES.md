@@ -15,9 +15,9 @@ pnpm install
 
 # Build contracts and verify SDK ABI/bytecode generation matches contracts/out
 (cd contracts && forge soldeer install && forge build)
-pnpm --filter @stipend/sdk gen:check
+pnpm --filter @stipend-protocol/sdk gen:check
 pnpm build
-pnpm --filter @stipend/mcp build
+pnpm --filter @stipend-protocol/mcp build
 
 # Run all offline automated suites (618 tests, zero network/RPC needed)
 (cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
@@ -88,10 +88,10 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 
 ---
 
-## 4. MCP Integration Guide (`@stipend/mcp`)
+## 4. MCP Integration Guide (`@stipend-protocol/mcp`)
 
 ### Seven V4 Procurement Tools
-When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are provided, `@stipend/mcp` exposes:
+When `STIPEND_RFQ_ADDRESS` and a pre-configured provider list are provided, `@stipend-protocol/mcp` exposes:
 
 | Tool | Purpose | Key Safety Guardrail |
 |---|---|---|
@@ -114,7 +114,7 @@ claude mcp add stipend-rfq \
 ```
 
 ### Trust Boundary Rules
-- **Operator-only signing:** `@stipend/mcp` refuses RFQ writes if the configured key matches `StipendRFQ.owner` or any configured seller address.
+- **Operator-only signing:** `@stipend-protocol/mcp` refuses RFQ writes if the configured key matches `StipendRFQ.owner` or any configured seller address.
 - **Fail-closed journal:** `STIPEND_RFQ_JOURNAL_PATH` (mode `0600`) stores public metadata and tx hashes only, keyed by `orderRef` hex, and fails closed on corrupt JSON or mismatched `rfqAddress`.
 - **Local demo harness (`packages/mcp/scripts/local-ai-mcp-server.mjs`):** Boots three local HTTP demo providers (`AlphaFlow Research`, `Meridian Onchain Desk`, `Keystone Liquidity Labs`, `demoLocalProvider: true`) + a faithful local simulated FHE chain for zero-cost headless LLM testing (`STIPEND_DEMO_SCENARIO=first_price_paid|over_cap_and_tripwire|prompt_injection`).
 
@@ -124,7 +124,7 @@ claude mcp add stipend-rfq \
 
 - **Zero breaking changes to V3:** `contracts/src/Stipend.sol` (`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`) is **not modified and not redeployed**. All existing V3 allowances, Leak Lab, Owner Console, Demo Agent, Merchant Ledger, SDK methods, and 3 V3 MCP tools continue to work identically.
 - **Additive contract layer:** `StipendRFQ.sol` acts as the `agent` of a standard V3 Stipend allowance and acts as the `merchant` receiving `Stipend.pay()` escrow before forwarding encrypted payouts to sellers.
-- **Additive SDK exports:** `@stipend/sdk` exports `createStipendRfqOwner`, `createStipendRfqOperator`, `createStipendRfqSeller`, `deployStipendRfq`, `assessRfqLifecycle`, `orderRefOf`, `hashRfqSpec`, and `stipendRfqAbi` alongside all existing V3 exports.
+- **Additive SDK exports:** `@stipend-protocol/sdk` exports `createStipendRfqOwner`, `createStipendRfqOperator`, `createStipendRfqSeller`, `deployStipendRfq`, `assessRfqLifecycle`, `orderRefOf`, `hashRfqSpec`, and `stipendRfqAbi` alongside all existing V3 exports.
 - **Additive MCP mode:** Existing V3 MCP deployments that do not set `STIPEND_RFQ_ADDRESS` expose only the original 3 V3 tools unchanged.
 
 ---

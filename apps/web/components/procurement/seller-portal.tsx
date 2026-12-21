@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getAddress, isAddress, isAddressEqual, zeroHash } from "viem";
 import type { Address, Hex, WalletClient } from "viem";
 import { useConnection, useWalletClient } from "wagmi";
-import { ContractRevertError, StipendError, assessRfqLifecycle, stipendRfqAbi } from "@stipend/sdk";
+import { ContractRevertError, StipendError, assessRfqLifecycle, stipendRfqAbi } from "@stipend-protocol/sdk";
 import type {
   AllowanceInfo,
   PendingRfqTx,
@@ -26,7 +26,7 @@ import type {
   RfqPublicRecord,
   SellerPayoutVerification,
   TxReceiptRecovery,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import { publicClient } from "@/lib/chain";
 import { ADDRESSES, CHAIN_ID, TBNB_FAUCET_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { demoAgentAddress, loadDemoAgentKey } from "@/lib/demo-agent";

@@ -3,7 +3,7 @@
 Date: 17 Dec 2026. Contract: Stipend v2 `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` on chain 97 (unchanged). Packages pinned:
 Next.js 16.5.3 (App Router, Turbopack), React 19.3.1, Tailwind CSS 4.3.5, wagmi 3.7.12 (`@wagmi/core` 3.6.10), viem 2.58.13,
 `@tanstack/react-query` 5.108.7, Playwright 1.66.0, Vitest 5.1.2, ESLint 9.39.5 + `eslint-config-next` 16.5.3, TypeScript 5.9.3.
-`@zama-fhe/sdk` 3.9.2 through `@stipend/sdk`.
+`@zama-fhe/sdk` 3.9.2 through `@stipend-protocol/sdk`.
 
 ## Commands
 

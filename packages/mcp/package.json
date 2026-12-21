@@ -1,7 +1,7 @@
 {
-  "name": "@stipend/mcp",
+  "name": "@stipend-protocol/mcp",
   "version": "0.1.0",
-  "description": "MCP server that lets an AI agent pay for HTTP 402 resources from its encrypted Stipend allowance (BNB Smart Chain testnet, Zama Protocol)",
+  "description": "Stdio MCP server for encrypted AI spending allowances and sealed-bid procurement on BNB Smart Chain Testnet (97)",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
-    "@stipend/sdk": "workspace:*",
+    "@stipend-protocol/sdk": "workspace:*",
     "viem": "2.58.13",
     "zod": "4.6.7"
   },
@@ -44,5 +44,14 @@
     "@types/node": "22.20.8",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiencx/stipend.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/kiencx/stipend#readme",
+  "bugs": {
+    "url": "https://github.com/kiencx/stipend/issues"
   }
 }

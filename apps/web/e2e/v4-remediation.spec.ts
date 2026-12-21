@@ -53,7 +53,7 @@ import {
   stipendRfqAbi,
   stipendRfqDeployedBytecode,
   stipendRfqImmutableSlots,
-} from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
 import {
   DELIVERY_DOMAIN_NAME,
   DELIVERY_DOMAIN_VERSION,

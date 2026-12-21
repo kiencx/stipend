@@ -8,11 +8,11 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "gen": "pnpm --filter @stipend/sdk gen",
-    "build": "pnpm --filter @stipend/sdk build",
+    "gen": "pnpm --filter @stipend-protocol/sdk gen",
+    "build": "pnpm --filter @stipend-protocol/sdk build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "test:network": "pnpm --filter @stipend/sdk test:network",
+    "test:network": "pnpm --filter @stipend-protocol/sdk test:network",
     "e2e:testnet": "pnpm build && pnpm --filter @stipend/merchant-demo e2e:testnet",
     "merchant:demo": "pnpm build && pnpm --filter @stipend/merchant-demo start",
     "browser:check": "pnpm build && pnpm --filter @stipend/browser-check check",

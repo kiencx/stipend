@@ -16,8 +16,8 @@ import {
   deployment,
   hashRfqSpec,
   stipendRfqBuildMetadata,
-} from "@stipend/sdk";
-import type { RfqContractState, RfqContractVerification, RfqPublicRecord } from "@stipend/sdk";
+} from "@stipend-protocol/sdk";
+import type { RfqContractState, RfqContractVerification, RfqPublicRecord } from "@stipend-protocol/sdk";
 
 vi.mock("server-only", () => ({}));
 

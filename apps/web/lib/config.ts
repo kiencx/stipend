@@ -1,6 +1,6 @@
 // Public configuration shared by the client, the server and the CSP. No secrets here: everything in this file ends up
 // in the browser bundle.
-import { deployment } from "@stipend/sdk";
+import { deployment } from "@stipend-protocol/sdk";
 
 export { KEY_BUCKET_URL, RELAYER_URL, RPC_FALLBACK_URLS, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
 
