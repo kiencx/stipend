@@ -18,7 +18,12 @@ agent, reads the budget.
 2. **[Replay](https://stipend-theta.vercel.app/procurement): the sealed auction.** Pick the over-budget scenario. The
    settlement succeeds, yet every seller receives zero and the tripwire locks the period. Switch between owner, operator
    and seller views to see what each one can decrypt. The replay uses recorded chain-97 data.
-3. **[Claude buying on chain 97](docs/qa/stipend-v4-codex-live/live.json).** A headless Claude model with only the
+3. **[Live run](https://stipend-theta.vercel.app/procurement): a real sealed auction, one click.** "Run a live sealed
+   auction" opens a real RFQ on chain 97, the three hosted demo suppliers submit encrypted quotes, the server settles after
+   the 150-second deadline, and the winner delivers a signed report while the others answer 402. About 3–4 minutes, test
+   tokens only, a few runs per day; each run has a shareable link. If the daily cap is used up, every payout is 0 and
+   nobody delivers: that is the encrypted limit working.
+4. **[Claude buying on chain 97](docs/qa/stipend-v4-codex-live/live.json).** A headless Claude model with only the
    Stipend MCP tools opened an RFQ, collected encrypted quotes from three demo suppliers, settled
    ([tx](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)) and
    retrieved the winning report. The model never held a key and could not decrypt the limits.

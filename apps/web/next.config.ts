@@ -18,6 +18,7 @@ const LOCAL_SERVER_VARS = [
   "STIPEND_PROVIDER_MERIDIAN_KEY",
   "STIPEND_PROVIDER_KEYSTONE_KEY",
   "STIPEND_PROVIDER_AUTH_TOKEN",
+  "STIPEND_LIVE_OPERATOR_KEY",
 ];
 const rootEnv = join(here, "../../.env");
 if (existsSync(rootEnv) && process.env.VERCEL !== "1") {
@@ -36,6 +37,8 @@ const nextConfig: NextConfig = {
     "/api/merchant/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
     "/api/leak-lab/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
     "/api/providers/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
+    // The live run calls the hosted providers in-process (they encrypt quotes and decrypt payouts).
+    "/api/procurement/live-run/**": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
     // The page renders the ledger on the server, which may decrypt a new receipt.
     "/merchant": ["../../node_modules/.pnpm/@fhevm+sdk@*/node_modules/@fhevm/sdk/**/*.wasm"],
   },

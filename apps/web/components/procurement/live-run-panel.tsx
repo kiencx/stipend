@@ -1,0 +1,532 @@
+"use client";
+/**
+ * "Run a live sealed auction on chain 97": one button, no wallet. The server acts as the buyer's AI operator and runs a
+ * real StipendRFQ round against the three hosted demo suppliers (see lib/server/live-run.ts). This page polls
+ * `advance` every ~4 s while a run is in progress; any visitor's page may advance it (the server lease makes that safe).
+ */
+import { useCallback, useEffect, useState } from "react";
+import type { LiveRun, LiveRunPhase } from "@/lib/server/live-run";
+import { SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
+import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
+import { formatDate, shortHex } from "@/lib/format";
+import { cancelExplanation, cancelStepLabel } from "@/lib/rfq/live-run-copy";
+import { CopyButton, StepRow, useTicker } from "../client-ui";
+import type { RowStatus } from "../client-ui";
+import { AddressLink, Badge, Button, Card, ExternalLink, Eyebrow, SealGlyph, TxLink } from "../ui";
+
+const POLL_MS = 4_000;
+const BACKOFF_MS = 10_000;
+const TERMINAL: ReadonlySet<LiveRunPhase> = new Set(["done", "failed", "cancelled"]);
+
+interface Quota {
+  readonly usedToday: number;
+  readonly dailyLimit: number;
+  readonly yourRemaining: number;
+  readonly resetsAt: string;
+}
+
+interface StatusBody {
+  readonly available: boolean;
+  readonly quota: Quota | null;
+  readonly run: LiveRun | null;
+  readonly serverTime: number;
+}
+
+const PHASE_TEXT: Record<LiveRunPhase, string> = {
+  opening: "Opening the RFQ on chain 97…",
+  quoting: "Suppliers are encrypting and submitting their quotes…",
+  waiting: "Bidding is open. Settlement starts when the on-chain deadline passes.",
+  settling: "Settling inside Zama FHE…",
+  cancelling: "Cancelling the RFQ…",
+  delivering: "Asking each supplier for the report. Only one whose own decrypted payout is positive will deliver.",
+  done: "Finished.",
+  failed: "The run stopped.",
+  cancelled: "The RFQ was cancelled.",
+};
+
+const PHASE_INDEX: Record<LiveRunPhase, number> = {
+  opening: 0,
+  quoting: 1,
+  waiting: 2,
+  settling: 3,
+  cancelling: 3,
+  delivering: 4,
+  done: 5,
+  failed: -1,
+  cancelled: 5,
+};
+
+function shareUrl(id: string): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : SITE_URL;
+  return `${origin}/procurement?run=${encodeURIComponent(id)}`;
+}
+
+/** The step a failed run stopped in: the first one not yet completed. */
+function failedAt(run: LiveRun): number {
+  if (!run.txs.open || !run.rfqId) return 0;
+  if (run.quotes.some((q) => q.status === "pending")) return 1;
+  if (!run.txs.settle && !run.txs.cancel) return run.onChainQuoteCount === null ? 2 : 3;
+  return 4;
+}
+
+function stepStatus(run: LiveRun, index: number): RowStatus {
+  if (run.phase === "failed") {
+    const at = failedAt(run);
+    return index < at ? "done" : index === at ? "failed" : "skipped";
+  }
+  if (run.phase === "cancelled") {
+    if (index <= 2) return "done";
+    return index === 3 ? "warn" : "skipped";
+  }
+  const current = PHASE_INDEX[run.phase];
+  if (index < current) return "done";
+  if (index === current) return "running";
+  return "pending";
+}
+
+export function LiveRunPanel() {
+  const [status, setStatus] = useState<StatusBody | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [run, setRun] = useState<LiveRun | null>(null);
+  const [offset, setOffset] = useState(0); // serverTime - local time, seconds
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [pollTick, setPollTick] = useState(0);
+  /** When the server first answered `busy` (another request is running a step) in the current streak, ms. */
+  const [busySince, setBusySince] = useState<number | null>(null);
+  const [shared, setShared] = useState(false);
+
+  const syncClock = useCallback((serverTime: unknown) => {
+    if (typeof serverTime === "number") setOffset(serverTime - Date.now() / 1000);
+  }, []);
+
+  // Initial load: status (quota + current run), or the shared run named in ?run=.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const wanted = new URLSearchParams(window.location.search).get("run");
+      try {
+        const res = await fetch("/api/procurement/live-run", { cache: "no-store" });
+        const body = (await res.json().catch(() => null)) as StatusBody | null;
+        if (cancelled) return;
+        if (!res.ok || !body) {
+          setLoadError(isRateLimited(res.status) ? RATE_LIMITED_MESSAGE : "Live runs are not reachable right now. The replay below still works.");
+          return;
+        }
+        setStatus(body);
+        syncClock(body.serverTime);
+        let shown = body.run;
+        if (wanted && /^[A-Za-z0-9_-]{8,32}$/.test(wanted) && wanted !== body.run?.id) {
+          const r = await fetch(`/api/procurement/live-run/${encodeURIComponent(wanted)}`, { cache: "no-store" });
+          const b = (await r.json().catch(() => null)) as { run?: LiveRun } | null;
+          if (!cancelled && r.ok && b?.run) {
+            shown = b.run;
+            setShared(true);
+          }
+        } else if (wanted && wanted === body.run?.id) {
+          setShared(true);
+        }
+        if (!cancelled) setRun(shown);
+      } catch {
+        if (!cancelled) setLoadError("Live runs are not reachable right now. The replay below still works.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncClock]);
+
+  const runId = run?.id;
+  const terminal = run ? TERMINAL.has(run.phase) : true;
+
+  // Poll `advance` while the run is in progress.
+  useEffect(() => {
+    if (!runId || terminal) return;
+    let cancelled = false;
+    const delay = pollTick === 0 ? 600 : pollError ? BACKOFF_MS : POLL_MS;
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await fetch("/api/procurement/live-run/advance", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ runId }),
+          cache: "no-store",
+        });
+        const body = (await res.json().catch(() => null)) as { run?: LiveRun; busy?: boolean; serverTime?: number; message?: string } | null;
+        if (cancelled) return;
+        if (res.ok && body?.run) {
+          const now = Date.now();
+          setBusySince((prev) => (body.busy ? (prev ?? now) : null));
+          setRun(body.run);
+          syncClock(body.serverTime);
+          setPollError(null);
+        } else {
+          setPollError(isRateLimited(res.status) ? RATE_LIMITED_MESSAGE : "The server did not answer this poll; retrying.");
+        }
+      } catch {
+        if (!cancelled) setPollError("Network error while polling; retrying.");
+      } finally {
+        if (!cancelled) setPollTick((n) => n + 1);
+      }
+    }, delay);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [runId, terminal, pollTick, pollError, syncClock]);
+
+  const nowMs = useTicker(Boolean(run) && !terminal, 1_000);
+  const nowSec = nowMs / 1000 + offset;
+
+  async function start() {
+    setStarting(true);
+    setStartError(null);
+    try {
+      const res = await fetch("/api/procurement/live-run", { method: "POST", cache: "no-store" });
+      const body = (await res.json().catch(() => null)) as
+        | { run?: LiveRun; serverTime?: number; message?: string; quota?: Quota; error?: string }
+        | null;
+      if ((res.status === 200 || res.status === 201) && body?.run) {
+        setRun(body.run);
+        setShared(false);
+        syncClock(body.serverTime);
+        setPollTick(0);
+        setPollError(null);
+        if (status && res.status === 201 && status.quota) {
+          setStatus({ ...status, quota: { ...status.quota, usedToday: status.quota.usedToday + 1, yourRemaining: Math.max(0, status.quota.yourRemaining - 1) } });
+        }
+        window.history.replaceState(null, "", `/procurement?run=${encodeURIComponent(body.run.id)}`);
+      } else if (res.status === 429 && body?.error === "quota_exhausted") {
+        setStartError(`${body.message ?? "Today's live runs are used up."} Resets ${body.quota ? formatDate(Date.parse(body.quota.resetsAt) / 1000) : "at 00:00 UTC"}.`);
+        if (status && body.quota) setStatus({ ...status, quota: body.quota });
+      } else if (isRateLimited(res.status)) {
+        setStartError(RATE_LIMITED_MESSAGE);
+      } else {
+        setStartError(typeof body?.message === "string" ? body.message : `Could not start a run (HTTP ${res.status}).`);
+      }
+    } catch {
+      setStartError("Network error: could not start a run.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <Card className="p-5 text-[13.5px] text-ink-2" data-testid="live-run-panel">
+        {loadError}
+      </Card>
+    );
+  }
+  if (!status) {
+    return (
+      <Card className="p-5 text-[13.5px] text-muted" data-testid="live-run-panel" aria-busy="true">
+        Checking whether a live run is available…
+      </Card>
+    );
+  }
+  if (!status.available) {
+    return (
+      <Card className="p-5" data-testid="live-run-panel">
+        <Eyebrow>Live run</Eyebrow>
+        <p className="mt-1.5 text-[14px] text-ink-2">
+          Live runs are not enabled on this deployment.{" "}
+          <a href="#sealed-auction" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
+            The verified replay below
+          </a>{" "}
+          walks through a recorded chain-97 auction.
+        </p>
+      </Card>
+    );
+  }
+
+  const quota = status.quota;
+  const inProgress = Boolean(run) && !terminal;
+  const canStart = !inProgress && !starting && (quota?.yourRemaining ?? 0) > 0;
+
+  return (
+    <Card className="overflow-hidden" data-testid="live-run-panel" aria-labelledby="live-run-title">
+      <div className="border-b border-line bg-paper/70 px-5 py-5 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <Eyebrow>Live, no wallet</Eyebrow>
+          <Badge tone="ink">BSC Testnet · Chain 97</Badge>
+          <Badge tone="neutral">Test tokens only</Badge>
+        </div>
+        <h2 id="live-run-title" className="mt-2 font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
+          Run a live sealed auction on chain 97
+        </h2>
+        <p className="mt-1.5 max-w-3xl text-[14px] leading-relaxed text-ink-2">
+          One click opens a real StipendRFQ, three suppliers submit encrypted quotes, the contract settles inside Zama FHE and
+          pays from the owner&apos;s encrypted allowance, and the winner delivers a signed report. About 3–4 minutes; transactions
+          link to BscScan where the hash is known.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button variant="seal" size="lg" onClick={start} disabled={!canStart} busy={starting}>
+            {starting ? "Starting…" : inProgress ? "Run in progress" : run ? "Run another live auction" : "Run a live sealed auction"}
+          </Button>
+          {quota && (
+            <p className="text-[12.5px] text-muted">
+              {quota.usedToday} of {quota.dailyLimit} runs used today · {quota.yourRemaining} left for you · resets 00:00 UTC
+            </p>
+          )}
+        </div>
+        {startError && (
+          <p role="alert" className="mt-3 rounded-lg border border-seal/30 bg-seal-wash px-3 py-2 text-[13px] text-seal-ink">
+            {startError}
+          </p>
+        )}
+
+        <details className="mt-4 text-[12.5px] leading-relaxed text-ink-2">
+          <summary className="cursor-pointer font-medium text-ink">What is real here, and what is not</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Real transactions on BSC Testnet (chain 97) with {TOKEN_SYMBOL} test tokens. No real money moves.</li>
+            <li>
+              The three suppliers are demo services run by the Stipend team inside this same deployment, each with its own test
+              wallet. Their prices are fixed and public in the open-source repository, so this demo does not hide prices from
+              the team that runs it.
+            </li>
+            <li>
+              What the run shows is what the chain reveals: quotes, the winner and the owner&apos;s budget go on chain only as
+              ciphertext handles. The buyer and every observer see handles; each supplier can decrypt only its own payout.
+            </li>
+            <li>
+              Runs are public: this page acts as the buyer, and the run&apos;s record (its share link and raw JSON) shows every
+              visitor which supplier delivered the report and that the others&apos; payout was 0.
+            </li>
+            <li>Runs are rate-limited and one runs at a time; if someone else&apos;s run is in progress you watch that one.</li>
+            <li>The verified replay below stays available and shows every stage with recorded data.</li>
+          </ul>
+        </details>
+      </div>
+
+      {run && (
+        <RunView
+          run={run}
+          nowSec={nowSec}
+          pollError={pollError}
+          shared={shared}
+          serverBusy={busySince !== null && !terminal && nowMs - busySince > 8_000}
+        />
+      )}
+    </Card>
+  );
+}
+
+function RunView({
+  run,
+  nowSec,
+  pollError,
+  shared,
+  serverBusy,
+}: {
+  run: LiveRun;
+  nowSec: number;
+  pollError: string | null;
+  shared: boolean;
+  serverBusy: boolean;
+}) {
+  const terminal = TERMINAL.has(run.phase);
+  const created = Date.parse(run.createdAt) / 1000;
+  const ended = terminal ? Date.parse(run.updatedAt) / 1000 : nowSec;
+  const elapsed = Math.max(0, Math.round(ended - created));
+  const remaining = run.deadline !== null ? Math.max(0, Math.ceil(run.deadline - nowSec)) : null;
+  const submitted = run.quotes.filter((q) => q.status === "submitted");
+  const url = shareUrl(run.id);
+
+  return (
+    <div className="px-5 py-5 sm:px-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <p className="text-[13px] text-ink-2">
+          {shared ? "Shared run" : "Run"} <span className="font-mono">{run.id}</span>
+          {run.rfqId && (
+            <>
+              {" "}
+              · RFQ <span className="font-mono">#{run.rfqId}</span>
+            </>
+          )}{" "}
+          · started {formatDate(created)}
+        </p>
+        <p className="tabular font-mono text-[12px] text-muted">
+          {terminal ? "took" : "elapsed"} {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+        </p>
+      </div>
+
+      <p aria-live="polite" className="mt-2 text-[14px] font-medium text-ink">
+        {run.phase === "cancelling" ? `${cancelStepLabel(run.cancelReason)}…` : PHASE_TEXT[run.phase]}
+        {run.phase === "waiting" && remaining !== null && remaining > 0 && <> Bidding closes in {remaining} s.</>}
+      </p>
+      {pollError && !terminal && <p className="mt-1 text-[12.5px] text-brass">{pollError}</p>}
+      {serverBusy && !pollError && (
+        <p className="mt-1 text-[12.5px] text-muted">
+          A server step is in progress (a transaction receipt or a supplier&apos;s FHE work can take up to a minute). This page
+          keeps watching.
+        </p>
+      )}
+
+      <ol className="mt-3 divide-y divide-line/70">
+        <StepRow
+          status={stepStatus(run, 0)}
+          label="Open the RFQ (first price, 3 invited suppliers)"
+          txHash={run.txs.open ?? undefined}
+          detail={run.pendingTx?.kind === "open" && run.pendingTx.hash ? "sent, waiting for confirmation" : undefined}
+        />
+        <StepRow
+          status={stepStatus(run, 1)}
+          label={`Encrypted quotes (${submitted.length} of ${run.quotes.length})`}
+          detail={
+            <span className="flex flex-col gap-0.5">
+              {run.quotes.map((q) => (
+                <span key={q.providerId} className="flex flex-wrap items-center gap-x-2">
+                  <span className="text-ink-2">{q.providerName.replace(/\s*\(Hosted Demo Provider\)|\s*\(Local Demo Provider\)/, "")}</span>
+                  {q.status === "submitted" ? (
+                    <span className="inline-flex items-center gap-1 text-moss">
+                      <SealGlyph className="size-3" /> sealed quote submitted
+                    </span>
+                  ) : q.status === "error" ? (
+                    <span className="text-seal-ink">no quote ({q.error ?? "error"})</span>
+                  ) : (
+                    <span>waiting</span>
+                  )}
+                  {q.txHash && <TxLink hash={q.txHash} />}
+                </span>
+              ))}
+            </span>
+          }
+        />
+        <StepRow
+          status={stepStatus(run, 2)}
+          label="Bidding closes at the on-chain deadline"
+          detail={
+            run.phase === "waiting" && remaining !== null
+              ? remaining > 0
+                ? `${remaining} s left (deadline ${run.deadline ? formatDate(run.deadline) : "—"})`
+                : "deadline passed; waiting for the next block"
+              : run.onChainQuoteCount !== null
+                ? `${run.onChainQuoteCount} quotes recorded on chain`
+                : undefined
+          }
+        />
+        <StepRow
+          status={stepStatus(run, 3)}
+          label={
+            run.txs.cancel || run.phase === "cancelling" || run.phase === "cancelled"
+              ? cancelStepLabel(run.cancelReason)
+              : "Settle inside Zama FHE (pays from the encrypted allowance)"
+          }
+          txHash={(run.txs.settle ?? run.txs.cancel) ?? undefined}
+        />
+        <StepRow
+          status={stepStatus(run, 4)}
+          label="Delivery: each supplier checks its own decrypted payout"
+          detail={
+            run.deliveries.some((d) => d.status !== "pending") ? (
+              <span className="flex flex-col gap-0.5">
+                {run.deliveries.map((d) => (
+                  <span key={d.providerId}>
+                    <span className="text-ink-2">{d.providerName.replace(/\s*\((Hosted|Local) Demo Provider\)/, "")}</span>:{" "}
+                    {d.status === "delivered"
+                      ? "payout > 0 → delivered the signed report (HTTP 200)"
+                      : d.status === "zero_payout"
+                        ? "payout is 0 → refused (HTTP 402 zero_payout)"
+                        : d.status === "refused"
+                          ? `refused (HTTP ${d.httpStatus ?? "—"} ${d.reason ?? ""})`
+                          : d.status === "error"
+                            ? !terminal && d.attempts < 3
+                              ? `error (${d.reason ?? "unknown"}), retrying`
+                              : `error (${d.reason ?? "unknown"}), gave up after ${d.attempts} attempts`
+                            : terminal
+                              ? "not reached"
+                              : "waiting"}
+                  </span>
+                ))}
+              </span>
+            ) : undefined
+          }
+        />
+      </ol>
+
+      <Result run={run} />
+
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-3 text-[12.5px] text-muted">
+        <span>Share this run:</span>
+        <CopyButton text={url} label="Copy link" />
+        <ExternalLink href={`/api/procurement/live-run/${encodeURIComponent(run.id)}`}>Raw JSON</ExternalLink>
+        <AddressLink address={run.rfqAddress} label="StipendRFQ contract" />
+      </div>
+    </div>
+  );
+}
+
+function Result({ run }: { run: LiveRun }) {
+  if (run.phase === "failed") {
+    return (
+      <p role="alert" className="mt-3 rounded-lg border border-seal/30 bg-seal-wash px-3 py-2 text-[13px] text-seal-ink">
+        {run.error?.message ?? "The run stopped."} ({run.error?.code ?? "error"}) No transaction is ever sent twice; the replay below
+        shows a complete recorded run.
+      </p>
+    );
+  }
+  if (run.phase === "cancelled") {
+    return (
+      <p className="mt-3 rounded-lg border border-brass/30 bg-brass-wash px-3 py-2 text-[13px] text-ink-2">
+        {cancelExplanation(run.cancelReason)}
+      </p>
+    );
+  }
+  if (run.phase !== "done") return null;
+  if (run.outcome === "no_payout") {
+    return (
+      <div className="mt-3 rounded-lg border border-brass/30 bg-brass-wash px-3 py-3 text-[13px] leading-relaxed text-ink-2">
+        <p className="font-medium text-ink">Settled, but every supplier&apos;s decrypted payout is 0, so nobody delivered.</p>
+        <p className="mt-1">
+          This is the encrypted spending limit working, not a bug: earlier runs have used up the owner&apos;s encrypted limit for
+          this allowance period (or its test balance), so the contract paid nothing and every supplier refused delivery (HTTP
+          402). The chain revealed neither the limit nor any quote; only ciphertext handles. Payouts resume when the allowance
+          period resets.
+        </p>
+      </div>
+    );
+  }
+  if (!run.report) {
+    return (
+      <p className="mt-3 rounded-lg border border-brass/30 bg-brass-wash px-3 py-2 text-[13px] text-ink-2">
+        Settled on chain, but the delivery step did not complete for every supplier. The settlement above stands.
+      </p>
+    );
+  }
+  const r = run.report;
+  return (
+    <div className="mt-4 rounded-[var(--radius-card)] border border-moss/30 bg-moss-wash/40 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="moss">Signed report delivered</Badge>
+        {r.verificationMode && <Badge tone="neutral">{r.verificationMode.replace(/_/g, " ")}</Badge>}
+      </div>
+      <h3 className="mt-2 font-display text-lg text-ink">{r.title}</h3>
+      <p className="mt-1 text-[13.5px] leading-relaxed text-ink-2">{r.summary}</p>
+      {r.findings.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[13px] text-ink-2">
+          {r.findings.map((f, i) => (
+            <li key={i}>{f}</li>
+          ))}
+        </ul>
+      )}
+      <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12.5px] sm:grid-cols-[auto_1fr]">
+        <dt className="text-muted">Supplier</dt>
+        <dd className="min-w-0 break-words">
+          {r.providerName.replace(/\s*\((Hosted|Local) Demo Provider\)/, "")} · <AddressLink address={r.seller} />
+        </dd>
+        <dt className="text-muted">Report hash</dt>
+        <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">{r.reportHash}</dd>
+        <dt className="text-muted">Seller signature</dt>
+        <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">{r.signature ? shortHex(r.signature, 12, 8) : "not archived"}</dd>
+      </dl>
+      <p className="mt-3 text-[12px] leading-relaxed text-muted">
+        The supplier released this only after decrypting its own payout and finding it above zero. Suppliers that decrypted 0
+        answered HTTP 402 (see each row above). On chain the quotes, the winner and the budget remain ciphertext handles; the buyer (and, because
+        runs are public, every visitor) learns the winner only from who delivered.
+      </p>
+    </div>
+  );
+}

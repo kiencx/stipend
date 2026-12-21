@@ -54,6 +54,37 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    - Switch between **Scenario D** (first-price paid `1.90`), **Scenario A** (opt-in second-price paid `2.75`), **Scenario B** (over-cap refusal), and **Scenario C** (tripwire-locked refusal).
    - Switch viewer roles (**Observer**, **AI Operator**, **Owner**, **Seller 0/1/2**, or explicitly labeled **Test Audit**) to inspect Zama's exact 3-context ACL boundaries.
 
+### Option A2: Live Run, One Click, No Wallet
+1. On `/procurement`, press **Run a live sealed auction**. The server acts as the buyer's AI operator on the reference
+   `StipendRFQ` (`0xD850…898D`): it opens a first-price RFQ with the three hosted demo suppliers (deadline 150 s,
+   `settleBy` = deadline + 1 h, `orderRef = orderRefOf("live-<runId>")`), the suppliers encrypt and submit their own quotes,
+   the server settles once the on-chain deadline passes (or cancels if fewer than 2 quotes landed), and then asks each
+   supplier for the report. Only the supplier whose own decrypted payout is positive delivers (HTTP 200, signed and filed
+   in the delivery archive); the others answer HTTP 402 `zero_payout`. If the owner's encrypted limit is used up, every
+   payout is 0 and the run ends `done` with outcome `no_payout`.
+   Honesty note: the demo suppliers run inside this same deployment and their fixed prices are public in this repository,
+   so the run does not hide prices from the team operating it. What it demonstrates is what the chain reveals: quotes, the
+   winner and the budget appear only as ciphertext handles; each supplier can decrypt only its own payout; the page, as
+   the buyer, learns who delivered.
+2. The page polls `POST /api/procurement/live-run/advance` every ~4 s; each call performs at most one step under a 65 s
+   KV lease, records every transaction hash before anything can retry it, and reconciles from chain (orderRef holder, RFQ
+   status, receipt, operator nonce) instead of sending again. Supplier calls in one step are capped at 40 s (unfinished
+   ones are retried; the providers' journals make that idempotent), and who quoted is finally taken from the chain's
+   per-seller `quoted` flags. A settle that cannot complete (refused by the allowance, e.g. its payment-count limit, window expired, out of attempts)
+   cancels the RFQ; the run records why (`cancelReason`) and the page explains that reason. Run records are public:
+   anyone with the link sees which supplier delivered and that the others' payout was 0. `GET /api/procurement/live-run/<runId>` returns a run as
+   public JSON; the page link is `/procurement?run=<runId>`.
+3. Limits: one active run at a time (a second start returns the active run), `STIPEND_LIVE_RUN_DAILY_LIMIT` runs per UTC
+   day in total (default 6) and 2 per client per UTC day, keyed by a salted hash of the client's IPv4 address or IPv6 /64
+   (the raw IP is never stored). Runs are kept 120 days.
+4. Server environment (never `NEXT_PUBLIC_*`): `STIPEND_LIVE_OPERATOR_KEY` (0x-prefixed 32-byte key of the RFQ's on-chain
+   operator wallet; the SDK refuses to send unless it matches), `STIPEND_PROVIDER_AUTH_TOKEN` and all three provider seller
+   keys, each deriving to its supplier's address (as for the hosted providers; with any one missing the feature stays off,
+   so no RFQ is opened that a supplier cannot quote), `KV_REST_API_URL` + `KV_REST_API_TOKEN` (required in production), optional
+   `STIPEND_LIVE_RUN_DAILY_LIMIT`. With any of these missing in production the API answers 503 `live_run_unavailable` and
+   the page shows only the replay. The operator wallet needs a little tBNB; the bound allowance must have room for the
+   winning price, which is why runs are capped per day.
+
 ### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
 1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
 2. **Deploy your dedicated `StipendRFQ`:** Because `StipendRFQ.owner` is immutable, click **Deploy your own StipendRFQ** (the reference contract `0xD850…898D` is read-only for other wallets).

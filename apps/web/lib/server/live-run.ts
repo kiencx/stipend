@@ -1,0 +1,1330 @@
+/**
+ * Live sealed auction for visitors (no wallet): the server acts as the buyer's AI operator on chain 97 and runs one real
+ * StipendRFQ round against the three hosted demo providers: open → encrypted quotes → bidding closes → settle →
+ * delivery of the signed report by the one supplier whose own decrypted payout is positive.
+ *
+ * Orchestration only; every side effect goes through injected deps so the state machine is unit-testable offline.
+ *
+ * Safety invariants:
+ * - `advance(runId)` performs AT MOST ONE phase step under a per-run KV lease (SET NX PX 65 s, compare-and-delete
+ *   release). Provider calls inside a step are capped at LIVE_RUN_STEP_BUDGET_MS so a step finishes and saves well
+ *   inside the 60 s function limit; quote status is finally reconciled from the chain, not from HTTP answers.
+ *   A second caller while the lease is held gets the current record back unchanged (`busy`).
+ * - Run records are written only while this lease is held (compare-then-SET in one script), so a function that outlived
+ *   its lease can never overwrite a newer record.
+ * - Every transaction step (open / settle / cancel) writes a write-ahead marker with the operator's pending nonce BEFORE
+ *   sending, and records the tx hash as soon as the wallet returns it. A retry first reconciles from chain (orderRef
+ *   holder for open, RFQ status for settle/cancel, then the recorded receipt, then the nonce) and never sends again
+ *   while an earlier attempt may still land. The contract adds a second wall: one orderRef can only hold one RFQ, and a
+ *   settled RFQ cannot be settled again.
+ * - Records hold public chain data and what the buyer receives. Never a key, a token, a raw IP, an error stack or a
+ *   price.
+ */
+import "server-only";
+import { createHmac, randomBytes } from "node:crypto";
+import { createPublicClient, createWalletClient, isAddressEqual, TransactionReceiptNotFoundError } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { after } from "next/server";
+import {
+  ConfigError,
+  ContractRevertError,
+  StipendError,
+  bscTestnet,
+  createStipendRfqOperator,
+  hashRfqSpec,
+  orderRefOf,
+  stipendRfqAbi,
+} from "@stipend-protocol/sdk";
+import type { OpenRfqParams, OpenRfqResult, RfqPublicRecord, RfqTxResult, SettleRfqResult } from "@stipend-protocol/sdk";
+import { ADDRESSES, CHAIN_ID, RPC_URL } from "../config";
+import { canonicalizeDeliveryReport } from "../rfq/delivery-protocol";
+import type { StoredDeliveryRecord } from "../rfq/delivery-protocol";
+import { RECORD_TTL_SECONDS, getDeliveryStore } from "./delivery-store";
+import { HOSTED_PROVIDERS, hostedProfile, hostedProviderReady, providerAuthToken, providerTransport } from "./demo-providers";
+import { providerPostResponse } from "./provider-routes";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Longer than the advance route's maxDuration (60 s): the platform stops a function before its lease can expire. */
+export const LIVE_RUN_LEASE_MS = 65_000;
+/** Seconds between opening and the end of bidding: room for a cold quote step plus one retry after a killed function. */
+export const LIVE_RUN_BIDDING_SECONDS = 150;
+/**
+ * Upper bound on the provider calls of one quoting or delivery step, well inside the 60 s function limit. Calls still
+ * running then are left `pending` and retried by the next advance (the providers' journals make that idempotent);
+ * the partial results are saved.
+ */
+export const LIVE_RUN_STEP_BUDGET_MS = 40_000;
+/** Seconds after the bidding deadline in which the RFQ may be settled. */
+export const LIVE_RUN_SETTLE_WINDOW_SECONDS = 3_600;
+/** Runs keep as long as the delivery archive. */
+export const LIVE_RUN_TTL_SECONDS = RECORD_TTL_SECONDS;
+export const DEFAULT_LIVE_RUN_DAILY_LIMIT = 6;
+export const LIVE_RUN_PER_CLIENT_DAILY_LIMIT = 2;
+/** How long a sent transaction may stay unconfirmed before the run gives up on it (it is never re-sent). */
+export const LIVE_RUN_TX_WAIT_MS = 180_000;
+/** A run that is not finished after this long is marked failed so it no longer blocks new runs. */
+export const LIVE_RUN_STALE_MS = 30 * 60_000;
+/** Quote calls are retried only while this many seconds of bidding remain. */
+const QUOTE_RETRY_MIN_SECONDS_LEFT = 30;
+const MAX_QUOTE_ATTEMPTS = 2;
+const MAX_DELIVERY_ATTEMPTS = 3;
+const MAX_TX_SEND_ATTEMPTS = 3;
+/** Longer than anything start() does (a few KV calls); its writes are also guarded by the lock (setIfHolder). */
+const START_LOCK_MS = 45_000;
+/** A step does not START a transaction after this much of its lease has gone: a send plus receipt must fit. */
+const LIVE_RUN_SEND_CUTOFF_MS = 25_000;
+
+const KEYS = {
+  run: (id: string) => `stipend:live:run:v1:${id}`,
+  lease: (id: string) => `stipend:live:lease:v1:${id}`,
+  current: "stipend:live:current:v1",
+  startLock: "stipend:live:start-lock:v1",
+  quotaGlobal: (day: string) => `stipend:live:quota:v1:${day}`,
+  quotaClient: (day: string, client: string) => `stipend:live:quota:v1:${day}:${client}`,
+} as const;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Public record
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type LiveRunPhase =
+  | "opening"
+  | "quoting"
+  | "waiting"
+  | "settling"
+  | "cancelling"
+  | "delivering"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export const TERMINAL_PHASES: ReadonlySet<LiveRunPhase> = new Set(["done", "failed", "cancelled"]);
+
+export type LiveRunOutcome =
+  | "delivered"
+  | "no_payout"
+  | "delivery_incomplete"
+  | "insufficient_quotes"
+  | "settle_refused"
+  | "settle_window_expired"
+  | "cancelled_on_chain";
+
+/**
+ * Why a run cancelled its RFQ: `insufficient_quotes`, `settle_window_expired`, or `settle_refused:<code>` (e.g.
+ * `settle_refused:revert_payment_limit_reached`). Kept through the cancel step so outcome and copy stay truthful.
+ */
+export type LiveRunCancelReason = string;
+
+export type LiveRunTxKind = "open" | "settle" | "cancel";
+
+export interface LiveRunQuote {
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly seller: Address;
+  status: "pending" | "submitted" | "error";
+  txHash: Hex | null;
+  httpStatus: number | null;
+  error: string | null;
+  attempts: number;
+}
+
+export interface LiveRunDelivery {
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly seller: Address;
+  status: "pending" | "delivered" | "zero_payout" | "refused" | "error";
+  httpStatus: number | null;
+  /** Short code: the provider's refusal reason (`zero_payout`, `not_quoted`) or an error code. */
+  reason: string | null;
+  attempts: number;
+}
+
+export interface LiveRunReport {
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly seller: Address;
+  readonly title: string;
+  readonly summary: string;
+  readonly findings: readonly string[];
+  readonly reportHash: Hex;
+  /** The seller's EIP-712 attestation from the buyer's delivery archive (null if the archive copy was not filed). */
+  readonly signature: Hex | null;
+  readonly verificationMode: string | null;
+  readonly archived: boolean;
+}
+
+export interface LiveRun {
+  readonly version: 1;
+  readonly id: string;
+  readonly createdAt: string;
+  updatedAt: string;
+  phase: LiveRunPhase;
+  outcome: LiveRunOutcome | null;
+  cancelReason: LiveRunCancelReason | null;
+  readonly chainId: number;
+  readonly rfqAddress: Address;
+  readonly specText: string;
+  readonly specHash: Hex;
+  readonly orderRef: Hex;
+  readonly pricing: "first_price";
+  rfqId: string | null;
+  deadline: number | null;
+  settleBy: number | null;
+  readonly sellers: readonly { readonly providerId: string; readonly providerName: string; readonly seller: Address }[];
+  txs: { open: Hex | null; settle: Hex | null; cancel: Hex | null };
+  /** Write-ahead marker of a transaction that may be in flight. Public data only (kind, time, operator nonce, hash). */
+  pendingTx: { kind: LiveRunTxKind; startedAt: string; nonce: number | null; hash: Hex | null } | null;
+  txAttempts: { open: number; settle: number; cancel: number };
+  quotes: LiveRunQuote[];
+  onChainQuoteCount: number | null;
+  deliveries: LiveRunDelivery[];
+  report: LiveRunReport | null;
+  /** Latest block timestamp seen at the last advance (not persisted on no-op polls). */
+  chainTime: number | null;
+  /** Last transient problem (the run continues) or the reason it failed. */
+  error: { code: string; message: string } | null;
+  steps: number;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Dependencies
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The subset of Redis the live run uses (Upstash / Vercel KV REST in production, memory in dev and tests). */
+export interface LiveRunKv {
+  readonly backend: "kv_rest" | "memory";
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSeconds: number): Promise<void>;
+  /** SET key token NX PX ttl; the token on success, null when held. */
+  acquire(key: string, ttlMs: number): Promise<string | null>;
+  /** Deletes the lock only if `token` still holds it. */
+  release(key: string, token: string): Promise<void>;
+  /** Writes `key` only while `lockKey` is held by `token`. False when the lease was lost. */
+  setIfHolder(lockKey: string, token: string, key: string, value: string, ttlSeconds: number): Promise<boolean>;
+  /** INCR with an expiry set on first increment; returns the new value. */
+  incr(key: string, ttlSeconds: number): Promise<number>;
+}
+
+export interface LiveRunOperator {
+  readonly address: Address;
+  getOrderHolder(orderRef: Hex): Promise<bigint>;
+  getRfq(rfqId: bigint): Promise<RfqPublicRecord>;
+  openRfq(params: OpenRfqParams, hooks?: { onSubmitted?: (hash: Hex) => void }): Promise<OpenRfqResult>;
+  settle(rfqId: bigint, hooks?: { onSubmitted?: (hash: Hex) => void }): Promise<SettleRfqResult>;
+  cancel(rfqId: bigint, hooks?: { onSubmitted?: (hash: Hex) => void }): Promise<RfqTxResult>;
+}
+
+export interface LiveRunChain {
+  /** Latest block timestamp (seconds). */
+  blockTimestamp(): Promise<number>;
+  /** The operator's nonce including pooled transactions. */
+  pendingNonce(): Promise<number>;
+  receiptStatus(hash: Hex): Promise<"success" | "reverted" | "pending">;
+  /** Hash of the RfqOpened transaction for `orderRef` (indexed), when the open landed but its hash was not saved. */
+  findOpenTx?(orderRef: Hex, rfqId: bigint, createdAtSeconds: number): Promise<Hex | null>;
+}
+
+export interface ProviderCallResult {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+export interface LiveRunDeps {
+  readonly kv: LiveRunKv;
+  /** Lazily built: only transaction and RFQ-read steps touch the operator wallet. */
+  operator(): LiveRunOperator;
+  readonly chain: LiveRunChain;
+  callProvider(providerId: string, path: "/quote" | "/deliver", body: Record<string, unknown>): Promise<ProviderCallResult>;
+  findDelivery(rfqId: string, seller: Address): Promise<StoredDeliveryRecord | null>;
+  /** Wall clock, ms. */
+  now(): number;
+  newRunId(): string;
+  readonly dailyLimit: number;
+  /** Salt for hashing client IPs (derived from an existing server secret; never stored or returned). */
+  readonly clientSalt: string;
+  /** Test seam: overrides LIVE_RUN_STEP_BUDGET_MS. */
+  readonly stepBudgetMs?: number;
+  /** Test seam: how many times `start` tries the start lock (250 ms apart). Default 8. */
+  readonly startLockRetries?: number;
+  /**
+   * Keeps provider calls that outlived the step budget running after the response (Next's `after`). Their results are
+   * not applied to the run; the next advance retries idempotently, and the provider journal then sees the finished
+   * attempt instead of a killed one.
+   */
+  keepAlive?(work: Promise<unknown>): void;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------------------------------
+
+export class LiveRunLeaseLostError extends Error {
+  constructor() {
+    super("Live run lease was lost; refusing to write.");
+    this.name = "LiveRunLeaseLostError";
+  }
+}
+
+export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,32}$/;
+
+const SAFE_CODE = /^[a-z0-9_]{1,48}$/;
+
+function safeCode(v: unknown, fallback: string): string {
+  return typeof v === "string" && SAFE_CODE.test(v) ? v : fallback;
+}
+
+/** Maps an exception to a short public code. Never returns a message, stack, URL or key. */
+export function errorCode(e: unknown): string {
+  if (e instanceof LiveRunLeaseLostError) return "lease_lost";
+  if (e instanceof ContractRevertError) {
+    const name = e.errorName && /^[A-Za-z0-9]{1,40}$/.test(e.errorName) ? e.errorName.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : null;
+    return name ? `revert_${name}` : "contract_revert";
+  }
+  if (e instanceof StipendError) return safeCode(e.code, "stipend_error");
+  return "unexpected_error";
+}
+
+const CODE_MESSAGES: Readonly<Record<string, string>> = {
+  open_reverted: "The open transaction reverted on chain.",
+  settle_reverted: "The settle transaction reverted on chain.",
+  cancel_reverted: "The cancel transaction reverted on chain.",
+  open_unconfirmed: "The open transaction was not confirmed in time; it was not re-sent.",
+  settle_unconfirmed: "The settle transaction was not confirmed in time; it was not re-sent.",
+  cancel_unconfirmed: "The cancel transaction was not confirmed in time; it was not re-sent.",
+  stalled: "The RFQ could not be opened within 30 minutes; the run was closed.",
+  rfq_wrong_operator: "The server wallet is not this RFQ contract's operator.",
+  rfq_expired: "The settlement window closed before the RFQ could be settled.",
+  rfq_stale_binding: "The owner re-bound the allowance; this RFQ can no longer settle.",
+  rfq_unverified_contract: "The RFQ contract could not be verified.",
+  config: "The run's parameters were refused before sending.",
+  tx_attempts_exhausted: "The transaction could not be sent after several attempts.",
+  settle_unconfirmed_cancel: "The settle transaction was not confirmed; the RFQ is being cancelled instead.",
+};
+
+function publicError(code: string, terminal = false): { code: string; message: string } {
+  return {
+    code,
+    message: CODE_MESSAGES[code] ?? (terminal ? "The run stopped at this step; nothing more will be sent." : "A step failed; the next poll retries it."),
+  };
+}
+
+/** A refusal that only reflects a lagging RPC view of time: retry rather than give up. */
+function isTransientRevert(e: unknown): boolean {
+  return e instanceof ContractRevertError && e.errorName === "DeadlineNotReached";
+}
+
+/** Errors after which the same step cannot succeed by retrying. */
+function isDefinitive(e: unknown): boolean {
+  if (isTransientRevert(e)) return false;
+  if (e instanceof ContractRevertError) return true;
+  if (e instanceof ConfigError) return true;
+  if (e instanceof StipendError) {
+    return ["rfq_wrong_operator", "rfq_wrong_owner", "rfq_unverified_contract", "rfq_stale_binding", "rfq_expired", "wrong_chain"].includes(e.code);
+  }
+  return false;
+}
+
+export function outcomeOfCancel(reason: LiveRunCancelReason | null): LiveRunOutcome {
+  if (reason === "settle_window_expired") return "settle_window_expired";
+  if (reason?.startsWith("settle_refused:")) return "settle_refused";
+  if (reason === "cancelled_on_chain") return "cancelled_on_chain";
+  return "insufficient_quotes";
+}
+
+export function utcDay(nowMs: number): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+export function nextUtcMidnight(nowMs: number): string {
+  const d = new Date(nowMs);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toISOString();
+}
+
+/**
+ * The network a quota is counted for: an IPv4 address as is, an IPv6 address by its /64 (one subscriber usually holds a
+ * whole /64, so per-address counting would be trivial to evade). IPv4-mapped IPv6 counts as the IPv4 address.
+ */
+export function clientNetwork(raw: string): string {
+  let ip = raw.trim().toLowerCase().replace(/^\[|\](:\d+)?$/g, "").replace(/%.*$/, "");
+  if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(ip)) ip = ip.replace(/:\d+$/, ""); // IPv4 with a port
+  if (!ip.includes(":")) return ip;
+  const mapped = /^(?:0{0,4}:){0,5}(?:0{0,4}:)?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip) ?? /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1]!;
+  if (/\d+\.\d+\.\d+\.\d+$/.test(ip)) ip = ip.replace(/:[^:]*$/, ":0:0"); // embedded IPv4 tail: not part of the /64
+  const [head, tail] = ip.split("::", 2) as [string, string | undefined];
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return ip; // not parseable: count as is
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+/** Salted one-way hash of the client's network (first `x-forwarded-for` hop). The raw IP is never stored or returned. */
+export function clientKey(request: Request, salt: string): string {
+  const fwd = request.headers.get("x-forwarded-for");
+  const ip = (fwd?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local").slice(0, 64);
+  return createHmac("sha256", salt).update(`stipend-live-run-client:${clientNetwork(ip)}`).digest("hex").slice(0, 32);
+}
+
+export function liveRunSpecText(runId: string): string {
+  return `Stipend live demo: synthetic market-intelligence report on BNB Chain stablecoin flows (run ${runId})`;
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function newRun(id: string, nowMs: number): LiveRun {
+  const specText = liveRunSpecText(id);
+  const sellers = HOSTED_PROVIDERS.map((p) => ({
+    providerId: p.id,
+    providerName: hostedProfile(p.id)?.name ?? p.id,
+    seller: p.sellerAddress,
+  }));
+  return {
+    version: 1,
+    id,
+    createdAt: iso(nowMs),
+    updatedAt: iso(nowMs),
+    phase: "opening",
+    outcome: null,
+    cancelReason: null,
+    chainId: CHAIN_ID,
+    rfqAddress: ADDRESSES.rfq,
+    specText,
+    specHash: hashRfqSpec(specText),
+    orderRef: orderRefOf(`live-${id}`),
+    pricing: "first_price",
+    rfqId: null,
+    deadline: null,
+    settleBy: null,
+    sellers,
+    txs: { open: null, settle: null, cancel: null },
+    pendingTx: null,
+    txAttempts: { open: 0, settle: 0, cancel: 0 },
+    quotes: sellers.map((s) => ({ ...s, status: "pending", txHash: null, httpStatus: null, error: null, attempts: 0 })),
+    onChainQuoteCount: null,
+    deliveries: sellers.map((s) => ({ ...s, status: "pending", httpStatus: null, reason: null, attempts: 0 })),
+    report: null,
+    chainTime: null,
+    error: null,
+    steps: 0,
+  };
+}
+
+function parseRun(raw: string | null): LiveRun | null {
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as LiveRun;
+    return r && typeof r === "object" && r.version === 1 && typeof r.id === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isTerminal(run: LiveRun): boolean {
+  return TERMINAL_PHASES.has(run.phase);
+}
+
+/**
+ * Only a run that never managed to open is stale. Every later phase has a way to finish once polled: quoting ends at the
+ * bidding deadline, waiting settles or cancels, settle/cancel/delivery have bounded attempts. Failing them instead
+ * would leave an open RFQ on chain.
+ */
+function isStale(run: LiveRun, nowMs: number): boolean {
+  return run.phase === "opening" && nowMs - Date.parse(run.createdAt) > LIVE_RUN_STALE_MS;
+}
+
+function isHash(v: unknown): v is Hex {
+  return typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v);
+}
+
+function clip(v: unknown, max: number): string {
+  return typeof v === "string" ? v.slice(0, max) : "";
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface LiveRunQuota {
+  readonly usedToday: number;
+  readonly dailyLimit: number;
+  readonly yourRemaining: number;
+  readonly resetsAt: string;
+}
+
+export type StartResult =
+  | { readonly kind: "started" | "active"; readonly run: LiveRun }
+  | { readonly kind: "quota_exhausted"; readonly scope: "global" | "client"; readonly resetsAt: string; readonly quota: LiveRunQuota }
+  | { readonly kind: "busy" };
+
+export interface AdvanceResult {
+  readonly run: LiveRun | null;
+  /** True when another request holds this run's lease (nothing was done). */
+  readonly busy: boolean;
+}
+
+export function createLiveRunService(deps: LiveRunDeps) {
+  const { kv } = deps;
+  /** When the current advance began working on a run (send cutoff). */
+  const stepStartedAt = new WeakMap<LiveRun, number>();
+
+  async function loadRun(id: string): Promise<LiveRun | null> {
+    if (!RUN_ID_PATTERN.test(id)) return null;
+    return parseRun(await kv.get(KEYS.run(id)));
+  }
+
+  async function quota(client: string): Promise<LiveRunQuota> {
+    const nowMs = deps.now();
+    const day = utcDay(nowMs);
+    const [g, c] = await Promise.all([kv.get(KEYS.quotaGlobal(day)), kv.get(KEYS.quotaClient(day, client))]);
+    const usedToday = Number(g ?? 0) || 0;
+    const usedByClient = Number(c ?? 0) || 0;
+    return {
+      usedToday,
+      dailyLimit: deps.dailyLimit,
+      yourRemaining: Math.max(0, Math.min(LIVE_RUN_PER_CLIENT_DAILY_LIMIT - usedByClient, deps.dailyLimit - usedToday)),
+      resetsAt: nextUtcMidnight(nowMs),
+    };
+  }
+
+  async function currentRun(): Promise<LiveRun | null> {
+    const id = await kv.get(KEYS.current);
+    return id ? loadRun(id) : null;
+  }
+
+  async function start(client: string): Promise<StartResult> {
+    let token: string | null = null;
+    const tries = deps.startLockRetries ?? 8;
+    for (let i = 0; i < tries && !token; i++) {
+      token = await kv.acquire(KEYS.startLock, START_LOCK_MS);
+      if (!token && i < tries - 1) await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!token) return { kind: "busy" };
+    try {
+      const active = await currentRun();
+      // A stale run is returned too: the watching page's next advance either closes it (nothing opened on chain) or
+      // reconciles the RFQ it opened, so an opened RFQ is never orphaned by starting a new run.
+      if (active && !isTerminal(active)) return { kind: "active", run: active };
+
+      const q = await quota(client);
+      const nowMs = deps.now();
+      const day = utcDay(nowMs);
+      if (q.usedToday >= deps.dailyLimit) return { kind: "quota_exhausted", scope: "global", resetsAt: q.resetsAt, quota: q };
+      if (q.yourRemaining <= 0) {
+        return { kind: "quota_exhausted", scope: "client", resetsAt: q.resetsAt, quota: q };
+      }
+      const run = newRun(deps.newRunId(), nowMs);
+      // Both writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
+      if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
+      if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.current, run.id, LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
+      await kv.incr(KEYS.quotaGlobal(day), 2 * 86_400);
+      await kv.incr(KEYS.quotaClient(day, client), 2 * 86_400);
+      return { kind: "started", run };
+    } finally {
+      await kv.release(KEYS.startLock, token);
+    }
+  }
+
+  async function advance(runId: string): Promise<AdvanceResult> {
+    if (!RUN_ID_PATTERN.test(runId)) return { run: null, busy: false };
+    const existing = await loadRun(runId);
+    if (!existing || isTerminal(existing)) return { run: existing, busy: false }; // no lease traffic for these
+    const leaseKey = KEYS.lease(runId);
+    const token = await kv.acquire(leaseKey, LIVE_RUN_LEASE_MS);
+    if (!token) return { run: await loadRun(runId), busy: true };
+    try {
+      const run = await loadRun(runId);
+      if (!run || isTerminal(run)) return { run, busy: false };
+      stepStartedAt.set(run, deps.now());
+      const save = async () => {
+        run.updatedAt = iso(deps.now());
+        const ok = await kv.setIfHolder(leaseKey, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS);
+        if (!ok) throw new LiveRunLeaseLostError();
+      };
+      try {
+        const changed = await step(run, save);
+        if (changed) {
+          run.steps += 1;
+          await save();
+        }
+      } catch (e) {
+        if (e instanceof LiveRunLeaseLostError) throw e;
+        // A transient failure outside a transaction: keep the phase, report the code; the next poll retries.
+        run.error = publicError(errorCode(e));
+        await save();
+      }
+      return { run, busy: false };
+    } finally {
+      await kv.release(leaseKey, token);
+    }
+  }
+
+  function fail(run: LiveRun, code: string): true {
+    run.phase = "failed";
+    run.error = publicError(code, true);
+    return true;
+  }
+
+  /** One phase step. Returns true when the record changed and must be saved. */
+  async function step(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
+    // Only a run that never opened is closed as stalled (an open tx in flight is left to txStep's own timeout).
+    if (isStale(run, deps.now()) && !run.pendingTx?.hash) {
+      // Before giving up, make sure the open did not land: if it did, reconcile it (stepOpen) instead of orphaning it.
+      const holder = await deps.operator().getOrderHolder(run.orderRef);
+      if (holder === 0n) return fail(run, "stalled");
+      run.pendingTx = null;
+    }
+    switch (run.phase) {
+      case "opening":
+        return stepOpen(run, save);
+      case "quoting":
+        return stepQuote(run);
+      case "waiting":
+        return stepWait(run);
+      case "settling":
+        return stepSettle(run, save);
+      case "cancelling":
+        return stepCancel(run, save);
+      case "delivering":
+        return stepDeliver(run);
+      default:
+        return false;
+    }
+  }
+
+  /** `{refused}`: the step cannot complete (refused before sending, reverted, unconfirmed, or out of attempts). */
+  type TxOutcome = "landed" | "waiting" | { readonly refused: string };
+
+  /**
+   * Runs a transaction step exactly once across retries.
+   * `landed` reads the chain and reports whether the step's effect is already there (then nothing is sent).
+   * `{refused}`: the step was refused before anything was sent and retrying cannot help; the caller decides what next.
+   */
+  async function txStep<T extends { txHash: Hex }>(
+    run: LiveRun,
+    kind: LiveRunTxKind,
+    save: () => Promise<void>,
+    landed: () => Promise<boolean>,
+    send: (hooks: { onSubmitted: (hash: Hex) => void }) => Promise<T>,
+    onSent: (result: T) => void | Promise<void>,
+  ): Promise<TxOutcome> {
+    if (await landed()) {
+      if (run.pendingTx?.kind === kind && run.pendingTx.hash) run.txs[kind] = run.pendingTx.hash;
+      run.pendingTx = null;
+      return "landed";
+    }
+    const pending = run.pendingTx?.kind === kind ? run.pendingTx : null;
+    if (pending) {
+      const age = deps.now() - Date.parse(pending.startedAt);
+      if (pending.hash) {
+        const status = await deps.chain.receiptStatus(pending.hash);
+        if (status === "reverted") {
+          run.pendingTx = null;
+          return { refused: `${kind}_reverted` };
+        }
+        // Mined but not yet visible in reads (RPC lag), or still in the pool: wait, never re-send.
+        if (age < LIVE_RUN_TX_WAIT_MS) return "waiting";
+        return { refused: `${kind}_unconfirmed` };
+      }
+      // A write-ahead marker without a hash: the previous attempt stopped between marking and the wallet's answer.
+      const nonceNow = await deps.chain.pendingNonce();
+      if (pending.nonce === null || nonceNow !== pending.nonce) {
+        // Something was broadcast from the operator wallet since: it may be our transaction. Wait for it to land.
+        if (age < LIVE_RUN_TX_WAIT_MS) return "waiting";
+        return { refused: `${kind}_unconfirmed` };
+      }
+      // Nonce unchanged: nothing was broadcast. Safe to send.
+      run.pendingTx = null;
+    }
+
+    if (run.txAttempts[kind] >= MAX_TX_SEND_ATTEMPTS) return { refused: "tx_attempts_exhausted" };
+    // Never start a send late in a step: the send and its receipt must fit inside this function and its lease.
+    const startedAt = stepStartedAt.get(run) ?? deps.now();
+    if (deps.now() - startedAt > LIVE_RUN_SEND_CUTOFF_MS) return "waiting";
+    run.txAttempts[kind] += 1;
+    const nonce = await deps.chain.pendingNonce().catch(() => null);
+    run.pendingTx = { kind, startedAt: iso(deps.now()), nonce, hash: null };
+    await save(); // write-ahead: must be durable before anything is sent
+
+    let hashSave: Promise<void> | undefined;
+    try {
+      const result = await send({
+        onSubmitted: (hash) => {
+          if (run.pendingTx) run.pendingTx.hash = hash;
+          run.txs[kind] = hash;
+          hashSave = save().catch(() => undefined);
+        },
+      });
+      await hashSave;
+      run.txs[kind] = result.txHash;
+      run.pendingTx = null;
+      run.error = null;
+      await onSent(result);
+      return "landed";
+    } catch (e) {
+      await hashSave;
+      if (e instanceof LiveRunLeaseLostError) throw e;
+      const sent = Boolean(run.pendingTx?.hash);
+      if (!sent && e instanceof StipendError && e.code === "rfq_duplicate_order") {
+        // Already opened by an earlier attempt: the next advance reconciles through the orderRef holder.
+        run.pendingTx = null;
+        return "waiting";
+      }
+      if (e instanceof ContractRevertError && e.txHash) {
+        run.pendingTx = null;
+        // A mined revert may be a competing duplicate (DuplicateOrder / NotOpen) after the effect already landed.
+        if (await landed().catch(() => false)) {
+          run.txs[kind] = null; // our tx reverted; the effect came from another one (open: recovered from its log)
+          return "landed";
+        }
+        return { refused: `${kind}_reverted` };
+      }
+      if (!sent && isDefinitive(e)) {
+        // Refused before broadcast (simulation revert or SDK pre-check): nothing was sent.
+        run.pendingTx = null;
+        return { refused: errorCode(e) };
+      }
+      // Otherwise transient. If the wallet never returned a hash, the write-ahead marker stays and the next advance
+      // compares the operator nonce to decide whether anything was broadcast; if it did, the receipt decides.
+      if (!sent && isTransientRevert(e)) run.pendingTx = null; // e.g. DeadlineNotReached from a lagging RPC: not sent
+      run.error = publicError(errorCode(e));
+      return "waiting";
+    }
+  }
+
+  async function stepOpen(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
+    const op = deps.operator();
+    let holder = 0n;
+    const r = await txStep(
+      run,
+      "open",
+      save,
+      async () => {
+        holder = await op.getOrderHolder(run.orderRef);
+        return holder > 0n;
+      },
+      (hooks) => {
+        const nowSec = Math.floor(deps.now() / 1000);
+        const deadline = nowSec + LIVE_RUN_BIDDING_SECONDS;
+        run.deadline = deadline;
+        run.settleBy = deadline + LIVE_RUN_SETTLE_WINDOW_SECONDS;
+        return op.openRfq(
+          {
+            sellers: run.sellers.map((s) => s.seller),
+            deadline,
+            settleBy: run.settleBy,
+            pricing: "first_price",
+            specHash: run.specHash,
+            orderRef: run.orderRef,
+          },
+          hooks,
+        );
+      },
+      (result) => {
+        run.rfqId = result.rfqId.toString();
+        run.deadline = result.deadline;
+        run.settleBy = result.settleBy;
+      },
+    );
+    if (typeof r === "object") return fail(run, r.refused);
+    if (r === "landed") {
+      if (!run.rfqId) {
+        // Reconciled from chain: take the RFQ the orderRef points to and its real timing.
+        const rfq = await op.getRfq(holder);
+        if (rfq.specHash.toLowerCase() !== run.specHash.toLowerCase()) return fail(run, "order_mismatch");
+        run.rfqId = holder.toString();
+        run.deadline = rfq.deadline;
+        run.settleBy = rfq.settleBy;
+      }
+      if (!run.txs.open && deps.chain.findOpenTx) {
+        // The open landed but its hash was never saved: recover it from the RfqOpened log (orderRef is indexed).
+        run.txs.open = await deps.chain
+          .findOpenTx(run.orderRef, BigInt(run.rfqId), Math.floor(Date.parse(run.createdAt) / 1000))
+          .catch(() => null);
+      }
+      run.error = null;
+      run.phase = "quoting";
+    }
+    return true;
+  }
+
+  /**
+   * Calls `fn` for each item in parallel, but returns after `budgetMs` at the latest. Results of calls that finish
+   * later are dropped (the item keeps its previous state and is retried; provider journals make that idempotent).
+   */
+  async function withinBudget<I>(items: readonly I[], fn: (item: I) => Promise<(() => void) | void>): Promise<void> {
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const budget = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, deps.stepBudgetMs ?? LIVE_RUN_STEP_BUDGET_MS);
+    });
+    const all = Promise.allSettled(
+      items.map(async (item) => {
+        const apply = await fn(item);
+        if (!closed && apply) apply();
+      }),
+    );
+    const finished = await Promise.race([all.then(() => true), budget.then(() => false)]);
+    closed = true;
+    clearTimeout(timer);
+    if (!finished) deps.keepAlive?.(all);
+  }
+
+  async function stepQuote(run: LiveRun): Promise<boolean> {
+    const nowSec = Math.floor(deps.now() / 1000);
+    const secondsLeft = (run.deadline ?? 0) - nowSec;
+    if (secondsLeft <= 0) {
+      // Bidding closed. Whatever was not recorded here is reconciled from chain in `waiting`.
+      run.phase = "waiting";
+      return true;
+    }
+    const todo = run.quotes.filter(
+      (q) =>
+        q.status === "pending" ||
+        (q.status === "error" && q.attempts < MAX_QUOTE_ATTEMPTS && secondsLeft > QUOTE_RETRY_MIN_SECONDS_LEFT && isRetryableStatus(q.httpStatus)),
+    );
+    for (const q of todo) q.attempts += 1;
+    await withinBudget(todo, async (q) => {
+      let res: ProviderCallResult;
+      try {
+        res = await deps.callProvider(q.providerId, "/quote", {
+          rfqId: run.rfqId,
+          rfqAddress: run.rfqAddress,
+          chainId: run.chainId,
+          specHash: run.specHash,
+          serviceDescription: run.specText,
+        });
+      } catch {
+        return () => {
+          q.status = "error";
+          q.httpStatus = null;
+          q.error = "provider_call_failed";
+        };
+      }
+      const body = (res.body ?? {}) as Record<string, unknown>;
+      return () => {
+        q.httpStatus = res.status;
+        if (res.status === 200 && body.submitted === true) {
+          q.status = "submitted";
+          q.txHash = isHash(body.txHash) ? body.txHash : null;
+          q.error = null;
+        } else {
+          q.status = "error";
+          q.error = safeCode(body.error, `http_${res.status}`);
+          if (isHash(body.txHash)) q.txHash = body.txHash;
+        }
+      };
+    });
+    const leftAfter = (run.deadline ?? 0) - Math.floor(deps.now() / 1000);
+    const moreToTry = run.quotes.some(
+      (q) =>
+        (q.status === "pending" && leftAfter > 0) ||
+        (q.status === "error" && q.attempts < MAX_QUOTE_ATTEMPTS && leftAfter > QUOTE_RETRY_MIN_SECONDS_LEFT && isRetryableStatus(q.httpStatus)),
+    );
+    if (!moreToTry) run.phase = "waiting";
+    return true;
+  }
+
+  /** The chain is the source of truth for who quoted: a quote may land even if its HTTP call timed out here. */
+  function reconcileQuotes(run: LiveRun, rfq: RfqPublicRecord): void {
+    run.onChainQuoteCount = rfq.quoteCount;
+    for (const q of run.quotes) {
+      const s = rfq.sellerStates.find((x) => isAddressEqual(x.seller, q.seller));
+      if (!s) continue;
+      if (s.quoted) {
+        q.status = "submitted";
+        q.error = null;
+      } else {
+        // Keep a provider's own refusal code; anything else (timeout, call failure, "submitted" that never landed) is
+        // simply "no quote on chain".
+        q.error = q.status === "error" && q.error && q.error !== "provider_call_failed" ? q.error : "no_quote_on_chain";
+        q.status = "error";
+      }
+    }
+  }
+
+  async function stepWait(run: LiveRun): Promise<boolean> {
+    const chainNow = await deps.chain.blockTimestamp();
+    run.chainTime = chainNow;
+    if (chainNow < (run.deadline ?? 0)) return false; // bidding still open: nothing to do (not persisted)
+    const rfq = await deps.operator().getRfq(BigInt(run.rfqId!));
+    reconcileQuotes(run, rfq);
+    if (rfq.status === "settled") run.phase = "delivering";
+    else if (rfq.status === "cancelled") finishCancelled(run, run.cancelReason ?? "cancelled_on_chain");
+    else if (rfq.quoteCount < Math.max(2, rfq.effectiveQuorum)) startCancel(run, "insufficient_quotes");
+    else if (chainNow >= rfq.settleBy) startCancel(run, "settle_window_expired");
+    else run.phase = "settling";
+    return true;
+  }
+
+  /** Moves to `cancelling`, remembering why (the reason survives the cancel step and drives outcome and copy). */
+  function startCancel(run: LiveRun, reason: LiveRunCancelReason): void {
+    run.cancelReason = reason;
+    run.phase = "cancelling";
+  }
+
+  function finishCancelled(run: LiveRun, fallback: LiveRunCancelReason): void {
+    run.cancelReason ??= fallback;
+    run.phase = "cancelled";
+    run.outcome = outcomeOfCancel(run.cancelReason);
+  }
+
+  async function stepSettle(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
+    const op = deps.operator();
+    const rfqId = BigInt(run.rfqId!);
+    const seen: { status: RfqPublicRecord["status"] } = { status: "none" };
+    const r = await txStep(
+      run,
+      "settle",
+      save,
+      async () => {
+        const rfq = await op.getRfq(rfqId);
+        seen.status = rfq.status;
+        reconcileQuotes(run, rfq);
+        return rfq.status === "settled" || rfq.status === "cancelled";
+      },
+      (hooks) => op.settle(rfqId, hooks),
+      () => undefined,
+    );
+    if (typeof r === "object") {
+      // Settlement cannot complete (refused by the allowance or policy, window expired, reverted, unconfirmed, out of
+      // attempts): cancel so the RFQ is not left open. If a settle does land after all, the cancel step sees it.
+      run.error = publicError(r.refused);
+      startCancel(run, r.refused === "rfq_expired" || r.refused === "revert_settlement_expired" ? "settle_window_expired" : `settle_refused:${r.refused}`);
+      return true;
+    }
+    if (r === "landed") {
+      if (seen.status === "cancelled") finishCancelled(run, "cancelled_on_chain");
+      else run.phase = "delivering";
+    }
+    return true;
+  }
+
+  async function stepCancel(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
+    const op = deps.operator();
+    const rfqId = BigInt(run.rfqId!);
+    const seen: { status: RfqPublicRecord["status"] } = { status: "none" };
+    const r = await txStep(
+      run,
+      "cancel",
+      save,
+      async () => {
+        const rfq = await op.getRfq(rfqId);
+        seen.status = rfq.status;
+        return rfq.status === "cancelled" || rfq.status === "settled";
+      },
+      (hooks) => op.cancel(rfqId, hooks),
+      () => undefined,
+    );
+    if (typeof r === "object") return fail(run, r.refused);
+    if (r === "landed") {
+      if (seen.status === "settled") run.phase = "delivering";
+      else finishCancelled(run, "insufficient_quotes");
+    }
+    return true;
+  }
+
+  async function stepDeliver(run: LiveRun): Promise<boolean> {
+    const todo = run.deliveries.filter(
+      (d) => d.status === "pending" || (d.status === "error" && d.attempts < MAX_DELIVERY_ATTEMPTS),
+    );
+    for (const d of todo) d.attempts += 1;
+    await withinBudget(todo, async (d) => {
+      let res: ProviderCallResult;
+      try {
+        res = await deps.callProvider(d.providerId, "/deliver", {
+          rfqId: run.rfqId,
+          rfqAddress: run.rfqAddress,
+          chainId: run.chainId,
+          specHash: run.specHash,
+        });
+      } catch {
+        return () => {
+          d.status = "error";
+          d.httpStatus = null;
+          d.reason = "provider_call_failed";
+        };
+      }
+      const body = (res.body ?? {}) as Record<string, unknown>;
+      if (res.status === 200 && body.delivered === true && body.verifiedPositivePayout === true && body.report && typeof body.report === "object") {
+        const report = await buildReport(run, d, body.report as Record<string, unknown>);
+        return () => {
+          d.httpStatus = res.status;
+          d.status = "delivered";
+          d.reason = null;
+          run.report = report;
+        };
+      }
+      return () => {
+        d.httpStatus = res.status;
+        if (res.status === 402 && body.reason === "zero_payout") {
+          d.status = "zero_payout";
+          d.reason = "zero_payout";
+        } else if (res.status === 402 && body.reason === "not_settled") {
+          d.status = "error"; // settlement not visible to this RPC yet: retried
+          d.reason = "not_settled";
+        } else if (res.status === 402) {
+          d.status = "refused";
+          d.reason = safeCode(body.reason, "refused");
+        } else {
+          d.status = "error";
+          d.reason = safeCode(body.error, `http_${res.status}`);
+        }
+      };
+    });
+    // A call cut off by the budget keeps its attempt counted and stays retryable while attempts remain.
+    for (const d of todo) if (d.status === "pending" && d.attempts >= MAX_DELIVERY_ATTEMPTS) {
+      d.status = "error";
+      d.reason = "provider_timeout";
+    }
+    const unfinished = run.deliveries.some((d) => d.status === "pending" || (d.status === "error" && d.attempts < MAX_DELIVERY_ATTEMPTS));
+    if (!unfinished) {
+      run.phase = "done";
+      if (run.deliveries.some((d) => d.status === "delivered")) run.outcome = "delivered";
+      else if (run.deliveries.every((d) => d.status === "zero_payout" || d.status === "refused")) run.outcome = "no_payout";
+      else run.outcome = "delivery_incomplete";
+    }
+    return true;
+  }
+
+  async function buildReport(run: LiveRun, d: LiveRunDelivery, raw: Record<string, unknown>): Promise<LiveRunReport> {
+    const report = {
+      title: clip(raw.title, 200),
+      summary: clip(raw.summary, 2_000),
+      findings: Array.isArray(raw.findings) ? raw.findings.slice(0, 12).map((f) => clip(f, 500)) : [],
+    };
+    let reportHash: Hex;
+    try {
+      reportHash = canonicalizeDeliveryReport(raw).reportHash;
+    } catch {
+      reportHash = canonicalizeDeliveryReport(report).reportHash;
+    }
+    let archived: StoredDeliveryRecord | null = null;
+    try {
+      archived = await deps.findDelivery(run.rfqId!, d.seller);
+    } catch {
+      archived = null;
+    }
+    const match = archived && archived.reportHash.toLowerCase() === reportHash.toLowerCase() && isAddressEqual(archived.seller, d.seller);
+    return {
+      providerId: d.providerId,
+      providerName: d.providerName,
+      seller: d.seller,
+      ...report,
+      reportHash,
+      signature: match ? archived!.attestation.signature : null,
+      verificationMode: match ? archived!.verificationMode : null,
+      archived: Boolean(match),
+    };
+  }
+
+  return { start, advance, quota, currentRun, loadRun };
+}
+
+export type LiveRunService = ReturnType<typeof createLiveRunService>;
+
+function isRetryableStatus(status: number | null): boolean {
+  return status === null || status === 409 || status >= 500;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// KV backends
+// ---------------------------------------------------------------------------------------------------------------------
+
+export class LiveRunStorageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LiveRunStorageError";
+  }
+}
+
+const SET_IF_HOLDER = "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3]) return 1 end return 0";
+const RELEASE_IF_HOLDER = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+const INCR_WITH_TTL = "local v = redis.call('INCR', KEYS[1]) if v == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return v";
+
+export function createKvRestLiveRunKv(restUrl: string, restToken: string, fetchImpl: typeof fetch = fetch): LiveRunKv {
+  const base = restUrl.replace(/\/+$/, "");
+  async function kv<T>(command: readonly (string | number)[]): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetchImpl(base, {
+        method: "POST",
+        headers: { authorization: `Bearer ${restToken}`, "content-type": "application/json" },
+        body: JSON.stringify(command),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch {
+      throw new LiveRunStorageError("Live run storage is unreachable.");
+    }
+    if (!res.ok) throw new LiveRunStorageError(`Live run storage error (${res.status}).`);
+    const json = (await res.json()) as { result?: T; error?: string };
+    if (json.error) throw new LiveRunStorageError("Live run storage command failed.");
+    return json.result as T;
+  }
+  return {
+    backend: "kv_rest",
+    get: (key) => kv<string | null>(["GET", key]).then((v) => (typeof v === "string" ? v : v == null ? null : String(v))),
+    async set(key, value, ttlSeconds) {
+      await kv(["SET", key, value, "EX", ttlSeconds]);
+    },
+    async acquire(key, ttlMs) {
+      const token = randomBytes(16).toString("hex");
+      const ok = await kv<string | null>(["SET", key, token, "NX", "PX", ttlMs]);
+      return ok === "OK" ? token : null;
+    },
+    async release(key, token) {
+      const once = () => kv(["EVAL", RELEASE_IF_HOLDER, 1, key, token]);
+      await once().catch(() => once().catch(() => undefined));
+    },
+    async setIfHolder(lockKey, token, key, value, ttlSeconds) {
+      return (await kv<number>(["EVAL", SET_IF_HOLDER, 2, lockKey, key, token, value, ttlSeconds])) === 1;
+    },
+    async incr(key, ttlSeconds) {
+      return Number(await kv<number>(["EVAL", INCR_WITH_TTL, 1, key, ttlSeconds]));
+    },
+  };
+}
+
+/** In-process store for local development and tests (one process, not durable). */
+export function createMemoryLiveRunKv(now: () => number = Date.now): LiveRunKv {
+  const data = new Map<string, { value: string; expiresAt: number }>();
+  const read = (key: string) => {
+    const e = data.get(key);
+    if (!e) return null;
+    if (e.expiresAt <= now()) {
+      data.delete(key);
+      return null;
+    }
+    return e.value;
+  };
+  return {
+    backend: "memory",
+    async get(key) {
+      return read(key);
+    },
+    async set(key, value, ttlSeconds) {
+      data.set(key, { value, expiresAt: now() + ttlSeconds * 1000 });
+    },
+    async acquire(key, ttlMs) {
+      if (read(key) !== null) return null;
+      const token = randomBytes(16).toString("hex");
+      data.set(key, { value: token, expiresAt: now() + ttlMs });
+      return token;
+    },
+    async release(key, token) {
+      if (read(key) === token) data.delete(key);
+    },
+    async setIfHolder(lockKey, token, key, value, ttlSeconds) {
+      if (read(lockKey) !== token) return false;
+      data.set(key, { value, expiresAt: now() + ttlSeconds * 1000 });
+      return true;
+    },
+    async incr(key, ttlSeconds) {
+      const v = Number(read(key) ?? 0) + 1;
+      const existing = data.get(key);
+      data.set(key, { value: String(v), expiresAt: existing && v > 1 ? existing.expiresAt : now() + ttlSeconds * 1000 });
+      return v;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Production wiring
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type LiveRunConfig =
+  | { readonly available: true; readonly operatorKey: Hex; readonly authToken: string; readonly dailyLimit: number }
+  | { readonly available: false; readonly reason: "operator_not_configured" | "providers_not_configured" | "storage_not_configured" };
+
+function isProduction(): boolean {
+  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+}
+
+function kvConfigured(): boolean {
+  return Boolean(process.env.KV_REST_API_URL?.trim() && process.env.KV_REST_API_TOKEN?.trim());
+}
+
+function operatorKeyFromEnv(): Hex | null {
+  const raw = process.env.STIPEND_LIVE_OPERATOR_KEY?.trim();
+  if (!raw) return null;
+  const key = raw.startsWith("0x") ? raw : `0x${raw}`;
+  return /^0x[0-9a-fA-F]{64}$/.test(key) ? (key as Hex) : null;
+}
+
+export function liveRunDailyLimit(): number {
+  const raw = Number(process.env.STIPEND_LIVE_RUN_DAILY_LIMIT);
+  return Number.isInteger(raw) && raw >= 0 && raw <= 100 ? raw : DEFAULT_LIVE_RUN_DAILY_LIMIT;
+}
+
+/**
+ * Whether this deployment can run live auctions. Names the missing piece without revealing any value. All three hosted
+ * suppliers must have a seller key whose address matches, or a run would open (and spend a transaction) on an RFQ a
+ * supplier cannot quote.
+ */
+export function liveRunConfig(opts: { readonly providersReady?: () => boolean } = {}): LiveRunConfig {
+  const operatorKey = operatorKeyFromEnv();
+  if (!operatorKey) return { available: false, reason: "operator_not_configured" };
+  const authToken = providerAuthToken();
+  const providersReady = opts.providersReady ?? (() => HOSTED_PROVIDERS.every((p) => hostedProviderReady(p)));
+  if (!authToken || !providersReady()) return { available: false, reason: "providers_not_configured" };
+  if (isProduction() && !kvConfigured()) return { available: false, reason: "storage_not_configured" };
+  return { available: true, operatorKey, authToken, dailyLimit: liveRunDailyLimit() };
+}
+
+const g = globalThis as unknown as {
+  __stipendLiveRunKv?: LiveRunKv;
+  __stipendLiveRunOperator?: { address: Address; operator: LiveRunOperator; chain: LiveRunChain };
+};
+
+function liveRunKv(): LiveRunKv {
+  if (g.__stipendLiveRunKv) return g.__stipendLiveRunKv;
+  const url = process.env.KV_REST_API_URL?.trim();
+  const token = process.env.KV_REST_API_TOKEN?.trim();
+  if (url && token) g.__stipendLiveRunKv = createKvRestLiveRunKv(url, token);
+  else if (isProduction()) throw new LiveRunStorageError("Live run storage (KV) is not configured.");
+  else g.__stipendLiveRunKv = createMemoryLiveRunKv();
+  return g.__stipendLiveRunKv;
+}
+
+/** One operator wallet client per warm instance, on the providers' short-timeout fallback transport. */
+function operatorRuntime(key: Hex) {
+  const account = privateKeyToAccount(key);
+  const hit = g.__stipendLiveRunOperator;
+  if (hit && isAddressEqual(hit.address, account.address)) return hit;
+  const primary = process.env.BSC_RPC_URL || RPC_URL;
+  const transport = providerTransport(primary);
+  const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
+  const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
+  // The SDK verifies the chain, the RFQ bytecode and that this wallet is the on-chain operator before every send.
+  const operator = createStipendRfqOperator({ publicClient, walletClient, rfqAddress: ADDRESSES.rfq, receiptTimeoutMs: 25_000 });
+  const chain: LiveRunChain = {
+    // Every watching page polls; a few seconds of staleness is harmless next to a 150 s bidding window.
+    blockTimestamp: cachedFor(3_000, async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)),
+    pendingNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }),
+    async receiptStatus(hash) {
+      try {
+        const r = await publicClient.getTransactionReceipt({ hash });
+        return r.status === "success" ? "success" : "reverted";
+      } catch (e) {
+        if (e instanceof TransactionReceiptNotFoundError) return "pending";
+        throw e;
+      }
+    },
+    async findOpenTx(orderRef, rfqId, createdAtSeconds) {
+      const latestBlock = await publicClient.getBlock({ blockTag: "latest" });
+      const sampleNumber = latestBlock.number > 1_000n ? latestBlock.number - 1_000n : 0n;
+      const sample = await publicClient.getBlock({ blockNumber: sampleNumber });
+      const { fromBlock, toBlock } = openLogWindow({
+        latestBlock: latestBlock.number,
+        latestTimestamp: Number(latestBlock.timestamp),
+        sampleBlock: sample.number,
+        sampleTimestamp: Number(sample.timestamp),
+        createdAtSeconds,
+      });
+      const logs = await publicClient.getContractEvents({
+        address: ADDRESSES.rfq,
+        abi: stipendRfqAbi,
+        eventName: "RfqOpened",
+        args: { orderRef },
+        fromBlock,
+        toBlock,
+      });
+      const hit = logs.find((l) => (l.args as { rfqId?: bigint }).rfqId === rfqId);
+      return hit?.transactionHash ?? null;
+    },
+  };
+  g.__stipendLiveRunOperator = { address: account.address, operator, chain };
+  return g.__stipendLiveRunOperator;
+}
+
+/** In-process call of a hosted provider route, exactly as the MCP client would call it over HTTP. */
+async function callHostedProvider(
+  authToken: string,
+  providerId: string,
+  path: "/quote" | "/deliver",
+  body: Record<string, unknown>,
+): Promise<ProviderCallResult> {
+  const request = new Request(`https://stipend.internal/api/providers/${providerId}${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${authToken}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const res = await providerPostResponse(providerId, path, request);
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  return { status: res.status, body: json };
+}
+
+/** Largest log range the fallback RPCs reliably accept. */
+export const OPEN_LOG_WINDOW_BLOCKS = 5_000n;
+
+/**
+ * A ≤5,000-block window that should contain the run's open: the block near `createdAtSeconds` is estimated from the
+ * chain's recent block time, and the window starts a little before it (the open is sent within seconds of creation).
+ */
+export function openLogWindow(p: {
+  readonly latestBlock: bigint;
+  readonly latestTimestamp: number;
+  readonly sampleBlock: bigint;
+  readonly sampleTimestamp: number;
+  readonly createdAtSeconds: number;
+}): { fromBlock: bigint; toBlock: bigint } {
+  const blocks = Number(p.latestBlock - p.sampleBlock);
+  const secondsPerBlock = blocks > 0 && p.latestTimestamp > p.sampleTimestamp ? (p.latestTimestamp - p.sampleTimestamp) / blocks : 3;
+  const back = Math.max(0, Math.floor((p.latestTimestamp - p.createdAtSeconds) / secondsPerBlock));
+  const estimate = p.latestBlock > BigInt(back) ? p.latestBlock - BigInt(back) : 0n;
+  const margin = 300n; // block-time estimate error
+  const fromBlock = estimate > margin ? estimate - margin : 0n;
+  const end = fromBlock + OPEN_LOG_WINDOW_BLOCKS - 1n;
+  return { fromBlock, toBlock: end < p.latestBlock ? end : p.latestBlock };
+}
+
+/** Memoizes `fn`'s result for `ms` (a failed call is not cached). */
+export function cachedFor<T>(ms: number, fn: () => Promise<T>, now: () => number = Date.now): () => Promise<T> {
+  let hit: { value: T; at: number } | null = null;
+  return async () => {
+    if (hit && now() - hit.at < ms) return hit.value;
+    const value = await fn();
+    hit = { value, at: now() };
+    return value;
+  };
+}
+
+export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: true }>): LiveRunDeps {
+  const runtime = () => operatorRuntime(config.operatorKey);
+  return {
+    kv: liveRunKv(),
+    operator: () => runtime().operator,
+    chain: {
+      blockTimestamp: () => runtime().chain.blockTimestamp(),
+      pendingNonce: () => runtime().chain.pendingNonce(),
+      receiptStatus: (hash) => runtime().chain.receiptStatus(hash),
+      findOpenTx: (orderRef, rfqId, createdAt) => runtime().chain.findOpenTx!(orderRef, rfqId, createdAt),
+    },
+    callProvider: (id, path, body) => callHostedProvider(config.authToken, id, path, body),
+    findDelivery: (rfqId, seller) => getDeliveryStore().getRecord(CHAIN_ID, ADDRESSES.rfq, rfqId, seller),
+    now: () => Date.now(),
+    newRunId: () => randomBytes(9).toString("base64url"),
+    keepAlive: (work) => {
+      try {
+        after(work.then(() => undefined, () => undefined));
+      } catch {
+        // outside a request scope (scripts): nothing to keep alive
+      }
+    },
+    dailyLimit: config.dailyLimit,
+    // Derived from an existing server secret so no new secret is needed; HMAC keeps the token itself out of reach.
+    clientSalt: createHmac("sha256", config.authToken).update("stipend-live-run-client-salt").digest("hex"),
+  };
+}

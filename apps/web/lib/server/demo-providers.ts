@@ -110,6 +110,16 @@ function sellerKey(cfg: HostedProviderConfig): Hex {
   throw new ProviderConfigError(`Provider ${cfg.id} is not configured on this deployment.`);
 }
 
+/** True when this provider's seller key is configured and derives to its seller address (the key is not returned). */
+export function hostedProviderReady(cfg: HostedProviderConfig): boolean {
+  try {
+    sellerKey(cfg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function lazyNodeFhe(options: Parameters<typeof import("@stipend-protocol/sdk/node").createNodeFhe>[0]): FheClient {
   let inner: Promise<FheClient> | undefined;
   // A failed load is forgotten, so one transient import or WASM error does not poison this warm instance.
@@ -133,7 +143,7 @@ function lazyNodeFhe(options: Parameters<typeof import("@stipend-protocol/sdk/no
  * Short per-call RPC timeouts for the providers: a 60 s function cannot afford the app's default 30 s x 3 retries per
  * call. A slow call fails fast (before broadcast this rolls back cleanly; after, the receipt is recovered next time).
  */
-function providerTransport(primary: string) {
+export function providerTransport(primary: string) {
   const urls = [primary, ...RPC_FALLBACK_URLS.filter((u) => u !== primary)];
   return fallback(
     urls.map((u) => idempotentSends(http(u, { retryCount: 0, timeout: 8_000 }))),

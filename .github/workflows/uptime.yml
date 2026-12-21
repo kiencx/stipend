@@ -39,7 +39,7 @@ jobs:
               ("AlphaFlow seller / demo merchant", "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3", 0.0004),
               ("Meridian seller", "0x6bEfDc670E25466205104d1a6397370C9241e090", 0.0004),
               ("Keystone seller", "0x033026ffDb6C488eDe7afdF85A9b761b74D08115", 0.0004),
-              ("RFQ operator", "0x2443ec1e086c674ef28aa891a0e3a0af5db57b79", 0.0008),
+              ("Live-run RFQ operator", "0xb05E7B95b900d1C73777a37EB5c81A5F706Cf637", 0.002),
           ]
           def balance(addr):
               body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance", "params": [addr, "latest"]}).encode()

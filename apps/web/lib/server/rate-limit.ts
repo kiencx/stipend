@@ -21,6 +21,8 @@ export const LIMITS = {
   item: 40,
   /** /api/procurement/delivery and /api/procurement/delivery/retrieve. */
   procurementDelivery: 30,
+  /** /api/procurement/live-run*: a watching page polls `advance` every 4 s (15 per minute) plus a status read. */
+  liveRun: 30,
 } as const;
 
 /** The ledger is the same for every visitor: the CDN may serve it for 5 s, and a stale copy for 5 s more while it

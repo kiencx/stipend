@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { FheWarmUp } from "@/components/fhe-status";
 import { BuyerProcurementDashboard } from "@/components/procurement/buyer-dashboard";
+import { LiveRunPanel } from "@/components/procurement/live-run-panel";
 import { SealedAuctionViz } from "@/components/procurement/sealed-auction-viz";
 
 export const metadata: Metadata = {
@@ -13,7 +14,16 @@ export default function ProcurementPage() {
   return (
     <>
       <FheWarmUp />
-      <BuyerProcurementDashboard visualizationSlot={<SealedAuctionViz />} />
+      <BuyerProcurementDashboard
+        visualizationSlot={
+          <>
+            <LiveRunPanel />
+            <div className="mt-6">
+              <SealedAuctionViz />
+            </div>
+          </>
+        }
+      />
     </>
   );
 }
