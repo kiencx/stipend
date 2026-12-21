@@ -160,6 +160,8 @@ forge verify-contract 0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 src/Stipend.sol
   --license-type MIT --watch
 
 # StipendRFQ (deploy tx 0x8d178b87…, block 149,531,984; constructor: Stipend v3, operator 0x2443…7b79)
+# Verified on Sourcify (exact match); BscScan shows the same source as verified (getsourcecode: StipendRFQ, 0.8.27).
+# The operator was later changed with setOperator to the live-run wallet 0xb05E…f637 (21 Dec 2026).
 forge verify-contract 0xD8505C19d13F09D05fa44D1b838557B9fc85898D src/StipendRFQ.sol:StipendRFQ \
   --chain 97 --verifier sourcify \
   --constructor-args $(cast abi-encode "c(address,address)" 0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA 0x2443ec1e086c674ef28aa891a0e3a0af5db57b79)

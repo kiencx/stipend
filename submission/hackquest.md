@@ -143,6 +143,7 @@ Everything in the repository, starting from an empty repository on 17 Dec 2026:
 - On this test token an operator can move any amount until its expiry. A bug in Stipend would be a bug with the owner's
   whole balance: keep the authorization short and use a dedicated spending wallet.
 - Zama's coprocessors, KMS and relayer are trusted for confidentiality and correct decryption.
+- In second-price mode the winner is paid the second-lowest quote. If that second price is above the owner's encrypted cap, the payment is refused and every seller receives zero, even when the lowest quote alone would have fitted. First-price mode (used by the one-click live run) pays the winner's own quote.
 - Testnet only, test tokens only, not audited.
 
 ### What's next
@@ -170,7 +171,8 @@ Zama
 | SDK on npm | https://www.npmjs.com/package/@stipend-protocol/sdk |
 | Pitch video (v3) | https://youtu.be/FGIuJcRsf3E |
 | Earlier demo video | https://youtu.be/JkpdtOnT57g |
-| X thread | https://x.com/Kiencx999/status/2133583296231874911 |
+| X thread (V4) | https://x.com/Kiencx999/status/2134947969049010627 |
+| Earlier X thread (V3) | https://x.com/Kiencx999/status/2133583296231874911 |
 
 ## Contracts on BNB Smart Chain testnet (chain 97)
 
@@ -192,7 +194,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 448 tests (SDK 151, web app 120, MCP server 52, live-run scripts 125). 703 in all.
+- **TypeScript and scripts:** 494 tests (SDK 151, web app 166, MCP server 52, live-run scripts 125). 749 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

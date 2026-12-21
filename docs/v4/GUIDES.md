@@ -19,7 +19,7 @@ pnpm --filter @stipend-protocol/sdk gen:check
 pnpm build
 pnpm --filter @stipend-protocol/mcp build
 
-# Run all offline automated suites (667 tests, zero network/RPC needed)
+# Run all offline automated suites (713 tests, zero network/RPC needed)
 (cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
 node --test scripts/test/*.test.mjs
 pnpm test

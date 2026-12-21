@@ -5,8 +5,8 @@
 
 **An AI agent buys from competing suppliers without showing them its budget.** Two or three approved sellers submit
 encrypted quotes. On BNB Smart Chain testnet (97), Zama FHEVM ranks the quotes, checks the owner's encrypted spending
-limits and pays the winner in one settlement transaction. Losing sellers receive an encrypted zero. Nobody, including the
-agent, reads the budget.
+limits and pays the winner in one settlement transaction. Losing sellers receive an encrypted zero. Sellers and the agent
+cannot read the budget; only the owner and the viewers the owner adds can decrypt it.
 
 **[Watch the video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md) · [npm](https://www.npmjs.com/package/@stipend-protocol/mcp)
 
@@ -51,8 +51,8 @@ Not hidden: participation and timing, the delivering supplier, and what a winner
   first-price mode and 5.16M in second-price mode (24% and 26% of the per-transaction limit).
 - A separate [MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md): a bid of 1.70 won at 2.40 in second-price
   mode; with a 5.00 limit, bids of 6.00 and 7.00 paid zero and tripped the lock.
-- 703 automated tests, run in [CI](.github/workflows/ci.yml): 255 contract tests (219 unit, 36 fork tests against the
-  live token on chain 97) and 448 SDK, MCP, web and script tests ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
+- 749 automated tests, run in [CI](.github/workflows/ci.yml): 255 contract tests (219 unit, 36 fork tests against the
+  live token on chain 97) and 494 SDK, MCP, web and script tests ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 The signed off-chain report identifies its supplier. Each seller checks its own payout before it delivers. The server
 authenticates signatures and never decrypts amounts. Use synthetic data and test tokens only.
@@ -63,7 +63,7 @@ V4 is built on Stipend's allowance contract (V3), which also works on its own: a
 and per-period limits, and the agent pays merchants through an x402-style HTTP 402 flow.
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
+V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread (V4): https://x.com/Kiencx999/status/2134947969049010627 · Earlier X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
