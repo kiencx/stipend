@@ -3,6 +3,7 @@
 | Document | What it covers |
 |---|---|
 | [`architecture.md`](architecture.md) | Components, the HTTP 402 flow, off-chain trust, signed invoices, the finality rule, MCP guardrails, browser key handling, and why the browser contacts Ethereum Sepolia. |
+| [`MAINNET.md`](MAINNET.md) | Cost per operation (gas, HCU), what the hosted demo needs to stay up, and what must change before mainnet. |
 | [`threat-model.md`](threat-model.md) | Who can decrypt what, threats and limits (cap probing, operator power, token trust, predictable handles), and what this demo deployment exposes. |
 | [`security-review.md`](security-review.md) | Findings of the internal security reviews, one row each: severity, fix and the test that pins it. |
 | [`deployment.md`](deployment.md) | Contract addresses and deploy transactions, Sourcify status, the `forge verify-contract` commands for BscScan, the live smoke run on chain 97 (gas, HCU, decryptions, ACL) and the 1-wei deploy incident. |

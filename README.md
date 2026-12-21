@@ -1,24 +1,63 @@
-# Stipend V4 · Confidential AI Procurement
+# Stipend · Confidential AI procurement on BNB Chain
 
 [![CI](https://github.com/kiencx/stipend/actions/workflows/ci.yml/badge.svg)](https://github.com/kiencx/stipend/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**[Watch the V4 video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Try the sealed auction replay](https://stipend-theta.vercel.app/procurement)** · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Run locally](docs/v4/GUIDES.md)
+**An AI agent buys from competing suppliers without showing them its budget.** Two or three approved sellers submit
+encrypted quotes. On BNB Smart Chain testnet (97), Zama FHEVM ranks the quotes, checks the owner's encrypted spending
+limits and pays the winner in one settlement transaction. Losing sellers receive an encrypted zero. Nobody, including the
+agent, reads the budget.
 
-An AI agent can buy a report without disclosing its budget to suppliers. Two or three approved sellers submit encrypted quotes. On BSC testnet (97), Zama FHEVM ranks the bids, checks the owner's encrypted spending policy and routes payment in one settlement transaction. First-price is the default. Opting into second-price reveals the clearing price to the paid winner.
+**[Watch the video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md)
 
-### Verify V4
+## See it in 90 seconds, no wallet
 
-1. Open the replay without a wallet and switch between owner, operator and seller views. The replay uses recorded test data.
-2. Inspect the [live Claude MCP run](docs/qa/stipend-v4-codex-live/live.json) and [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb) on the reference contract.
-3. Compare the [separate MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md) on a buyer deployment. A bid of 1.70 won 2.40 in second-price mode. With a 5.00 cap, bids of 6.00 and 7.00 paid zero and tripped the lock. [Test results and benchmarks](docs/v4/EVIDENCE-AND-BENCHMARKS.md).
+1. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab): why the budget must be encrypted.** Same 4.00 item, same
+   seller bot. The agent with a public allowance paid 45.00; the agent with a Stipend allowance paid 4.00, because the bot
+   could not decrypt the limit. Every transaction links to BscScan.
+2. **[Replay](https://stipend-theta.vercel.app/procurement): the sealed auction.** Pick the over-budget scenario. The
+   settlement succeeds, yet every seller receives zero and the tripwire locks the period. Switch between owner, operator
+   and seller views to see what each one can decrypt. The replay uses recorded chain-97 data.
+3. **[Claude buying on chain 97](docs/qa/stipend-v4-codex-live/live.json).** A headless Claude model with only the
+   Stipend MCP tools opened an RFQ, collected encrypted quotes from three demo suppliers, settled
+   ([tx](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)) and
+   retrieved the winning report. The model never held a key and could not decrypt the limits.
 
-Addresses, timing and participation are public. The signed off-chain report identifies its supplier. The seller checks its own payout before delivery. The server authenticates signatures and does not decrypt amounts. Demo reports use temporary memory unless shared KV is configured, so they may disappear between requests. Use synthetic data and test tokens only.
+## Who can decrypt what
 
-### Encrypted spending allowances for AI agents
+| Data | Owner | AI agent / operator | Winning seller | Losing seller | Public |
+|---|---|---|---|---|---|
+| Spending limits and amount spent | Yes | No | No | No | No |
+| Each seller's quote | No | No | Its own | Its own | No |
+| Which seller won | Yes, after settlement | No | No | No | No |
+| What the escrow received | Yes | No | No | No | No |
+| A seller's payout | No | No | Yes (the price) | Yes (zero) | No |
+| Addresses, timing, who quoted, pricing mode | Public | Public | Public | Public | Public |
+
+Enforced by Zama's ACL and verified on chain 97: [ACL matrix](docs/v4/ARCHITECTURE.md#3-complete-acl-matrix-3-contexts--8-roles).
+Not hidden: participation and timing, the delivering supplier, and what a winner can infer from its own payout
+([privacy limits](docs/v4/ARCHITECTURE.md#4-explicit-inference--privacy-limitations)).
+
+## Verified on chain 97
+
+- 29 settlement-run transactions, 3 seller wallets, 4 auction scenarios, 43/43 authorized decryptions and 6/6
+  unauthorized decryptions refused ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)).
+- Settlement cost does not depend on the outcome: paid, over the limit or locked, three sellers cost 4.73M HCU in
+  first-price mode and 5.16M in second-price mode (24% and 26% of the per-transaction limit).
+- A separate [MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md): a bid of 1.70 won at 2.40 in second-price
+  mode; with a 5.00 limit, bids of 6.00 and 7.00 paid zero and tripped the lock.
+- 255 contract tests including fork tests against the live token, run in [CI](.github/workflows/ci.yml).
+
+The signed off-chain report identifies its supplier. Each seller checks its own payout before it delivers. The server
+authenticates signatures and never decrypts amounts. Use synthetic data and test tokens only.
+
+## The foundation: encrypted spending allowances
+
+V4 is built on Stipend's allowance contract (V3), which also works on its own: an owner gives an agent encrypted per-payment
+and per-period limits, and the agent pays merchants through an x402-style HTTP 402 flow.
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-V4 video: https://youtu.be/KaLmFCJ0ycg · V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
+V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
@@ -180,6 +219,8 @@ run and the BscScan verification commands: [`docs/deployment.md`](docs/deploymen
 [`docs/README.md`](docs/README.md).
 
 ## Path to mainnet
+
+Costs per operation, what the hosted demo needs and the full list: [`docs/MAINNET.md`](docs/MAINNET.md).
 
 Stipend is a testnet deployment. Running it on BNB Chain mainnet needs:
 
