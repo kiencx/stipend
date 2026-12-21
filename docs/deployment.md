@@ -16,7 +16,7 @@ Three Stipend deployments were made. **v3 is current**: v2 plus the opt-in tripw
 
 `contracts/deployments/97.json` is the machine-readable record. `script/DeployStipend.s.sol` writes the addresses. The deploy txs, the blocks and the `superseded` entry were added from the broadcast receipts. v2 and v3 were deployed with `STIPEND_FAUCET=0x441A…31bf`, which reuses the existing faucet. v3 was written to a separate file (`DEPLOYMENT_OUT`) and merged by hand, so the record keeps v2 and v1 under `superseded`.
 
-Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v3](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA), [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). All three are also verified on BscScan (v2 and the faucet on 18 Dec 2026, v3 on 19 Dec 2026 after a long BscScan queue). The commands are in [Verify on BscScan](#verify-on-bscscan).
+Source verification uses Sourcify (`forge verify-contract --verifier sourcify`), which needs no account: [Stipend v3](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA), [Stipend v2](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) and [StipendFaucet](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) and, since 21 Dec 2026, [StipendRFQ](https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D), status `match` for both creation and runtime bytecode (a partial match, because the build sets `cbor_metadata = false` and embeds no metadata hash). Stipend v2, v3 and the faucet are also verified on BscScan (v2 and the faucet on 18 Dec 2026, v3 on 19 Dec 2026 after a long BscScan queue). StipendRFQ was submitted to BscScan on 21 Dec 2026 and was still in its queue when this note was written; Sourcify already shows a full `match`. The commands are in [Verify on BscScan](#verify-on-bscscan).
 
 Roles in the smoke runs (throwaway testnet keys, in the gitignored `.env`):
 
@@ -158,6 +158,11 @@ forge verify-contract 0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 src/Stipend.sol
   --compiler-version 0.8.27 --num-of-optimizations 800 --evm-version cancun \
   --constructor-args $(cast abi-encode "constructor(address)" 0xbD875FBC6048461f703691793049Da082CeF9e78) \
   --license-type MIT --watch
+
+# StipendRFQ (deploy tx 0x8d178b87…, block 149,531,984; constructor: Stipend v3, operator 0x2443…7b79)
+forge verify-contract 0xD8505C19d13F09D05fa44D1b838557B9fc85898D src/StipendRFQ.sol:StipendRFQ \
+  --chain 97 --verifier sourcify \
+  --constructor-args $(cast abi-encode "c(address,address)" 0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA 0x2443ec1e086c674ef28aa891a0e3a0af5db57b79)
 
 # StipendFaucet (deploy tx 0x939b3ff6…, block 148,939,304)
 forge verify-contract 0x441Aa472d14aa169CA8ec39aacbe7e60175431bf src/StipendFaucet.sol:StipendFaucet \

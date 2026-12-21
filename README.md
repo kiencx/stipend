@@ -220,8 +220,9 @@ and test: [`docs/security-review.md`](docs/security-review.md).
 
 ## Live on BNB Smart Chain testnet (chain 97)
 
-| Contract | Address (BscScan, source verified) | Source (Sourcify, all `match`) |
+| Contract | Address (BscScan) | Source (Sourcify, all `match`) |
 |---|---|---|
+| StipendRFQ (V4 sealed-bid procurement, non-upgradeable, owner-bound) | [`0xD8505C19d13F09D05fa44D1b838557B9fc85898D`](https://testnet.bscscan.com/address/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) | [Sourcify](https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) |
 | Stipend (v3, non-upgradeable, no admin) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) | [Sourcify](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) |
 | Stipend v2 (superseded by v3, which adds the tripwire) | [`0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30`](https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) | [Sourcify](https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30) |
 | StipendFaucet (test cUSDC, once per 24 h) | [`0x441Aa472d14aa169CA8ec39aacbe7e60175431bf`](https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) | [Sourcify](https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf) |
