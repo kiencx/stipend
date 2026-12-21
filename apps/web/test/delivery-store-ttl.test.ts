@@ -75,7 +75,7 @@ describe("KV delivery archive lifetime", () => {
     const store = createKvRestDeliveryStore("https://kv.example", "t");
     await store.putRecordIfAbsent(record);
     kv.calls.length = 0;
-    const res = await store.putRecordIfAbsent({ ...record, reportHash: "0x" + "cd".repeat(32) });
+    const res = await store.putRecordIfAbsent({ ...record, reportHash: `0x${"cd".repeat(32)}` });
     expect(res.outcome).toBe("conflict");
     expect(kv.calls.some((c) => c[0] === "EXPIRE")).toBe(false);
   });
