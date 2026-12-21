@@ -1,0 +1,60 @@
+# Daily check that the public demo stays usable through the hackathon judging period.
+# Read-only: HTTP GETs and eth_getBalance calls. No secrets, no checkout, no third-party actions.
+# A failed run makes GitHub email the repository owner. It stops checking after 28 Feb 2027.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "17 1 * * *" # 01:17 UTC daily
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pages and hosted providers answer
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270228 ]; then echo "Monitoring window over"; exit 0; fi
+          base=https://stipend-theta.vercel.app
+          fail=0
+          for path in / /procurement /procurement/seller /leak-lab /docs /api/merchant/catalog \
+                      /api/providers/alphaflow-research /api/providers/meridian-onchain /api/providers/keystone-liquidity; do
+            code=$(curl -s -o /dev/null -m 30 --retry 2 --retry-delay 10 -w '%{http_code}' "$base$path")
+            echo "$code $path"
+            [ "$code" = "200" ] || fail=1
+          done
+          exit $fail
+
+      - name: Demo wallets keep enough tBNB for gas
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270228 ]; then exit 0; fi
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          rpcs = ["https://bsc-testnet-rpc.publicnode.com", "https://data-seed-prebsc-1-s1.bnbchain.org:8545"]
+          # name, address, minimum tBNB (about 10 quotes or 3 settlements at 0.1 gwei)
+          wallets = [
+              ("AlphaFlow seller / demo merchant", "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3", 0.0004),
+              ("Meridian seller", "0x6bEfDc670E25466205104d1a6397370C9241e090", 0.0004),
+              ("Keystone seller", "0x033026ffDb6C488eDe7afdF85A9b761b74D08115", 0.0004),
+              ("RFQ operator", "0x2443ec1e086c674ef28aa891a0e3a0af5db57b79", 0.0008),
+          ]
+          def balance(addr):
+              body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance", "params": [addr, "latest"]}).encode()
+              for rpc in rpcs:
+                  try:
+                      req = urllib.request.Request(rpc, data=body, headers={"content-type": "application/json"})
+                      return int(json.load(urllib.request.urlopen(req, timeout=20))["result"], 16) / 1e18
+                  except Exception as exc:
+                      print(f"  {rpc} failed: {exc}")
+              raise SystemExit("all RPC endpoints failed")
+          low = False
+          for name, addr, minimum in wallets:
+              bal = balance(addr)
+              flag = "LOW" if bal < minimum else "ok"
+              low |= bal < minimum
+              print(f"{flag:3} {bal:.6f} tBNB  {name} {addr}")
+          sys.exit(1 if low else 0)
+          PY

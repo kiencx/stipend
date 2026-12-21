@@ -23,6 +23,12 @@ import type { StoredDeliveryRecord } from "../rfq/delivery-protocol";
 
 /** Strictly greater than MAX_DELIVERY_AUTH_TTL_SECONDS (300) + MAX_DELIVERY_CLOCK_SKEW_SECONDS (60) + 60s safety margin. */
 export const NONCE_TTL_SECONDS = 420;
+
+/**
+ * Lifetime of a delivered report in shared KV. 120 days keeps reports from a December or January run retrievable through
+ * the hackathon judging period. Re-filing the identical report (same hash) refreshes the lifetime.
+ */
+export const RECORD_TTL_SECONDS = 120 * 86_400;
 const MAX_MEMORY_RECORDS = 1_000;
 const MAX_MEMORY_NONCES = 10_000;
 
@@ -132,7 +138,7 @@ function safeParseRecord(raw: string | null): StoredDeliveryRecord | null {
  * Optional Upstash / Vercel KV REST adapter enabled only when `KV_REST_API_URL` + `KV_REST_API_TOKEN` exist.
  * Uses atomic `SET ... NX EX` and `/pipeline` for consistent index updates.
  */
-function createKvRestDeliveryStore(restUrl: string, restToken: string): DeliveryStore {
+export function createKvRestDeliveryStore(restUrl: string, restToken: string): DeliveryStore {
   const base = restUrl.replace(/\/+$/, "");
 
   async function kvCommand<T>(command: readonly (string | number)[]): Promise<T> {
@@ -171,7 +177,6 @@ function createKvRestDeliveryStore(restUrl: string, restToken: string): Delivery
     return arr.map((item) => item.result);
   }
 
-  const RECORD_TTL_SECONDS = 30 * 86_400; // 30 days
 
   return {
     backend: "kv_rest",
@@ -199,8 +204,9 @@ function createKvRestDeliveryStore(restUrl: string, restToken: string): Delivery
         throw new Error("KV REST concurrent record disappeared or is corrupt");
       }
       if (existing.reportHash.toLowerCase() === record.reportHash.toLowerCase()) {
-        // Repair index membership idempotently if an earlier SADD failed after SET succeeded.
+        // Repair index membership idempotently if an earlier SADD failed after SET succeeded, and refresh both lifetimes.
         await kvPipeline([
+          ["EXPIRE", itemKey, RECORD_TTL_SECONDS],
           ["SADD", indexKey, itemKey],
           ["EXPIRE", indexKey, RECORD_TTL_SECONDS],
         ]);

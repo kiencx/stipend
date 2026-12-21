@@ -190,9 +190,9 @@ hash). The verification commands are in `docs/deployment.md`.
 - **CI** (GitHub Actions, https://github.com/kiencx/stipend/actions): typecheck, lint, unit tests, web build, contract
   unit suites, and the full contract suite with fork tests against chain 97, on every push to `main`. Green on the latest
   commit of `main` (see the Actions page).
-- **Contracts:** 128 tests in the full suite (105 unit, ACL, security, tripwire and fuzz tests with a mock FHEVM, plus
-  23 fork tests against the real cUSDCMock bytecode on chain 97).
-- **TypeScript:** 238 unit tests (SDK 137, web app 78, MCP server 23).
+- **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
+  plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
+- **TypeScript and scripts:** 448 tests (SDK 151, web app 120, MCP server 52, live-run scripts 125). 703 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

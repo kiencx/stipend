@@ -46,7 +46,8 @@ Not hidden: participation and timing, the delivering supplier, and what a winner
   first-price mode and 5.16M in second-price mode (24% and 26% of the per-transaction limit).
 - A separate [MetaMask run](docs/qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md): a bid of 1.70 won at 2.40 in second-price
   mode; with a 5.00 limit, bids of 6.00 and 7.00 paid zero and tripped the lock.
-- 255 contract tests including fork tests against the live token, run in [CI](.github/workflows/ci.yml).
+- 703 automated tests, run in [CI](.github/workflows/ci.yml): 255 contract tests (219 unit, 36 fork tests against the
+  live token on chain 97) and 448 SDK, MCP, web and script tests ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 The signed off-chain report identifies its supplier. Each seller checks its own payout before it delivers. The server
 authenticates signatures and never decrypts amounts. Use synthetic data and test tokens only.
@@ -220,7 +221,7 @@ and test: [`docs/security-review.md`](docs/security-review.md).
 
 ## Live on BNB Smart Chain testnet (chain 97)
 
-| Contract | Address (BscScan) | Source (Sourcify, all `match`) |
+| Contract | Address (BscScan, source verified) | Source (Sourcify, all `match`) |
 |---|---|---|
 | StipendRFQ (V4 sealed-bid procurement, non-upgradeable, owner-bound) | [`0xD8505C19d13F09D05fa44D1b838557B9fc85898D`](https://testnet.bscscan.com/address/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) | [Sourcify](https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) |
 | Stipend (v3, non-upgradeable, no admin) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) | [Sourcify](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) |
