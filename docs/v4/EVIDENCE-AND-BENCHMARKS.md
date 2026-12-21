@@ -152,5 +152,5 @@ Meridian 1.34, Keystone 1.78 cUSDCMock. AlphaFlow, the lowest bidder, was paid a
 `provider_fhe_verified`); Meridian and Keystone decrypted a payout of 0 and answered 402 `zero_payout`. The page showed
 "FHE paid the lowest bid ✓", and its in-browser signature check recovered the AlphaFlow seller `0x2178…64f3` with a
 matching report hash `0xf732fd37f2f1711461907d9cfc4e7134af2e3df708ac835923c2beabac252c36`. 2 min 49 s from click to
-signed report. Earlier runs (#5–#9) used fixed prices, so Meridian won each of them; this is the first run whose winner
-was not knowable from the code.
+signed report. Earlier runs with the demo suppliers used fixed prices (3.10 / 2.40 / 2.75), so Meridian at 2.40 won
+whenever all three quoted; this is the first run whose winner was not knowable from the code.
