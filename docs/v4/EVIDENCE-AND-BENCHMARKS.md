@@ -1,6 +1,8 @@
 # Stipend V4 — Verified Test, HCU Benchmark & Evidence Index
 
-This document strictly distinguishes six categories of verification so judges and reviewers can inspect exact facts without ambiguity:
+**21 December 2026 · [Hosted AI purchase, RFQ #6](../qa/stipend-v4-codex-live/HOSTED-RFQ-6.md).** Claude collected three encrypted quotes from Vercel-hosted demo providers on BSC Testnet. Meridian verified a 2.40 cUSDCMock payout. The owner retrieved and verified the signed report from Redis again after revoking allowance #16.
+
+Earlier validation covered six categories:
 1. **Actual Live On-Chain Validation (BSC Testnet, Chain 97)**
 2. **Read-Only Chain-97 Fork Tests (Live `cUSDCMock` & `Stipend` V3 State)**
 3. **Real Headless AI Model Execution (`claude-opus-5-5`) over Local Harness**
@@ -88,4 +90,3 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 - Mainnet deployment once Zama FHEVM and a production ERC-7984 stablecoin wrapper launch on BNB Chain mainnet.
 - Amount-scoped ERC-7984 operator approvals (removing legacy all-or-nothing token operator scope).
 - Multi-instance durable supplier delivery stores (Redis/SQL compare-and-set) for independent commercial API vendors.
-- Optional user-approved live chain-97 headless AI run against a fresh allowance and deployed demo providers.

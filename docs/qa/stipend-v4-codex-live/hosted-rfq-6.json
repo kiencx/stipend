@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-21",
+  "commit": "f6f427cfa682a96f731ec8e050dd6efbbf7e5244",
+  "chainId": 97,
+  "rfqAddress": "0xD8505C19d13F09D05fa44D1b838557B9fc85898D",
+  "rfqId": 6,
+  "allowanceId": 16,
+  "pricing": "first_price",
+  "model": "claude-opus-5-5",
+  "calls": [
+    {
+      "utc": "2026-12-21T04:25:43.947Z",
+      "tool": "stipend_rfq_list_providers"
+    },
+    {
+      "utc": "2026-12-21T04:25:47.325Z",
+      "tool": "stipend_rfq_create_request"
+    },
+    {
+      "utc": "2026-12-21T04:25:56.868Z",
+      "tool": "stipend_rfq_request_quotes"
+    },
+    {
+      "utc": "2026-12-21T04:26:32.870Z",
+      "tool": "stipend_rfq_status"
+    },
+    {
+      "utc": "2026-12-21T04:28:23.770Z",
+      "tool": "stipend_rfq_status"
+    },
+    {
+      "utc": "2026-12-21T04:28:27.920Z",
+      "tool": "stipend_rfq_settle"
+    },
+    {
+      "utc": "2026-12-21T04:28:37.188Z",
+      "tool": "stipend_rfq_retrieve_service"
+    },
+    {
+      "utc": "2026-12-21T04:28:37.374Z",
+      "tool": "stipend_rfq_receipt"
+    }
+  ],
+  "transactions": [
+    {
+      "step": "create",
+      "id": "16",
+      "txHash": "0x0fbe0b4f4de899bb95a09e25b8e96d555356cb1e0b89b92666b68c4bec7482a6",
+      "blockNumber": 149704222,
+      "expiresAt": 1797828283,
+      "gasUsed": 613625,
+      "actor": "0x358ac78450594066376737e1bad32a22e772ab5b",
+      "status": "success"
+    },
+    {
+      "step": "tripwire",
+      "txHash": "0x468adab60365f1a2602f7d342ae9f4f1cb7d47e7cddf64c965dba673c311f02f",
+      "blockNumber": 149704227,
+      "gasUsed": 171390,
+      "actor": "0x358ac78450594066376737e1bad32a22e772ab5b",
+      "status": "success"
+    },
+    {
+      "step": "bind",
+      "txHash": "0xb3f2bb4625395163bb2542db8d1dc4eb28f034d312c839d8f38a69ee96e54f0e",
+      "blockNumber": 149704241,
+      "bindingEpoch": "3",
+      "gasUsed": 43927,
+      "actor": "0x358ac78450594066376737e1bad32a22e772ab5b",
+      "status": "success"
+    },
+    {
+      "event": "RfqOpened",
+      "actor": "0x2443ec1e086c674ef28aa891a0e3a0af5db57b79",
+      "blockNumber": 149704284,
+      "txHash": "0x0a59e9aa5b6fe335b9c09bd7a8062e23ed0f9e691ae9f16ba9fe918e412e150a",
+      "gasUsed": 351761,
+      "status": "success"
+    },
+    {
+      "event": "QuoteSubmitted",
+      "actor": "0x6befdc670e25466205104d1a6397370c9241e090",
+      "blockNumber": 149704354,
+      "txHash": "0xfd24fab0fef19ab9c236790c36ecf305756aeb234032d85331c2b0ecc70716cf",
+      "gasUsed": 359262,
+      "status": "success"
+    },
+    {
+      "event": "QuoteSubmitted",
+      "actor": "0x033026ffdb6c488ede7afdf85a9b761b74d08115",
+      "blockNumber": 149704356,
+      "txHash": "0x0cffec776ecdcdc43f9411a47f4c3e4f234ee183f7f5829896f8e92cc535fee7",
+      "gasUsed": 361655,
+      "status": "success"
+    },
+    {
+      "event": "QuoteSubmitted",
+      "actor": "0x21789dc925fb23f42998aba55848f1a9b8b064f3",
+      "blockNumber": 149704364,
+      "txHash": "0xf1a1bde09667cf69af99c07ccee43a24d9928e366a088f87858e0bea0dc833f8",
+      "gasUsed": 356783,
+      "status": "success"
+    },
+    {
+      "event": "RfqSettled",
+      "actor": "0x2443ec1e086c674ef28aa891a0e3a0af5db57b79",
+      "blockNumber": 149704640,
+      "txHash": "0x8f903b9ef1c34ed6429873e23cd1237830d231af0ce1773256259641879fe827",
+      "gasUsed": 2382528,
+      "status": "success"
+    },
+    {
+      "step": "revoke",
+      "txHash": "0xbb45aa923c22a5284d230b16af5128749a2cd43a1d760ab5cbf15f880146bca3",
+      "blockNumber": 149704708,
+      "gasUsed": 30301,
+      "actor": "0x358ac78450594066376737e1bad32a22e772ab5b",
+      "status": "success"
+    }
+  ],
+  "disclosedTestResults": {
+    "ownerSpentBaseUnits": "2400000",
+    "escrowReceivedBaseUnits": "2400000",
+    "meridianPayoutBaseUnits": "2400000",
+    "tripwireTripped": false,
+    "allowanceRevoked": true
+  },
+  "ownerRetrieval": {
+    "storageBackend": "kv_rest",
+    "verificationMode": "provider_fhe_verified",
+    "status": "service_delivered",
+    "seller": "0x6bEfDc670E25466205104d1a6397370C9241e090",
+    "reportHash": "0x91de497290dfc364edf6a3c2686660ab7d9f1006f2d3cb8945c83e9fa67e86d9",
+    "reportHashMatches": true,
+    "sellerSignatureValid": true,
+    "readAfterRevocation": true
+  }
+}
