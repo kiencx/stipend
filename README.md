@@ -8,7 +8,7 @@ encrypted quotes. On BNB Smart Chain testnet (97), Zama FHEVM ranks the quotes, 
 limits and pays the winner in one settlement transaction. Losing sellers receive an encrypted zero. Sellers and the agent
 cannot read the budget; only the owner and the viewers the owner adds can decrypt it.
 
-**[Watch the video (3 min)](https://youtu.be/KaLmFCJ0ycg)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md) · [npm](https://www.npmjs.com/package/@stipend-protocol/mcp)
+**[Watch the video (4 min)](https://youtu.be/xypX822GkJs)** · **[Replay a sealed auction](https://stipend-theta.vercel.app/procurement)** · [Leak Lab](https://stipend-theta.vercel.app/leak-lab) · [Seller portal](https://stipend-theta.vercel.app/procurement/seller) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [Run locally](docs/v4/GUIDES.md) · [npm](https://www.npmjs.com/package/@stipend-protocol/mcp)
 
 ## See it in 90 seconds, no wallet
 
@@ -63,7 +63,7 @@ V4 is built on Stipend's allowance contract (V3), which also works on its own: a
 and per-period limits, and the agent pays merchants through an x402-style HTTP 402 flow.
 
 **Live demo: https://stipend-theta.vercel.app** · **Leak Lab: https://stipend-theta.vercel.app/leak-lab**
-V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread (V4): https://x.com/Kiencx999/status/2134947969049010627 · Earlier X thread: https://x.com/Kiencx999/status/2133583296231874911
+Earlier V4 cut (no live run): https://youtu.be/KaLmFCJ0ycg · V3 pitch video: https://youtu.be/FGIuJcRsf3E · Earlier demo: https://youtu.be/JkpdtOnT57g · X thread (V4): https://x.com/Kiencx999/status/2134947969049010627 · Earlier X thread: https://x.com/Kiencx999/status/2133583296231874911
 
 *Your agent's wallet is its negotiating hand. Don't show it.*
 
