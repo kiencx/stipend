@@ -166,7 +166,8 @@ Zama
 | Repository | https://github.com/kiencx/stipend |
 | Live demo | https://stipend-theta.vercel.app |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
-| Video (V4, with one-click live run) | https://youtu.be/xypX822GkJs |
+| Video (V4, 2:49, with one-click live run) | https://youtu.be/S7Dj0c26I9o |
+| Longer V4 cut (3:56) | https://youtu.be/xypX822GkJs |
 | Earlier V4 cut | https://youtu.be/KaLmFCJ0ycg |
 | MCP server on npm | https://www.npmjs.com/package/@stipend-protocol/mcp |
 | SDK on npm | https://www.npmjs.com/package/@stipend-protocol/sdk |

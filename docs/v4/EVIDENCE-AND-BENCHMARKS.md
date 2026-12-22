@@ -115,7 +115,8 @@ browser with no wallet. Run record: https://stipend-theta.vercel.app/procurement
 
 ### RFQ #9: the run in the demo video (21 Dec 2026)
 
-Recorded from a browser with no wallet for the V4 video (https://youtu.be/xypX822GkJs, from 2:02). Run record:
+Recorded from a browser with no wallet for the V4 video (https://youtu.be/S7Dj0c26I9o, from 1:40; partly sped up, as
+labelled on screen). Run record:
 https://stipend-theta.vercel.app/procurement?run=ALVzg6K7Q7E9. Receipts re-read from the public BSC testnet RPC; all
 five transactions are to StipendRFQ `0xD8505C19…898D` with status 1.
 
