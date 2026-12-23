@@ -114,9 +114,9 @@ browser with no wallet. Run record: https://stipend-theta.vercel.app/procurement
 | Report hash | `0xb0437166ea40337b07d5f821c5c55a3dbbecee5a451e8c0cade946a3bce8be8d` |
 | Duration | 2 min 53 s from click to signed report |
 
-### RFQ #9: the run in the demo video (21 Dec 2026)
+### RFQ #9: the run in the earlier V4 video (21 Dec 2026)
 
-Recorded from a browser with no wallet for the V4 video (https://youtu.be/S7Dj0c26I9o, from 1:40; partly sped up, as
+Recorded from a browser with no wallet for the earlier V4 video (https://youtu.be/S7Dj0c26I9o, from 1:40; partly sped up, as
 labelled on screen). Run record:
 https://stipend-theta.vercel.app/procurement?run=ALVzg6K7Q7E9. Receipts re-read from the public BSC testnet RPC; all
 five transactions are to StipendRFQ `0xD8505C19…898D` with status 1.
@@ -194,6 +194,19 @@ the losing price. 2 min 26 s from click to decrypted payout.
 | Quote · Meridian | [`0x83d0acbc…`](https://testnet.bscscan.com/tx/0x83d0acbc749c43cc45a139793d4a7e46cc088ed47864d9dd5f60342804dfdefa) | 150097814 | 361,655 |
 | Settle | [`0x88917238…`](https://testnet.bscscan.com/tx/0x88917238152180f51a74004854103f69d80dc940d70a2466874d49a546efb372) | 150098008 | 2,407,764 |
 | **Total** | 7 transactions | | **3,929,921** |
+
+**Guest RFQ #6: the auction in the demo video.** Recorded on 23 Dec 2026 for https://youtu.be/qk5MR1Tw-SA (from 0:12; waiting time
+sped up, as labelled on screen). The guest typed 1.22 and decrypted a payout of 0. The suppliers published 1.20 (AlphaFlow, paid)
+and 1.23 (Meridian). No request to the site contained the price. 2 min 27 s from click to decrypted payout. The table leaves out
+the two transactions that approve and fund the guest wallet.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Open RFQ #6 | [`0x4f314628…`](https://testnet.bscscan.com/tx/0x4f3146280289f0fee69fde46e8dd245c1ea8bf7ecb2ace2f53d74b59942ae16d) | 150111349 | 351,596 |
+| Quote · guest, sent by the browser | [`0x16ca0292…`](https://testnet.bscscan.com/tx/0x16ca0292e3c195b5e2263eb2c788002df16c4aef8c50f0c23420ce8da2ac6a80) | 150111380 | 356,795 |
+| Quote · AlphaFlow | [`0x319c9465…`](https://testnet.bscscan.com/tx/0x319c9465fa5180c7ee3dc451955845950cff8261426b1a24c23989b59fc3c4e8) | 150111471 | 359,250 |
+| Quote · Meridian | [`0x82ef5389…`](https://testnet.bscscan.com/tx/0x82ef53898746811de12880489d6da6a04a53ec6189480bc6a6bf8f1f8bbce076) | 150111471 | 361,631 |
+| Settle | [`0x2da365f9…`](https://testnet.bscscan.com/tx/0x2da365f914925f76655ac2bfca8e728dfe98130a5da6205ab0269c312290bc2b) | 150111633 | 2,407,760 |
 
 The first attempt that day stopped before any transaction: the guest contract's address was configured with a wrong
 checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.
