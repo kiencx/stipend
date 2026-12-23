@@ -1,6 +1,7 @@
 # HackQuest submission text
 
-Ready to paste.
+The [live page](https://www.hackquest.io/projects/Stipend) leads with the V4 sealed auctions and was last updated on
+23 Dec 2026. The long description below is the earlier V3 text; links, contracts and test counts are current.
 
 ## Project name
 
@@ -165,6 +166,7 @@ Zama
 |---|---|
 | Repository | https://github.com/kiencx/stipend |
 | Live demo | https://stipend-theta.vercel.app |
+| Bid in a live auction (no wallet needed) | https://stipend-theta.vercel.app/try |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
 | Video (V4, 2:49, with one-click live run) | https://youtu.be/S7Dj0c26I9o |
 | Longer V4 cut (3:56) | https://youtu.be/xypX822GkJs |
@@ -181,12 +183,13 @@ Zama
 | Contract | Address | BscScan | Source |
 |---|---|---|---|
 | StipendRFQ (V4 sealed-bid procurement, owner-bound) | `0xD8505C19d13F09D05fa44D1b838557B9fc85898D` | https://testnet.bscscan.com/address/0xD8505C19d13F09D05fa44D1b838557B9fc85898D | https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D |
+| StipendRFQ (guest market for /try) | `0x337c2C18108630f3bd5cDA90cDdD7884DD61242C` | https://testnet.bscscan.com/address/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C | https://repo.sourcify.dev/97/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C |
 | Stipend (v3, non-upgradeable, no admin) | `0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA` | https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA | https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA |
 | Stipend v2 (superseded by v3) | `0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30` | https://testnet.bscscan.com/address/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 | https://repo.sourcify.dev/97/0xCB6695B2083ac9A6be7Deac0e5F04c3be2987A30 |
 | StipendFaucet (test cUSDC, once per 24 h) | `0x441Aa472d14aa169CA8ec39aacbe7e60175431bf` | https://testnet.bscscan.com/address/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf | https://repo.sourcify.dev/97/0x441Aa472d14aa169CA8ec39aacbe7e60175431bf |
 | cUSDCMock (ERC-7984, Zama's test token, not ours) | `0xbD875FBC6048461f703691793049Da082CeF9e78` | https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78 | |
 
-Source code is verified on BscScan and on Sourcify for every contract (Sourcify status `match`; a partial match because the build embeds no metadata
+Source code is verified on Sourcify for every contract we deployed (Sourcify status `match`; a partial match because the build embeds no metadata
 hash). The verification commands are in `docs/deployment.md`.
 
 ## Testing and CI evidence
@@ -196,7 +199,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 524 tests (SDK 151, web app 196, MCP server 52, live-run scripts 125). 779 in all.
+- **TypeScript and scripts:** 546 tests (SDK 151, web app 218, MCP server 52, live-run scripts 125). 801 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).
