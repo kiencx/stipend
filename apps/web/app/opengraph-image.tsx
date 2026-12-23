@@ -18,7 +18,7 @@ export default function OpengraphImage() {
         <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
           <div style={{ width: 44, height: 44, borderRadius: 22, background: "#a8231b" }} />
           <div style={{ fontSize: 40, fontWeight: 700 }}>Stipend</div>
-          <div style={{ fontSize: 24, color: "#5f5c55", marginLeft: 12, fontFamily: "sans-serif" }}>encrypted spending allowances for AI agents</div>
+          <div style={{ fontSize: 24, color: "#5f5c55", marginLeft: 12, fontFamily: "sans-serif" }}>sealed bids for AI agents</div>
         </div>
         <div style={{ fontSize: 50, marginTop: 34, lineHeight: 1.1, maxWidth: 1060 }}>A seller that can read your agent&apos;s budget charges up to it.</div>
         <div style={{ display: "flex", gap: 28, marginTop: 40 }}>

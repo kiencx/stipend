@@ -8,12 +8,15 @@ export function SiteFooter() {
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm text-muted sm:px-6 md:grid-cols-3">
         <div>
           <p className="font-display text-lg text-ink">Stipend</p>
-          <p className="mt-1 max-w-xs">Encrypted spending allowances for AI agents. BNB Smart Chain testnet (chain 97) and the Zama Protocol.</p>
+          <p className="mt-1 max-w-xs">Sealed bids and encrypted budgets for AI agents. BNB Smart Chain testnet (chain 97) and the Zama Protocol.</p>
         </div>
         <div className="space-y-1">
           <p className="font-medium text-ink">Contracts</p>
           <p>
             Stipend <AddressLink address={ADDRESSES.stipend} />
+          </p>
+          <p>
+            StipendRFQ <AddressLink address={ADDRESSES.rfq} />
           </p>
           <p>
             Faucet <AddressLink address={ADDRESSES.faucet} />

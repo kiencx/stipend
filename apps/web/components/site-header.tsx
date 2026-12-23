@@ -7,6 +7,7 @@ import { Logo } from "./logo";
 import { cx } from "./ui";
 
 const NAV = [
+  { href: "/try", label: "Bid live" },
   { href: "/procurement", label: "Procurement" },
   { href: "/leak-lab", label: "Leak Lab" },
   { href: "/app", label: "Owner console" },
@@ -24,13 +25,13 @@ export function SiteHeader() {
         <Link href="/" className="rounded-md" aria-label="Stipend home">
           <Logo />
         </Link>
-        <nav aria-label="Main" className="ml-4 hidden items-center gap-1 lg:flex">
+        <nav aria-label="Main" className="ml-2 hidden items-center gap-0.5 lg:flex">
           {NAV.map((n) => (
             <Link
               key={n.href}
               href={n.href}
               aria-current={active(n.href) ? "page" : undefined}
-              className={cx("rounded-full px-3 py-1.5 text-sm", active(n.href) ? "bg-ink text-paper" : "text-ink-2 hover:bg-paper-2 hover:text-ink")}
+              className={cx("whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px]", active(n.href) ? "bg-ink text-paper" : "text-ink-2 hover:bg-paper-2 hover:text-ink")}
             >
               {n.label}
             </Link>
@@ -38,7 +39,8 @@ export function SiteHeader() {
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
           <FheStatusPill />
-          <ConnectButton align="right" />
+          {/* Guests bid with a throwaway wallet: a connect prompt there would be misleading. */}
+          {path !== "/try" && <ConnectButton align="right" />}
         </div>
       </div>
       {/* Compact mobile nav scrolls smoothly sideways on narrow phones without overflowing the page. */}

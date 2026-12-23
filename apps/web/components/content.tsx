@@ -1,7 +1,7 @@
 // Content blocks shared by the landing page and the docs. Wording follows contracts/README.md ("Who can decrypt
 // what", Threat model); keep them in sync.
 import { ADDRESSES } from "@/lib/config";
-import { AddressLink, SealGlyph, cx } from "./ui";
+import { AddressLink, SealGlyph, TxLink, cx } from "./ui";
 
 type Cell = { kind: "yes" | "no" | "partial" | "public"; text: string };
 const Y = (text = "Yes"): Cell => ({ kind: "yes", text });
@@ -91,6 +91,7 @@ export function ContractList() {
   const items: [string, string, string][] = [
     ["Stipend (policy contract, v3)", ADDRESSES.stipend, "Non-upgradeable, no admin. Holds encrypted caps and spending; checks them with FHE."],
     ["StipendRFQ (sealed procurement, v4 reference)", ADDRESSES.rfq, "Owner-bound sealed-bid RFQ escrow over Stipend v3. Compares up to 3 encrypted quotes and pays the winner inside FHE."],
+    ["StipendRFQ, guest market", ADDRESSES.guestRfq, "The same bytecode, owned by a demo buyer: where visitors bid as a supplier."],
     ["StipendFaucet", ADDRESSES.faucet, "One transaction: mint USDCMock, wrap into your cUSDCMock balance. Once per 24 h."],
     ["cUSDCMock (ERC-7984, legacy)", ADDRESSES.token, "The confidential test token Stipend pays with. 6 decimals."],
     ["Zama ACL", ADDRESSES.acl, "Who may use or decrypt each ciphertext handle."],
@@ -113,53 +114,114 @@ export function ContractList() {
   );
 }
 
-/** The hero visual: an allowance as everybody else sees it. Illustrative values, labelled as such. */
-export function AllowanceSlip() {
-  const rows: [string, string, boolean][] = [
-    ["Agent", "0x2443…7b79", false],
-    ["Per payment", "0x8f3a…c91e", true],
-    ["Budget / day", "0x51d0…07aa", true],
-    ["Spent today", "0xc6e2…9b13", true],
-    ["Payments today", "3 of 10", false],
-    ["Expires", "in 6 d 23 h", false],
-  ];
+/** RFQ #11 on chain 97 (22 Dec 2026): the real ciphertext handles anyone can read with `getEncryptedRfq(11)`. */
+export const SEALED_RFQ = {
+  rfqId: 11,
+  settleTx: "0xad9f660ad4f56781bb75814a1ddda70cfae3bcb47353a053630e028350d78c18",
+  bids: [
+    ["AlphaFlow Research", "0xf98a1f80aa811d6c445396331190d6d8c570a743910000000000000000610500"],
+    ["Meridian Onchain Desk", "0x68a473d64047ed2021ef915e48f6f2cfe1a28513b00000000000000000610500"],
+    ["Keystone Liquidity Labs", "0x143cf0b37ff64ebe8d48a5df59ed323ef48e24e3760000000000000000610500"],
+  ],
+  payouts: [
+    "0xdaf34dc4843766d54727973a8faf2f5062d39eb762ff00000000000000610500",
+    "0xacc6a0211b9b6060098cdd16264d541cfdf429fe1fff00000000000000610500",
+    "0xa79666cc3c165f7777443ff8e93ac3c30f886a6aa9ff00000000000000610500",
+  ],
+} as const;
+
+function Sealed({ handle }: { handle: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-ink px-2 py-1 font-mono text-[12px] text-night-text" title={handle}>
+      <SealGlyph className="size-3.5 text-seal-2" />
+      {`${handle.slice(0, 6)}…${handle.slice(38, 42)}`}
+      <span className="sr-only"> (encrypted)</span>
+    </span>
+  );
+}
+
+/** The hero visual: a settled auction as everybody else sees it. Real data, not an illustration. */
+export function AuctionSlip() {
   return (
     <div className="relative mx-auto w-full max-w-md">
       <div className="absolute -inset-3 -z-10 rotate-2 rounded-[18px] bg-ink/90" aria-hidden />
-      <div className="ledger-rule relative overflow-hidden rounded-[16px] border border-line-2 bg-card p-6 shadow-[var(--shadow-lift)]">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">Example allowance · chain 97</p>
-            <p className="mt-1 font-display text-2xl text-ink">What a seller sees</p>
-          </div>
-          <div className="grid size-16 rotate-[-12deg] place-items-center rounded-full border-2 border-seal/70 text-center font-mono text-[9px] font-semibold uppercase leading-tight tracking-wider text-seal">
-            FHE
-            <br />
-            sealed
-          </div>
-        </div>
-        <dl className="mt-5 space-y-2.5">
-          {rows.map(([k, v, sealed]) => (
-            <div key={k} className="flex items-center justify-between gap-4">
-              <dt className="text-[13px] text-muted">{k}</dt>
-              <dd>
-                {sealed ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-ink px-2 py-1 font-mono text-[12px] text-night-text">
-                    <SealGlyph className="size-3.5 text-seal-2" />
-                    {v}
-                  </span>
-                ) : (
-                  <span className="font-mono text-[13px] text-ink">{v}</span>
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-5 border-t border-dashed border-line-2 pt-3 text-[12px] text-muted">
-          Illustration. Ciphertext handles only: the contract compares the agent&apos;s encrypted amount with these caps without decrypting
-          anything. Real ones are in the Leak Lab.
+      <div className="relative overflow-hidden rounded-[16px] border border-line-2 bg-card p-6 shadow-[var(--shadow-lift)]">
+        <p className="font-display text-2xl text-ink">What the chain shows</p>
+        <p className="mt-1 text-[13px] text-muted">Auction #{SEALED_RFQ.rfqId} between our three demo suppliers, on BSC testnet</p>
+        <table className="mt-5 w-full text-left text-[13px]">
+          <thead className="text-muted">
+            <tr>
+              <th scope="col" className="pb-2 font-normal">Supplier</th>
+              <th scope="col" className="pb-2 font-normal">Bid</th>
+              <th scope="col" className="pb-2 font-normal">Paid</th>
+            </tr>
+          </thead>
+          <tbody>
+            {SEALED_RFQ.bids.map(([name, bid], i) => (
+              <tr key={name} className="border-t border-line">
+                <th scope="row" className="py-3 pr-2 font-medium text-ink">{name}</th>
+                <td className="py-3 pr-2"><Sealed handle={bid} /></td>
+                <td className="py-3"><Sealed handle={SEALED_RFQ.payouts[i]!} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="border-t border-line pt-4 text-[13px] leading-relaxed text-ink-2">
+          One of the three was paid; the other two received an encrypted zero. The chain does not say which.
+          Our demo suppliers publish their bids afterwards.{" "}
+          <TxLink hash={SEALED_RFQ.settleTx} label="See the settlement" />
         </p>
       </div>
+    </div>
+  );
+}
+
+const RFQ_ROLES = ["Owner", "AI agent", "Winning supplier", "Losing supplier", "Public"];
+const RFQ_ROWS: { data: string; cells: [Cell, Cell, Cell, Cell, Cell] }[] = [
+  { data: "Spending limits and amount spent", cells: [Y(), N(), N(), N(), N()] },
+  { data: "Each supplier's bid", cells: [P("Only the winning price, as what it paid"), N(), Y("Its own"), Y("Its own"), N()] },
+  { data: "Which supplier won", cells: [Y("Yes, after settlement"), P("Not on chain, but it sees who delivers"), Y("That it won"), Y("That it was paid 0"), N()] },
+  { data: "A supplier's payout", cells: [P("The total paid"), N(), Y("Its own"), Y("Its own (zero)"), N()] },
+  { data: "Addresses, timing, who was invited and who bid", cells: [PUB, PUB, PUB, PUB, PUB] },
+];
+
+/** Who can decrypt what in a sealed purchase. Follows docs/v4/ARCHITECTURE.md (ACL matrix); keep them in sync. */
+export function SealedPurchaseTable() {
+  return (
+    <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-card">
+      <p className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-[12px] text-muted lg:hidden">
+        <span>Scroll sideways for all five roles.</span>
+        <span aria-hidden className="font-mono">→</span>
+      </p>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Who can decrypt what, scrollable">
+      <table className="w-full min-w-[720px] border-collapse text-left text-[13px]">
+        <caption className="sr-only">Who can decrypt what in a sealed purchase</caption>
+        <thead>
+          <tr className="border-b border-line bg-paper-2/60">
+            <th scope="col" className="px-4 py-3 font-medium text-ink-2">Data</th>
+            {RFQ_ROLES.map((r) => (
+              <th key={r} scope="col" className="px-3 py-3 font-medium text-ink-2">{r}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {RFQ_ROWS.map((row) => (
+            <tr key={row.data} className="border-b border-line/70 align-top last:border-0">
+              <th scope="row" className="px-4 py-3 font-medium text-ink">{row.data}</th>
+              {row.cells.map((c, i) => (
+                <td key={i} className={cx("px-3 py-3", CELL_STYLE[c.kind])}>
+                  <span aria-hidden className="mr-1">{CELL_MARK[c.kind]}</span>
+                  {c.text}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </div>
+      <p className="border-t border-line px-4 py-3 text-[13px] leading-relaxed text-muted">
+        For first-price auctions, the default. Viewers the owner adds can also decrypt the limits, the spending and the total paid.
+      </p>
     </div>
   );
 }

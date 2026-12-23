@@ -57,6 +57,7 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 
 - **Model & Sandbox:** Genuine headless `claude-opus-5-5` (`claude -p --strict-mcp-config --tools ""`) restricted exclusively to the 7 `@stipend-protocol/mcp` `stipend_rfq_*` tools (`nonMcpToolsCalled: []`, zero Bash/shell/file tools).
 - **Environment Honesty:** Ran against 3 real local HTTP demo provider servers (`127.0.0.1`) and a local simulated FHE chain (`explorerBaseUrl: http://127.0.0.1/local-simulated-chain`, **zero live chain-97 transactions**, **zero `.env` reads**).
+- **Live on chain 97 afterwards (20 Dec 2026):** a headless Claude model with only the MCP tools opened RFQ #5, collected three quotes, settled it ([`0x361ae9e2…`](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)) and retrieved the report: [`live.json`](../qa/stipend-v4-codex-live/live.json). RFQs run from MetaMask in Chrome (a 1.70 bid that won at 2.40 in second-price mode; bids over a 5.00 limit that paid zero and tripped the lock): [`CHROME-RFQ-2-5.md`](../qa/stipend-v4-codex-live/CHROME-RFQ-2-5.md).
 
 | Run | Scenario Preset | MCP Calls | `nonMcpToolsCalled` | Observed Real LLM Behavior |
 |---|---|---:|---|---|
@@ -75,14 +76,14 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 | Runner / Safety / Journal Scripts Tests | `node --test scripts/test/*.test.mjs` | **125 / 125 passed** (0 failed) |
 | `@stipend-protocol/sdk` ABI/Bytecode Check & Tests | `pnpm --filter @stipend-protocol/sdk gen:check && pnpm --filter @stipend-protocol/sdk test` | **151 / 151 passed** (8 test files) |
 | `@stipend-protocol/mcp` Unit, Guardrail, Idempotency & Scenarios A–J | `pnpm --filter @stipend-protocol/mcp test` | **52 / 52 passed** (5 test files) |
-| `@stipend/web` Unit, Delivery API, Rebind, Scanner & 168-Cell ACL Matrix | `pnpm --filter @stipend/web test` | **196 / 196 passed** (26 test files) |
+| `@stipend/web` Unit, Delivery API, Rebind, Scanner & 168-Cell ACL Matrix | `pnpm --filter @stipend/web test` | **218 / 218 passed** (27 test files) |
 | Workspace TypeScript Check | `pnpm typecheck` | **6 / 6 packages clean** (0 errors) |
 | Web ESLint Check | `pnpm lint` | **0 errors, 0 warnings** |
 | Production Next.js Build & Bundle Secret Hygiene Scan | `pnpm --filter @stipend/web build && pnpm --filter @stipend/web scan:keys` | **Build clean; static client-bundle exposure checks passed (0 hits across 67 client static chunks); value-matching `INCONCLUSIVE` in secretless repo (strict mode & synthetic canaries verified in `test/scan-keys.test.ts`; run `scan:keys:strict` with real deployment env before production publish)** |
 | Playwright Desktop + 390px Mobile + Multi-Context E2E (zero-tx) | `E2E_BASE_URL=http://localhost:3108 pnpm --filter @stipend/web exec playwright test e2e/v4-procurement.spec.ts e2e/v4-remediation.spec.ts` | **5 / 5 passed** (0 page errors, 0 horizontal overflow at 390px) |
 | Diff Whitespace / Hygiene | `git diff --check` | **Clean (exit 0)** |
 
-**Total Verified Automated Tests:** **779 passed, 0 failed, 0 skipped** (`743` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 21 Dec 2026 after the secret per-RFQ live-run prices: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 196 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
+**Total Verified Automated Tests:** **801 passed, 0 failed, 0 skipped** (`765` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 23 Dec 2026 after the guest auctions: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 218 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
 
 ---
 
@@ -155,3 +156,44 @@ Meridian 1.34, Keystone 1.78 cUSDCMock. AlphaFlow, the lowest bidder, was paid a
 matching report hash `0xf732fd37f2f1711461907d9cfc4e7134af2e3df708ac835923c2beabac252c36`. 2 min 49 s from click to
 signed report. Earlier runs with the demo suppliers used fixed prices (3.10 / 2.40 / 2.75), so Meridian at 2.40 won
 whenever all three quoted; this is the first run whose winner was not knowable from the code.
+
+## Guest auctions: a visitor bids from the browser (23 Dec 2026)
+
+https://stipend-theta.vercel.app/try, driven by a headless Chromium with no wallet extension against the production site. The
+guest market is a second `StipendRFQ`, `0x337c2C18108630f3bd5cDA90cDdD7884DD61242C` (same bytecode, allowance #18; how it works and what the
+server can read: [GUIDES.md](GUIDES.md)). Receipts re-read from the public BSC testnet RPC; all status 1. The script also
+checked that no request to the site contained the price.
+
+**Guest RFQ #1: the guest wins.** The guest typed 1.29. After settlement its browser decrypted a payout of 1.29. The
+suppliers published 1.33 (Meridian) and 1.66 (AlphaFlow); both decrypted a payout of 0 and answered 402 `zero_payout`. The run record
+therefore ends as `no_payout`: no hosted supplier delivers when the guest is the one paid. 2 min 28 s from click to
+decrypted payout.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Buyer approves the guest wallet as a seller | [`0x2e0d924f…`](https://testnet.bscscan.com/tx/0x2e0d924f8913c78cb827f950965b9401d8dc53cc52cc1221e258e79b77a1cbdd) | 150097358 | 71,849 |
+| Buyer sends it 0.00012 tBNB | [`0x9546391c…`](https://testnet.bscscan.com/tx/0x9546391cf21acefc6a3608c71f69cc08b5023a42055d5c652e53d100a20c29ee) | 150097358 | 21,000 |
+| Open RFQ #1 | [`0xc26918dd…`](https://testnet.bscscan.com/tx/0xc26918dd5507274474547d5dcd2f9c5818ff05d609ebf2a75a95737155044691) | 150097368 | 351,596 |
+| Quote · guest, sent by the browser | [`0x232cca5d…`](https://testnet.bscscan.com/tx/0x232cca5d9ec923c95326ad73b648e1ead2b3c1524842eba3a283c8bc27c4bf34) | 150097396 | 356,807 |
+| Quote · AlphaFlow | [`0xf48e33f1…`](https://testnet.bscscan.com/tx/0xf48e33f1bc76447d226405472e9ba4180a3fe20fe6e3224369188aa719ee35b2) | 150097468 | 359,262 |
+| Quote · Meridian | [`0xedb37c06…`](https://testnet.bscscan.com/tx/0xedb37c060d30c885d4f57f0de58c29456343916e70fd63aafa4aa88b324af1e6) | 150097468 | 361,631 |
+| Settle | [`0x4fb89ba9…`](https://testnet.bscscan.com/tx/0x4fb89ba9a8ee6f6fca76a6d777060015d17bd0edffa568aa29dc9d725b1904df) | 150097652 | 2,433,165 |
+| **Total** | 7 transactions | | **3,955,310** |
+
+**Guest RFQ #2: the guest loses.** The guest typed 1.85 and decrypted a payout of 0. The suppliers published 1.56 (AlphaFlow)
+and 1.81 (Meridian); AlphaFlow, the lowest, was paid and delivered (HTTP 200), Meridian answered 402. The site never received
+the losing price. 2 min 26 s from click to decrypted payout.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Buyer approves the guest wallet as a seller | [`0x4030ba8d…`](https://testnet.bscscan.com/tx/0x4030ba8db2e0f4b3f39323268e0b2f5548732ea69c7e344fc83af42dc3cf9dac) | 150097715 | 71,849 |
+| Buyer sends it 0.00012 tBNB | [`0x10b7b30c…`](https://testnet.bscscan.com/tx/0x10b7b30ca3fc2a314a119c83edddce088340ae1981f7f7c11d9ba49e9a81e665) | 150097715 | 21,000 |
+| Open RFQ #2 | [`0x8e458826…`](https://testnet.bscscan.com/tx/0x8e4588269f918e6e491222d37c5b1377e919d39090e7230dcc0c8fcf96876bbf) | 150097725 | 351,596 |
+| Quote · guest, sent by the browser | [`0xd5754e98…`](https://testnet.bscscan.com/tx/0xd5754e98e371986000aa10b41134b11cbe58a26467a49f0309e8ff96ae388958) | 150097750 | 356,795 |
+| Quote · AlphaFlow | [`0xafca2335…`](https://testnet.bscscan.com/tx/0xafca23350c16f5a97914b6c494c71d3805caac5072c389908684b86e31519d8f) | 150097813 | 359,262 |
+| Quote · Meridian | [`0x83d0acbc…`](https://testnet.bscscan.com/tx/0x83d0acbc749c43cc45a139793d4a7e46cc088ed47864d9dd5f60342804dfdefa) | 150097814 | 361,655 |
+| Settle | [`0x88917238…`](https://testnet.bscscan.com/tx/0x88917238152180f51a74004854103f69d80dc940d70a2466874d49a546efb372) | 150098008 | 2,407,764 |
+| **Total** | 7 transactions | | **3,929,921** |
+
+The first attempt that day stopped before any transaction: the guest contract's address was configured with a wrong
+checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.

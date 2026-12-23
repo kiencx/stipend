@@ -19,7 +19,7 @@ pnpm --filter @stipend-protocol/sdk gen:check
 pnpm build
 pnpm --filter @stipend-protocol/mcp build
 
-# Run all offline automated suites (743 tests, zero network/RPC needed)
+# Run all offline automated suites (765 tests, zero network/RPC needed)
 (cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
 node --test scripts/test/*.test.mjs
 pnpm test
@@ -201,4 +201,4 @@ claude mcp add stipend-rfq \
 4. **Legacy ERC-7984 operator scope:** `cUSDCMock` operator permission is balance-wide until expiry; use a dedicated spending wallet and short authorization window.
 5. **Inference & metadata channels:** Public addresses, timing, quote participation, earliest-index tie priority, second-price winning-seller inference of the second-lowest bid, off-chain delivery observation, and EVM gas variance are not hidden by FHE (see `ARCHITECTURE.md` §4).
 6. **Demo providers are locally controlled:** The three bundled HTTP providers in `packages/mcp/src/providers.ts` are local demonstration services, not independent commercial businesses.
-7. **Live chain-97 AI execution status:** On-chain `StipendRFQ` + `Stipend` V3 settlement was validated live on chain 97 (Dec 20, 29 txs), and real headless `claude-opus-5-5` MCP execution was validated end-to-end against the local simulated FHE chain + 3 real local HTTP providers. Broadcasting a *new* live chain-97 AI run requires explicit user approval and fresh tBNB/allowance setup.
+7. **Live chain-97 AI execution status:** On-chain `StipendRFQ` + `Stipend` V3 settlement was validated live on chain 97 (Dec 20, 29 txs), and real headless `claude-opus-5-5` MCP execution was validated end-to-end against the local simulated FHE chain + 3 real local HTTP providers. A live chain-97 run followed the same day: headless `claude-opus-5-5` opened RFQ #5, collected three quotes and settled it ([record](../qa/stipend-v4-codex-live/live.json), [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)).

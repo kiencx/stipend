@@ -31,7 +31,7 @@ pnpm --filter @stipend/web scan:keys   # scan .next for every key in the root .e
 
 Leak Lab (S-05): see [`leak-lab-mcp.md`](leak-lab-mcp.md).
 
-Screenshots: the E2E run writes them to `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png` at 390 px; not committed, the README's crops are in `docs/img/`).
+Screenshots: the E2E run writes them to `apps/web/screenshots/` (`*-desktop.png` at 1440 px, `*-mobile.png` at 390 px; not committed, the crops used in `allowances.md` are in `docs/img/`).
 
 ## Merchant API and the storage decision
 

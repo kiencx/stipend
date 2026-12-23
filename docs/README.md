@@ -2,6 +2,11 @@
 
 | Document | What it covers |
 |---|---|
+| [`v4/ARCHITECTURE.md`](v4/ARCHITECTURE.md) | Sealed-bid procurement: contract lifecycle, ACL matrix, privacy limits. |
+| [`v4/EVIDENCE-AND-BENCHMARKS.md`](v4/EVIDENCE-AND-BENCHMARKS.md) | Every live run with its transactions, costs and the test matrix. |
+| [`v4/GUIDES.md`](v4/GUIDES.md) | Buyer, seller and operator guides. |
+| [`allowances.md`](allowances.md) | The encrypted allowance on its own: the problem, the HTTP 402 flow, a walkthrough with a wallet, who can decrypt what, and its limits. |
+| [`fhevm-lessons.md`](fhevm-lessons.md) | What building on FHEVM taught us: handles, collisions, ACL checks, costs. |
 | [`architecture.md`](architecture.md) | Components, the HTTP 402 flow, off-chain trust, signed invoices, the finality rule, MCP guardrails, browser key handling, and why the browser contacts Ethereum Sepolia. |
 | [`MAINNET.md`](MAINNET.md) | Cost per operation (gas, HCU), what the hosted demo needs to stay up, and what must change before mainnet. |
 | [`threat-model.md`](threat-model.md) | Who can decrypt what, threats and limits (cap probing, operator power, token trust, predictable handles), and what this demo deployment exposes. |
@@ -13,7 +18,7 @@
 | [`leak-lab-mcp.md`](leak-lab-mcp.md) | The Leak Lab (recorded run with every transaction), the MCP server and its live run, the EIP-6963 wallet picker, CI. |
 | [`deploy-vercel.md`](deploy-vercel.md) | Deploying the web app on Vercel: settings, environment variables, rate limits, the post-deploy smoke checklist and its recorded results. |
 
-`img/` holds the README's screenshots: crops of the full-page screenshots the Playwright runs write to `apps/web/screenshots/` (not committed).
+`img/` holds the screenshots in `allowances.md`: crops of the full-page screenshots the Playwright runs write to `apps/web/screenshots/` (not committed).
 
 Contract-level design decisions, the full ACL table and HCU costs are in [`contracts/README.md`](../contracts/README.md);
 the MCP server's tools and configuration in [`packages/mcp/README.md`](../packages/mcp/README.md).

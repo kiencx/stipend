@@ -55,7 +55,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   // Landing and docs (static content).
   await t("landing renders", async () => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("negotiating hand");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Sealed bids for AI agents");
     await expect(page.getByRole("table", { name: /who can decrypt what/i })).toBeVisible();
     await shoot(page, "s01-landing");
   });
