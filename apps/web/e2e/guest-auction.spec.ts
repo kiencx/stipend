@@ -2,6 +2,7 @@
  * /try with a mocked API (no chain writes, no quota used): every state a visitor can land in, on desktop and phone.
  * Real rounds on chain 97 are recorded in docs/v4/EVIDENCE-AND-BENCHMARKS.md. GUEST_SHOTS=<dir> also saves screenshots.
  */
+import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -65,11 +66,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       const start = page.getByTestId("guest-start");
       await page.getByLabel(/Your price/).fill("0,5");
       await expect(start).toBeDisabled();
-      // Typing into the pre-filled field replaces the price instead of appending to it.
-      await page.getByRole("heading", { level: 1 }).click();
-      await page.getByLabel(/Your price/).click();
-      await page.keyboard.type("1.234567");
-      await expect(page.getByLabel(/Your price/)).toHaveValue("1.234567");
+      await page.getByLabel(/Your price/).fill("1.234567");
       await start.click();
       await expect(page.getByTestId("guest-auction")).toBeVisible();
       const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;
@@ -175,5 +172,31 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await open(page, { status: { available: false, quota: null } });
       await expect(page.getByText(/Guest bidding is paused/)).toBeVisible();
     });
+  });
+}
+
+for (const engine of ["chromium", "webkit", "firefox"] as const) {
+  test(`${engine}: typing replaces the pre-filled price, a second click keeps the caret`, async ({ playwright, baseURL }) => {
+    test.skip(!existsSync(playwright[engine].executablePath()), `${engine} is not installed`);
+    const browser = await playwright[engine].launch();
+    try {
+      const page = await browser.newPage({ baseURL });
+      await open(page, {});
+      const price = page.getByLabel(/Your price/);
+      await expect(page.getByTestId("guest-start")).toBeEnabled(); // hydrated
+      await price.click();
+      await page.keyboard.type("1.20");
+      await expect(price).toHaveValue("1.20");
+      await price.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("5");
+      await expect(price).toHaveValue("1.205");
+      await page.getByRole("heading", { level: 1 }).click();
+      await price.focus(); // as the Tab key does
+      await page.keyboard.type("1.31");
+      await expect(price).toHaveValue("1.31");
+    } finally {
+      await browser.close();
+    }
   });
 }

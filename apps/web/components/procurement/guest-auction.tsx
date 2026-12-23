@@ -285,6 +285,8 @@ function BidForm({
   onCancel: () => void;
 }) {
   const [input, setInput] = useState(() => (initialPrice ? formatUnits(BigInt(initialPrice), 6) : "1.40"));
+  /** The field starts filled in, so typing should replace the price. Safari drops that selection on mouse up unless prevented. */
+  const justFocused = useRef(false);
   const now = useTicker(queuedBehind !== null, 1000);
   const units = parseTokenInput(input);
   const error = tokenInputError(input) ?? (units !== undefined && units > MAX_PRICE ? "At most 100.00." : undefined);
@@ -317,7 +319,14 @@ function BidForm({
             disabled={busy}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "guest-price-error" : "guest-price-hint"}
-            onFocus={(e) => e.target.select()} // the field starts filled in: typing should replace it, not append
+            onFocus={(e) => {
+              justFocused.current = true;
+              e.target.select();
+            }}
+            onMouseUp={(e) => {
+              if (justFocused.current) e.preventDefault();
+              justFocused.current = false;
+            }}
             onChange={(e) => setInput(e.target.value)}
             className={cx(inputClass, "tabular h-14 max-w-[220px] font-mono text-2xl")}
           />
