@@ -24,7 +24,7 @@
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
 import { createPublicClient, createWalletClient, isAddressEqual, TransactionReceiptNotFoundError, zeroHash } from "viem";
-import type { Address, Hex, PublicClient } from "viem";
+import type { Account, Address, Chain, Hex, PublicClient, Transport, WalletClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { after } from "next/server";
 import {
@@ -44,6 +44,7 @@ import type { LiveRunAttestation } from "../rfq/verify-attestation";
 import { MAX_GAS_ATTEMPTS } from "../rfq/live-run-limits";
 import type { StoredDeliveryRecord } from "../rfq/delivery-protocol";
 import { RECORD_TTL_SECONDS, getDeliveryStore } from "./delivery-store";
+import type { HostedProviderConfig } from "./demo-providers";
 import { HOSTED_PROVIDERS, hostedBidKeyFingerprint, hostedBidPrices, hostedProfile, hostedProviderReady, providerAuthToken, providerTransport } from "./demo-providers";
 import { providerPriceReady } from "./provider-prices";
 import type { SealedBidRfq } from "./provider-prices";
@@ -88,20 +89,51 @@ const START_LOCK_MS = 45_000;
 /** A step does not START a transaction after this much of its lease has gone: a send plus receipt must fit. */
 const LIVE_RUN_SEND_CUTOFF_MS = 25_000;
 
-const KEYS = {
-  run: (id: string) => `stipend:live:run:v1:${id}`,
-  lease: (id: string) => `stipend:live:lease:v1:${id}`,
-  current: "stipend:live:current:v1",
-  startLock: "stipend:live:start-lock:v1",
-  quotaGlobal: (day: string) => `stipend:live:quota:v1:${day}`,
-  quotaClient: (day: string, client: string) => `stipend:live:quota:v1:${day}:${client}`,
-} as const;
+const keysOf = (prefix: string) =>
+  ({
+    run: (id: string) => `${prefix}:run:v1:${id}`,
+    lease: (id: string) => `${prefix}:lease:v1:${id}`,
+    current: `${prefix}:current:v1`,
+    startLock: `${prefix}:start-lock:v1`,
+    quotaGlobal: (day: string) => `${prefix}:quota:v1:${day}`,
+    quotaClient: (day: string, client: string) => `${prefix}:quota:v1:${day}:${client}`,
+  }) as const;
+
+/**
+ * One market the state machine can run: an RFQ contract, its hosted suppliers and its limits. Each market has its own
+ * storage keys and its own transaction wallet, and runs one auction at a time.
+ */
+export interface LiveRunMarket {
+  readonly keyPrefix: string;
+  readonly rfqAddress: Address;
+  readonly providers: readonly HostedProviderConfig[];
+  readonly biddingSeconds: number;
+  readonly perClientDailyLimit: number;
+  readonly orderPrefix: string;
+  specText(runId: string): string;
+}
+
+/** `providerId` of the visitor's own seat in a guest auction (never called as a provider). */
+export const GUEST_SELLER_ID = "guest";
+/** A guest run still being prepared, untouched for this long (longer than the lease), was left by its visitor. */
+export const GUEST_ABANDONED_MS = 90_000;
+
+/** The buyer's two transactions that give a guest its seat. */
+export interface GuestSeatTxs {
+  readonly approveTx: Hex | null;
+  readonly fundTx: Hex | null;
+}
+const MAX_PREPARE_ATTEMPTS = 3;
+/** After preparing the guest, the RFQ is opened in the same advance only if this much of the step is left. */
+const OPEN_AFTER_PREPARE_MS = 12_000;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Public record
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type LiveRunPhase =
+  /** Guest auctions only: the owner approves the visitor's throwaway wallet as a seller and sends it gas. */
+  | "preparing"
   | "opening"
   | "quoting"
   | "waiting"
@@ -198,6 +230,14 @@ export interface LiveRunGas {
   readonly total: string;
 }
 
+/** The visitor's seat in a guest auction. Public chain data only: the server never receives the visitor's price. */
+export interface LiveRunGuest {
+  readonly seller: Address;
+  approveTx: Hex | null;
+  fundTx: Hex | null;
+  prepareAttempts: number;
+}
+
 export interface LiveRun {
   readonly version: 1;
   readonly id: string;
@@ -243,6 +283,8 @@ export interface LiveRun {
   /** Gas used by the run's transactions, read once after it finished. Optional: older records. */
   gas?: LiveRunGas | null;
   gasAttempts?: number;
+  /** Set only for guest auctions. */
+  readonly guest?: LiveRunGuest;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -294,6 +336,14 @@ export interface ProviderCallResult {
 
 export interface LiveRunDeps {
   readonly kv: LiveRunKv;
+  /** Defaults to MAIN_MARKET. */
+  readonly market?: LiveRunMarket;
+  /**
+   * Guest auctions: approves `guest` as a seller and sends it gas, skipping what the chain shows is already done and
+   * waiting for what an earlier attempt sent (`sent`) instead of sending it again. `onSent` stores each hash as soon as it
+   * exists. Resolves once both are confirmed.
+   */
+  prepareGuest?(guest: Address, sent: GuestSeatTxs, onSent: (txs: GuestSeatTxs) => Promise<void>): Promise<void>;
   /** Lazily built: only transaction and RFQ-read steps touch the operator wallet. */
   operator(): LiveRunOperator;
   readonly chain: LiveRunChain;
@@ -335,6 +385,14 @@ export class LiveRunLeaseLostError extends Error {
   }
 }
 
+/** A failure whose public code is chosen by the thrower (e.g. the demo buyer has no gas left). */
+export class LiveRunStepError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "LiveRunStepError";
+  }
+}
+
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,32}$/;
 
 const SAFE_CODE = /^[a-z0-9_]{1,48}$/;
@@ -346,6 +404,7 @@ function safeCode(v: unknown, fallback: string): string {
 /** Maps an exception to a short public code. Never returns a message, stack, URL or key. */
 export function errorCode(e: unknown): string {
   if (e instanceof LiveRunLeaseLostError) return "lease_lost";
+  if (e instanceof LiveRunStepError) return safeCode(e.code, "unexpected_error");
   if (e instanceof ContractRevertError) {
     const name = e.errorName && /^[A-Za-z0-9]{1,40}$/.test(e.errorName) ? e.errorName.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : null;
     return name ? `revert_${name}` : "contract_revert";
@@ -361,6 +420,9 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   open_unconfirmed: "The open transaction was not confirmed in time; it was not re-sent.",
   settle_unconfirmed: "The settle transaction was not confirmed in time; it was not re-sent.",
   cancel_unconfirmed: "The cancel transaction was not confirmed in time; it was not re-sent.",
+  guest_left: "The visitor left before the auction opened.",
+  prepare_failed: "The guest wallet could not be approved and funded.",
+  buyer_out_of_gas: "The demo buyer is out of testnet gas.",
   stalled: "The RFQ could not be opened within 30 minutes; the run was closed.",
   rfq_wrong_operator: "The server wallet is not this RFQ contract's operator.",
   rfq_expired: "The settlement window closed before the RFQ could be settled.",
@@ -440,30 +502,42 @@ export function liveRunSpecText(runId: string): string {
   return `Stipend live demo: synthetic market-intelligence report on BNB Chain stablecoin flows (run ${runId})`;
 }
 
+export const MAIN_MARKET: LiveRunMarket = {
+  keyPrefix: "stipend:live",
+  rfqAddress: ADDRESSES.rfq,
+  providers: HOSTED_PROVIDERS,
+  biddingSeconds: LIVE_RUN_BIDDING_SECONDS,
+  perClientDailyLimit: LIVE_RUN_PER_CLIENT_DAILY_LIMIT,
+  orderPrefix: "live-",
+  specText: liveRunSpecText,
+};
+
 function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function newRun(id: string, nowMs: number, bidKeyFingerprint: string | null): LiveRun {
-  const specText = liveRunSpecText(id);
-  const sellers = HOSTED_PROVIDERS.map((p) => ({
+function newRun(market: LiveRunMarket, id: string, nowMs: number, bidKeyFingerprint: string | null, guest: Address | null): LiveRun {
+  const specText = market.specText(id);
+  const hosted = market.providers.map((p) => ({
     providerId: p.id,
     providerName: hostedProfile(p.id)?.name ?? p.id,
     seller: p.sellerAddress,
   }));
+  // The guest is listed first: on equal bids the contract picks the earlier seller.
+  const sellers = guest ? [{ providerId: GUEST_SELLER_ID, providerName: "You (guest seller)", seller: guest }, ...hosted] : hosted;
   return {
     version: 1,
     id,
     createdAt: iso(nowMs),
     updatedAt: iso(nowMs),
-    phase: "opening",
+    phase: guest ? "preparing" : "opening",
     outcome: null,
     cancelReason: null,
     chainId: CHAIN_ID,
-    rfqAddress: ADDRESSES.rfq,
+    rfqAddress: market.rfqAddress,
     specText,
     specHash: hashRfqSpec(specText),
-    orderRef: orderRefOf(`live-${id}`),
+    orderRef: orderRefOf(`${market.orderPrefix}${id}`),
     pricing: "first_price",
     rfqId: null,
     deadline: null,
@@ -474,7 +548,7 @@ function newRun(id: string, nowMs: number, bidKeyFingerprint: string | null): Li
     txAttempts: { open: 0, settle: 0, cancel: 0 },
     quotes: sellers.map((s) => ({ ...s, status: "pending", txHash: null, httpStatus: null, error: null, attempts: 0 })),
     onChainQuoteCount: null,
-    deliveries: sellers.map((s) => ({ ...s, status: "pending", httpStatus: null, reason: null, attempts: 0 })),
+    deliveries: hosted.map((s) => ({ ...s, status: "pending", httpStatus: null, reason: null, attempts: 0 })),
     report: null,
     chainTime: null,
     error: null,
@@ -485,6 +559,7 @@ function newRun(id: string, nowMs: number, bidKeyFingerprint: string | null): Li
     sealedBids: null,
     gas: null,
     gasAttempts: 0,
+    ...(guest ? { guest: { seller: guest, approveTx: null, fundTx: null, prepareAttempts: 0 } } : {}),
   };
 }
 
@@ -538,7 +613,7 @@ export function isTerminal(run: LiveRun): boolean {
  * would leave an open RFQ on chain.
  */
 function isStale(run: LiveRun, nowMs: number): boolean {
-  return run.phase === "opening" && nowMs - Date.parse(run.createdAt) > LIVE_RUN_STALE_MS;
+  return (run.phase === "opening" || run.phase === "preparing") && nowMs - Date.parse(run.createdAt) > LIVE_RUN_STALE_MS;
 }
 
 function isHash(v: unknown): v is Hex {
@@ -573,6 +648,8 @@ export interface AdvanceResult {
 
 export function createLiveRunService(deps: LiveRunDeps) {
   const { kv } = deps;
+  const market = deps.market ?? MAIN_MARKET;
+  const KEYS = keysOf(market.keyPrefix);
   /** When the current advance began working on a run (send cutoff). */
   const stepStartedAt = new WeakMap<LiveRun, number>();
 
@@ -590,7 +667,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
     return {
       usedToday,
       dailyLimit: deps.dailyLimit,
-      yourRemaining: Math.max(0, Math.min(LIVE_RUN_PER_CLIENT_DAILY_LIMIT - usedByClient, deps.dailyLimit - usedToday)),
+      yourRemaining: Math.max(0, Math.min(market.perClientDailyLimit - usedByClient, deps.dailyLimit - usedToday)),
       resetsAt: nextUtcMidnight(nowMs),
     };
   }
@@ -600,7 +677,28 @@ export function createLiveRunService(deps: LiveRunDeps) {
     return id ? loadRun(id) : null;
   }
 
-  async function start(client: string): Promise<StartResult> {
+  /** Closes a guest run whose visitor left before anything was opened. True when it no longer blocks a new run. */
+  async function closeAbandonedGuest(runId: string): Promise<boolean> {
+    const isAbandoned = (r: LiveRun) => r.phase === "preparing" && deps.now() - Date.parse(r.updatedAt) > GUEST_ABANDONED_MS;
+    const seen = await loadRun(runId);
+    if (!seen || !isAbandoned(seen)) return false;
+    const leaseKey = KEYS.lease(runId);
+    const token = await kv.acquire(leaseKey, LIVE_RUN_LEASE_MS);
+    if (!token) return false;
+    try {
+      const run = await loadRun(runId);
+      if (!run || !isAbandoned(run)) return false;
+      fail(run, "guest_left");
+      run.updatedAt = iso(deps.now());
+      return await kv.setIfHolder(leaseKey, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS);
+    } finally {
+      await kv.release(leaseKey, token);
+    }
+  }
+
+  /** `guest`: the visitor's throwaway wallet, for a guest auction (then the market must support it). */
+  async function start(client: string, guest: Address | null = null): Promise<StartResult> {
+    if (guest && !deps.prepareGuest) throw new Error("this market has no guest seat");
     let token: string | null = null;
     const tries = deps.startLockRetries ?? 8;
     for (let i = 0; i < tries && !token; i++) {
@@ -612,7 +710,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       const active = await currentRun();
       // A stale run is returned too: the watching page's next advance either closes it (nothing opened on chain) or
       // reconciles the RFQ it opened, so an opened RFQ is never orphaned by starting a new run.
-      if (active && !isTerminal(active)) return { kind: "active", run: active };
+      if (active && !isTerminal(active) && !(await closeAbandonedGuest(active.id))) return { kind: "active", run: active };
 
       const q = await quota(client);
       const nowMs = deps.now();
@@ -627,7 +725,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       } catch {
         fingerprint = null;
       }
-      const run = newRun(deps.newRunId(), nowMs, fingerprint);
+      const run = newRun(market, deps.newRunId(), nowMs, fingerprint, guest);
       // Both writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.current, run.id, LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
@@ -705,6 +803,8 @@ export function createLiveRunService(deps: LiveRunDeps) {
       run.pendingTx = null;
     }
     switch (run.phase) {
+      case "preparing":
+        return stepPrepare(run, save);
       case "opening":
         return stepOpen(run, save);
       case "quoting":
@@ -809,7 +909,10 @@ export function createLiveRunService(deps: LiveRunDeps) {
         }
         return { refused: `${kind}_reverted` };
       }
-      if (!sent && isDefinitive(e)) {
+      // An RPC node that has not seen the guest's approval yet: nothing was sent, and the send attempts bound the retries.
+      const approvalLag = !sent && kind === "open" && Boolean(run.guest) && e instanceof ContractRevertError && e.errorName === "SellerNotApproved";
+      if (approvalLag) run.pendingTx = null;
+      if (!sent && !approvalLag && isDefinitive(e)) {
         // Refused before broadcast (simulation revert or SDK pre-check): nothing was sent.
         run.pendingTx = null;
         return { refused: errorCode(e) };
@@ -820,6 +923,26 @@ export function createLiveRunService(deps: LiveRunDeps) {
       run.error = publicError(errorCode(e));
       return "waiting";
     }
+  }
+
+  async function stepPrepare(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
+    const guest = run.guest;
+    if (!guest || !deps.prepareGuest) return fail(run, "prepare_failed");
+    if (guest.prepareAttempts >= MAX_PREPARE_ATTEMPTS) return fail(run, run.error?.code === "buyer_out_of_gas" ? "buyer_out_of_gas" : "prepare_failed");
+    guest.prepareAttempts += 1;
+    await save(); // counted before anything is sent, so a killed function cannot retry without limit
+    // Throws on a transient failure: the next advance retries.
+    await deps.prepareGuest(guest.seller, { approveTx: guest.approveTx, fundTx: guest.fundTx }, async (txs) => {
+      guest.approveTx = txs.approveTx;
+      guest.fundTx = txs.fundTx;
+      await save();
+    });
+    run.error = null;
+    run.phase = "opening";
+    // Open at once when time allows, so the visitor does not wait for another poll.
+    if (deps.now() - (stepStartedAt.get(run) ?? deps.now()) > OPEN_AFTER_PREPARE_MS) return true;
+    await save();
+    return stepOpen(run, save);
   }
 
   async function stepOpen(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
@@ -835,7 +958,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       },
       (hooks) => {
         const nowSec = Math.floor(deps.now() / 1000);
-        const deadline = nowSec + LIVE_RUN_BIDDING_SECONDS;
+        const deadline = nowSec + market.biddingSeconds;
         run.deadline = deadline;
         run.settleBy = deadline + LIVE_RUN_SETTLE_WINDOW_SECONDS;
         return op.openRfq(
@@ -908,7 +1031,8 @@ export function createLiveRunService(deps: LiveRunDeps) {
       run.phase = "waiting";
       return true;
     }
-    const todo = run.quotes.filter(
+    const hosted = run.quotes.filter((q) => q.providerId !== GUEST_SELLER_ID); // the guest bids from its own browser
+    const todo = hosted.filter(
       (q) =>
         q.status === "pending" ||
         (q.status === "error" && q.attempts < MAX_QUOTE_ATTEMPTS && secondsLeft > QUOTE_RETRY_MIN_SECONDS_LEFT && isRetryableStatus(q.httpStatus)),
@@ -938,6 +1062,11 @@ export function createLiveRunService(deps: LiveRunDeps) {
           q.status = "submitted";
           q.txHash = isHash(body.txHash) ? body.txHash : null;
           q.error = null;
+        } else if (res.status === 409 && body.error === "provider_busy") {
+          // The supplier's wallet is quoting elsewhere (one lease per wallet): ask again, without using up an attempt.
+          q.status = "pending";
+          q.error = null;
+          q.attempts -= 1;
         } else {
           q.status = "error";
           q.error = safeCode(body.error, `http_${res.status}`);
@@ -946,7 +1075,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       };
     });
     const leftAfter = (run.deadline ?? 0) - Math.floor(deps.now() / 1000);
-    const moreToTry = run.quotes.some(
+    const moreToTry = hosted.some(
       (q) =>
         (q.status === "pending" && leftAfter > 0) ||
         (q.status === "error" && q.attempts < MAX_QUOTE_ATTEMPTS && leftAfter > QUOTE_RETRY_MIN_SECONDS_LEFT && isRetryableStatus(q.httpStatus)),
@@ -1040,7 +1169,8 @@ export function createLiveRunService(deps: LiveRunDeps) {
       if (q.status !== "submitted" || price === undefined) continue; // no quote on chain: no bid
       bids.push({ providerId: q.providerId, providerName: q.providerName, price: price.toString(), quoted: true });
     }
-    run.sealedBids = { bids, lowestBidder: lowestBidder(bids), revealedAt: iso(deps.now()) };
+    // In a guest auction the server does not know the guest's bid, so it cannot name the lowest one.
+    run.sealedBids = { bids, lowestBidder: run.guest ? null : lowestBidder(bids), revealedAt: iso(deps.now()) };
     run.bidsWithheld = null;
   }
 
@@ -1376,16 +1506,16 @@ export type LiveRunConfig =
   | { readonly available: true; readonly operatorKey: Hex; readonly authToken: string; readonly dailyLimit: number }
   | { readonly available: false; readonly reason: "operator_not_configured" | "providers_not_configured" | "storage_not_configured" };
 
-function isProduction(): boolean {
+export function isProduction(): boolean {
   return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
 }
 
-function kvConfigured(): boolean {
+export function kvConfigured(): boolean {
   return Boolean(process.env.KV_REST_API_URL?.trim() && process.env.KV_REST_API_TOKEN?.trim());
 }
 
-function operatorKeyFromEnv(): Hex | null {
-  const raw = process.env.STIPEND_LIVE_OPERATOR_KEY?.trim();
+export function testKeyFromEnv(name: "STIPEND_LIVE_OPERATOR_KEY" | "STIPEND_GUEST_OWNER_KEY"): Hex | null {
+  const raw = process.env[name]?.trim();
   if (!raw) return null;
   const key = raw.startsWith("0x") ? raw : `0x${raw}`;
   return /^0x[0-9a-fA-F]{64}$/.test(key) ? (key as Hex) : null;
@@ -1402,7 +1532,7 @@ export function liveRunDailyLimit(): number {
  * supplier cannot quote.
  */
 export function liveRunConfig(opts: { readonly providersReady?: () => boolean } = {}): LiveRunConfig {
-  const operatorKey = operatorKeyFromEnv();
+  const operatorKey = testKeyFromEnv("STIPEND_LIVE_OPERATOR_KEY");
   if (!operatorKey) return { available: false, reason: "operator_not_configured" };
   const authToken = providerAuthToken();
   const providersReady = opts.providersReady ?? (() => HOSTED_PROVIDERS.every((p) => hostedProviderReady(p)));
@@ -1412,9 +1542,17 @@ export function liveRunConfig(opts: { readonly providersReady?: () => boolean } 
   return { available: true, operatorKey, authToken, dailyLimit: liveRunDailyLimit() };
 }
 
+export interface OperatorRuntime {
+  readonly address: Address;
+  readonly operator: LiveRunOperator;
+  readonly chain: LiveRunChain;
+  readonly publicClient: PublicClient;
+  readonly walletClient: WalletClient<Transport, Chain, Account>;
+}
+
 const g = globalThis as unknown as {
   __stipendLiveRunKv?: LiveRunKv;
-  __stipendLiveRunOperator?: { address: Address; operator: LiveRunOperator; chain: LiveRunChain };
+  __stipendLiveRunOperators?: Map<string, OperatorRuntime>;
 };
 
 function liveRunKv(): LiveRunKv {
@@ -1427,17 +1565,19 @@ function liveRunKv(): LiveRunKv {
   return g.__stipendLiveRunKv;
 }
 
-/** One operator wallet client per warm instance, on the providers' short-timeout fallback transport. */
-function operatorRuntime(key: Hex) {
+/** One operator wallet client per RFQ contract and warm instance, on the providers' short-timeout fallback transport. */
+export function operatorRuntime(key: Hex, rfqAddress: Address): OperatorRuntime {
   const account = privateKeyToAccount(key);
-  const hit = g.__stipendLiveRunOperator;
-  if (hit && isAddressEqual(hit.address, account.address)) return hit;
+  const cache = (g.__stipendLiveRunOperators ??= new Map());
+  const cacheKey = `${account.address}:${rfqAddress}`.toLowerCase();
+  const hit = cache.get(cacheKey);
+  if (hit) return hit;
   const primary = process.env.BSC_RPC_URL || RPC_URL;
   const transport = providerTransport(primary);
   const publicClient = createPublicClient({ chain: bscTestnet, transport }) as PublicClient;
   const walletClient = createWalletClient({ chain: bscTestnet, transport, account });
   // The SDK verifies the chain, the RFQ bytecode and that this wallet is the on-chain operator before every send.
-  const operator = createStipendRfqOperator({ publicClient, walletClient, rfqAddress: ADDRESSES.rfq, receiptTimeoutMs: 25_000 });
+  const operator = createStipendRfqOperator({ publicClient, walletClient, rfqAddress, receiptTimeoutMs: 25_000 });
   const chain: LiveRunChain = {
     // Every watching page polls; a few seconds of staleness is harmless next to a 150 s bidding window.
     blockTimestamp: cachedFor(3_000, async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)),
@@ -1466,7 +1606,7 @@ function operatorRuntime(key: Hex) {
         createdAtSeconds,
       });
       const logs = await publicClient.getContractEvents({
-        address: ADDRESSES.rfq,
+        address: rfqAddress,
         abi: stipendRfqAbi,
         eventName: "RfqOpened",
         args: { orderRef },
@@ -1488,7 +1628,7 @@ function operatorRuntime(key: Hex) {
         createdAtSeconds,
       });
       const logs = await publicClient.getContractEvents({
-        address: ADDRESSES.rfq,
+        address: rfqAddress,
         abi: stipendRfqAbi,
         eventName: "QuoteSubmitted",
         args: { rfqId },
@@ -1503,8 +1643,9 @@ function operatorRuntime(key: Hex) {
       return out;
     },
   };
-  g.__stipendLiveRunOperator = { address: account.address, operator, chain };
-  return g.__stipendLiveRunOperator;
+  const runtime: OperatorRuntime = { address: account.address, operator, chain, publicClient, walletClient };
+  cache.set(cacheKey, runtime);
+  return runtime;
 }
 
 /** In-process call of a hosted provider route, exactly as the MCP client would call it over HTTP. */
@@ -1513,13 +1654,14 @@ async function callHostedProvider(
   providerId: string,
   path: "/quote" | "/deliver",
   body: Record<string, unknown>,
+  rfqAddress: Address,
 ): Promise<ProviderCallResult> {
   const request = new Request(`https://stipend.internal/api/providers/${providerId}${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${authToken}`, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const res = await providerPostResponse(providerId, path, request);
+  const res = await providerPostResponse(providerId, path, request, { rfqAddress });
   let json: unknown = null;
   try {
     json = await res.json();
@@ -1564,10 +1706,11 @@ export function cachedFor<T>(ms: number, fn: () => Promise<T>, now: () => number
   };
 }
 
-export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: true }>): LiveRunDeps {
-  const runtime = () => operatorRuntime(config.operatorKey);
+export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: true }>, market: LiveRunMarket = MAIN_MARKET): LiveRunDeps {
+  const runtime = () => operatorRuntime(config.operatorKey, market.rfqAddress);
   return {
     kv: liveRunKv(),
+    market,
     operator: () => runtime().operator,
     chain: {
       blockTimestamp: () => runtime().chain.blockTimestamp(),
@@ -1577,8 +1720,8 @@ export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: t
       findOpenTx: (orderRef, rfqId, createdAt) => runtime().chain.findOpenTx!(orderRef, rfqId, createdAt),
       findQuoteTxs: (rfqId, createdAt) => runtime().chain.findQuoteTxs!(rfqId, createdAt),
     },
-    callProvider: (id, path, body) => callHostedProvider(config.authToken, id, path, body),
-    findDelivery: (rfqId, seller) => getDeliveryStore().getRecord(CHAIN_ID, ADDRESSES.rfq, rfqId, seller),
+    callProvider: (id, path, body) => callHostedProvider(config.authToken, id, path, body, market.rfqAddress),
+    findDelivery: (rfqId, seller) => getDeliveryStore().getRecord(CHAIN_ID, market.rfqAddress, rfqId, seller),
     // The same derivation the hosted providers quote with (same key source: STIPEND_PROVIDER_PRICE_SECRET, else the token).
     bidPrices: (rfq) => hostedBidPrices(rfq, config.authToken),
     bidKeyFingerprint: () => hostedBidKeyFingerprint(config.authToken),

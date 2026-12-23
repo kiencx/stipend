@@ -98,9 +98,14 @@ export function hostedBidKeyFingerprint(authToken: string | null | undefined): s
   }
 }
 
-/** This provider's secret bid for one RFQ on the hosted RFQ contract. */
-export function hostedBidPrice(providerId: string, rfqId: string, authToken: string | null | undefined): bigint {
-  const price = hostedBidPrices({ chainId: CHAIN_ID, rfqAddress: ADDRESSES.rfq, rfqId }, authToken).get(providerId);
+/** This provider's secret bid for one RFQ (on the main RFQ contract unless another one is given). */
+export function hostedBidPrice(
+  providerId: string,
+  rfqId: string,
+  authToken: string | null | undefined,
+  rfqAddress: Address = ADDRESSES.rfq,
+): bigint {
+  const price = hostedBidPrices({ chainId: CHAIN_ID, rfqAddress, rfqId }, authToken).get(providerId);
   if (price === undefined) throw new ProviderConfigError(`Unknown provider ${providerId}.`);
   return price;
 }
@@ -197,10 +202,11 @@ interface SellerRuntime {
 
 const g = globalThis as unknown as { __stipendProviderSellers?: Map<string, SellerRuntime> };
 
-/** One seller client (wallet + FHE) per provider per warm instance. The FHE client caches its keypair. */
-function sellerRuntime(cfg: HostedProviderConfig): SellerRuntime {
+/** One seller client (wallet + FHE) per provider and RFQ contract per warm instance. The FHE client caches its keypair. */
+function sellerRuntime(cfg: HostedProviderConfig, rfqAddress: Address): SellerRuntime {
   const cache = (g.__stipendProviderSellers ??= new Map());
-  const hit = cache.get(cfg.id);
+  const cacheKey = `${cfg.id}:${rfqAddress.toLowerCase()}`;
+  const hit = cache.get(cacheKey);
   if (hit) return hit;
   const account = privateKeyToAccount(sellerKey(cfg));
   const primary = process.env.BSC_RPC_URL || RPC_URL;
@@ -212,7 +218,7 @@ function sellerRuntime(cfg: HostedProviderConfig): SellerRuntime {
     publicClient,
     walletClient,
     fhe,
-    rfqAddress: ADDRESSES.rfq,
+    rfqAddress,
     // Leaves room inside the 60 s function limit; a slower receipt is recorded as unknown and recovered next time.
     receiptTimeoutMs: 20_000,
   });
@@ -229,7 +235,7 @@ function sellerRuntime(cfg: HostedProviderConfig): SellerRuntime {
         message: typed.message,
       }),
   };
-  cache.set(cfg.id, runtime);
+  cache.set(cacheKey, runtime);
   return runtime;
 }
 
@@ -249,6 +255,8 @@ export interface HostedProviderDeps {
   readonly archiveDeadlineMs?: number;
   /** Fallback source of the price key (the route's effective provider token); defaults to STIPEND_PROVIDER_AUTH_TOKEN. */
   readonly authToken?: string | null;
+  /** The RFQ contract to serve; defaults to the main one. Set only in-process (the public routes serve the main one). */
+  readonly rfqAddress?: Address;
 }
 
 /**
@@ -261,7 +269,8 @@ export function buildHostedProvider(
   archiveOutcome: ArchiveOutcome,
   deps: HostedProviderDeps = {},
 ): DemoProviderInstance {
-  const runtime = deps.runtime ?? sellerRuntime(cfg);
+  const rfqAddress = deps.rfqAddress ?? ADDRESSES.rfq;
+  const runtime = deps.runtime ?? sellerRuntime(cfg, rfqAddress);
   const profile = hostedProfile(cfg.id)!;
   const archive = deps.archive ?? fulfillDeliveryRequest;
   const now = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
@@ -269,11 +278,11 @@ export function buildHostedProvider(
     profile: { id: profile.id, name: profile.name, specialty: profile.specialty, serviceTitle: profile.serviceTitle },
     seller: runtime.seller,
     // Secret per-RFQ price (deterministic, so a retried or recovered quote submits the same amount). The provider only
-    // operates on CHAIN_ID / ADDRESSES.rfq (createDemoProvider refuses any other), so the price is keyed on those.
-    quoteAmount: (req) => hostedBidPrice(cfg.id, req.rfqId, deps.authToken !== undefined ? deps.authToken : providerAuthToken()),
+    // operates on CHAIN_ID / rfqAddress (createDemoProvider refuses any other), so the price is keyed on those.
+    quoteAmount: (req) => hostedBidPrice(cfg.id, req.rfqId, deps.authToken !== undefined ? deps.authToken : providerAuthToken(), rfqAddress),
     journalStore,
     pendingNonce: () => runtime.pendingNonce(),
-    recoverTx: (txHash) => recoverRfqTransaction(runtime.publicClient, txHash, ADDRESSES.rfq, ADDRESSES.stipend),
+    recoverTx: (txHash) => recoverRfqTransaction(runtime.publicClient, txHash, rfqAddress, ADDRESSES.stipend),
     onDelivered: async (event) => {
       // Never fails the delivery itself: the agent already gets the report in this response.
       try {

@@ -1,0 +1,26 @@
+{
+  "chainId": 97,
+  "purpose": "guest bidding demo market",
+  "owner": "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2",
+  "txs": {
+    "fundGas": "0xba43280cb5efb7e8e606a7f6563e195d6fbe16232d2ab4b37c47a0a4ee34c513",
+    "deployRfq": "0xa72756d37825f0d7f7d94913f0db03911efc8b25d156ee7b9bba30bf3f3ad8cc",
+    "claimTestFunds": "0x2cc872001661057e537845946926537680c6409b2ff2d5e5b7f5b298b5719016",
+    "authorizeStipend": "0x4878aa5ff38a8675e156e8081d77dee65c43c9924922f88a25cb89c2f669c665",
+    "createAllowance": "0x6604b3508e81c64dbf263e58bb84d70ee484a14135dacb0d03b6431309df9a45",
+    "tripwireOn": "0xf838c4e6612df8fe28731b349f7dadf29c0380614b897b18aef31b692623211d",
+    "bindAllowance": "0xb3815fc6fa5284725f76da8bf14fdaa55b76d63230c930c5b0acddec180c0682",
+    "approveHostedSeller1": "0x78cdf8e897f3fd76c138f88835d62bde037f98ff50228874268ac6e502b0da51",
+    "approveHostedSeller2": "0xed9cfa5452ca64def4b808694f6db3f17104c991621bdd6f7fa0fcef95b4f0a2"
+  },
+  "rfq": "0x337c2c18108630f3bd5cda90cddd7884dd61242c",
+  "rfqDeployBlock": 150093811,
+  "allowanceId": "18",
+  "allowance": {
+    "perTxCap": "5.00",
+    "periodCap": "40.00",
+    "maxPaymentsPerPeriod": 20,
+    "periodSeconds": 86400,
+    "expiresAt": 1803859200
+  }
+}

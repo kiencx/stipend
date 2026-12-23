@@ -44,6 +44,7 @@ interface StatusBody {
 }
 
 const PHASE_TEXT: Record<LiveRunPhase, string> = {
+  preparing: "Preparing the guest wallet",
   opening: "Opening the RFQ on chain 97…",
   quoting: "Suppliers are encrypting and submitting their quotes…",
   waiting: "Bidding is open. Settlement starts when the on-chain deadline passes.",
@@ -56,6 +57,7 @@ const PHASE_TEXT: Record<LiveRunPhase, string> = {
 };
 
 const PHASE_INDEX: Record<LiveRunPhase, number> = {
+  preparing: 0,
   opening: 0,
   quoting: 1,
   waiting: 2,

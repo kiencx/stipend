@@ -100,6 +100,24 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    the page shows only the replay. The operator wallet needs a little tBNB; the bound allowance must have room for the
    winning price, which is why runs are capped per day.
 
+### Guest auctions: a visitor bids as the third supplier (`/try`)
+1. The visitor types a price. Their browser makes a throwaway wallet (kept in `sessionStorage`), and
+   `POST /api/procurement/guest-run` receives only its address. The server, as the buyer, approves the wallet as a seller,
+   sends it 0.00012 tBNB for gas and opens an RFQ against AlphaFlow and Meridian with 120 seconds of bidding. The browser
+   encrypts and submits the bid, and decrypts its own payout after settlement.
+2. It runs on a second `StipendRFQ` (`0x337C2c18108630F3bD5CdA90CDDd7884dd61242C`, same bytecode) because only an RFQ
+   contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
+   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #18 (5.00 per payment, 40.00
+   and 20 payments per day, tripwire on). The main RFQ contract, its operator and allowance #17 are not involved.
+3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
+   if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
+   the run record publishes the rivals' bids and who was paid.
+4. Limits: one auction at a time, 10 per UTC day in total and 3 per client. A visitor who leaves before the RFQ opens is
+   dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0008 tBNB.
+5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
+   Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
+   and cUSDCMock together: with no token balance left, every payout is 0.
+
 ### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
 1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
 2. **Deploy your dedicated `StipendRFQ`:** Because `StipendRFQ.owner` is immutable, click **Deploy your own StipendRFQ** (the reference contract `0xD850…898D` is read-only for other wallets).

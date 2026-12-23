@@ -1,7 +1,8 @@
 /**
  * Durable quote journal for the hosted demo providers (serverless functions have no persistent disk).
  *
- * One journal per (chainId, rfqAddress, seller) in Upstash / Vercel KV REST, guarded by a per-seller lease:
+ * One journal per (chainId, rfqAddress, seller) in Upstash / Vercel KV REST, guarded by a lease per seller wallet
+ * (shared by all RFQ contracts, since one wallet has one nonce sequence):
  * - `acquire` takes the lease with `SET lock token NX PX ttl` and reads the journal under it. A second request for the
  *   same seller while the lease is held gets `null` (the route answers 409 provider_busy; the agent retries).
  * - `save` writes the journal only while this lease is still the holder (one Lua script: compare, then SET), so a
@@ -41,7 +42,8 @@ export class ProviderJournalUnavailableError extends Error {
 
 function keys(chainId: number, rfqAddress: Address, seller: Address) {
   const id = `${chainId}:${rfqAddress.toLowerCase()}:${seller.toLowerCase()}`;
-  return { lock: `stipend:provider:lease:v1:${id}`, journal: `stipend:provider:journal:v1:${id}` };
+  // The lease covers the seller WALLET on every RFQ contract: quotes for two contracts at once would race for one nonce.
+  return { lock: `stipend:provider:lease:v2:${chainId}:${seller.toLowerCase()}`, journal: `stipend:provider:journal:v1:${id}` };
 }
 
 const SAVE_IF_HOLDER = "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('SET', KEYS[2], ARGV[2]) return 1 end return 0";

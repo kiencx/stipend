@@ -1,0 +1,175 @@
+/**
+ * /try with a mocked API (no chain writes, no quota used): every state a visitor can land in, on desktop and phone.
+ * Real rounds on chain 97 are recorded in docs/v4/EVIDENCE-AND-BENCHMARKS.md. GUEST_SHOTS=<dir> also saves screenshots.
+ */
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+const KEY = `0x${"11".repeat(32)}`; // throwaway test key, never funded
+const GUEST = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A";
+const h = (c: string) => `0x${c.repeat(64)}`;
+const ALPHA = { providerId: "alphaflow-research", providerName: "AlphaFlow Research (Hosted Demo Provider)", seller: "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3" };
+const MERIDIAN = { providerId: "meridian-onchain", providerName: "Meridian Onchain Desk (Hosted Demo Provider)", seller: "0x6bEfDc670E25466205104d1a6397370C9241e090" };
+const YOU = { providerId: "guest", providerName: "You (guest seller)", seller: GUEST };
+const now = () => Math.floor(Date.now() / 1000);
+const quota = { usedToday: 1, dailyLimit: 10, yourRemaining: 3, resetsAt: "2026-12-24T00:00:00.000Z" };
+
+function run(patch: Record<string, unknown> = {}, o: { guestQuoted?: boolean; winner?: string } = {}) {
+  const q = (s: typeof YOU, ok: boolean) => ({ ...s, status: ok ? "submitted" : "error", txHash: ok ? h("a") : null, httpStatus: 200, error: null, attempts: 1 });
+  return {
+    version: 1, id: "testrun0001", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), phase: "done", outcome: "delivered", cancelReason: null,
+    chainId: 97, rfqAddress: "0x337C2c18108630F3bD5CdA90CDDd7884dd61242C", specText: "x", specHash: h("1"), orderRef: h("2"), pricing: "first_price", rfqId: "9",
+    deadline: now() - 30, settleBy: now() + 3000, sellers: [YOU, ALPHA, MERIDIAN], txs: { open: h("b"), settle: h("c"), cancel: null }, pendingTx: null,
+    txAttempts: { open: 1, settle: 1, cancel: 0 }, quotes: [q(YOU, o.guestQuoted ?? true), q(ALPHA, true), q(MERIDIAN, true)], onChainQuoteCount: 3,
+    deliveries: [ALPHA, MERIDIAN].map((p) => ({ ...p, status: p.providerId === o.winner ? "delivered" : "zero_payout", httpStatus: 200, reason: null, attempts: 1 })),
+    report: null, chainTime: now(), error: null, steps: 6, guest: { seller: GUEST, approveTx: h("d"), fundTx: h("e"), prepareAttempts: 1 },
+    sealedBids: { bids: [{ ...ALPHA, price: "1510000", quoted: true }, { ...MERIDIAN, price: "1330000", quoted: true }], lowestBidder: null, revealedAt: "" },
+    ...patch,
+  };
+}
+
+type Start = { code: number; body: object; delayMs?: number };
+
+/** `start` as a function answers the n-th start request; null drops the connection. */
+async function open(page: Page, o: { status?: object; run?: object; start?: Start | ((n: number) => Start | null); session?: object; calls?: string[] }) {
+  let starts = 0;
+  await page.route("**/api/procurement/guest-run**", async (route) => {
+    const req = route.request();
+    o.calls?.push(`${req.method()} ${new URL(req.url()).pathname} ${req.postData() ?? ""}`);
+    if (req.url().endsWith("/advance")) return route.fulfill({ json: { busy: false, run: o.run, serverTime: now() } });
+    const start = req.method() === "POST" && typeof o.start === "function" ? o.start(++starts) : (o.start as Start | undefined);
+    if (start === null) return route.abort();
+    if (start?.delayMs) await new Promise((r) => setTimeout(r, start.delayMs));
+    if (req.method() === "POST") return route.fulfill({ status: start?.code ?? 201, json: start?.body ?? { started: true, run: o.run, serverTime: now() } });
+    return route.fulfill({ json: { available: true, quota, run: null, serverTime: now(), ...o.status } });
+  });
+  if (o.session) {
+    const s = { key: KEY, price: "1290000", runId: "testrun0001", quoteTx: h("a"), quoteHandle: h("f"), payout: null, ...o.session };
+    await page.addInitScript((v) => sessionStorage.setItem("stipend.guestSeller.v1", v), JSON.stringify(s));
+  }
+  await page.goto("/try");
+}
+
+for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test.describe(name, () => {
+    test.use({ viewport });
+    test.setTimeout(60_000);
+    test.afterEach(async ({ page }, info) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (process.env.GUEST_SHOTS) await page.screenshot({ path: `${process.env.GUEST_SHOTS}/${name}-${info.title.replace(/\W+/g, "-").slice(0, 40)}.png`, fullPage: true });
+    });
+
+    test("form: checks the price and sends only an address", async ({ page }) => {
+      const calls: string[] = [];
+      await open(page, { calls, run: run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null }, {}) });
+      const start = page.getByTestId("guest-start");
+      await page.getByLabel(/Your price/).fill("0,5");
+      await expect(start).toBeDisabled();
+      await page.getByLabel(/Your price/).fill("1.234567");
+      await start.click();
+      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;
+      expect(Object.keys(JSON.parse(post.slice(post.indexOf("{"))))).toEqual(["address"]);
+      expect(calls.join()).not.toMatch(/1\.?234567/);
+    });
+
+    test("bidding open", async ({ page }) => {
+      await open(page, { session: {}, run: run({ phase: "waiting", outcome: null, deadline: now() + 70, txs: { open: h("b"), settle: null, cancel: null }, sealedBids: null }) });
+      await expect(page.getByText(/Bidding closes in/)).toBeVisible();
+      await expect(page.getByText("Your bid is on chain, encrypted")).toBeVisible();
+    });
+
+    test("won", async ({ page }) => {
+      await open(page, { session: { payout: "1290000" }, run: run() });
+      await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "won");
+    });
+
+    test("lost", async ({ page }) => {
+      await open(page, { session: { payout: "0", price: "1700000" }, run: run({}, { winner: "meridian-onchain" }) });
+      await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "lost");
+      await page.getByTestId("guest-again").click();
+      await expect(page.getByTestId("guest-bid-form")).toBeVisible();
+    });
+
+    test("missed the deadline", async ({ page }) => {
+      await open(page, { session: { quoteTx: null, quoteHandle: null }, run: run({}, { guestQuoted: false, winner: "meridian-onchain" }) });
+      await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "no_bid");
+    });
+
+    test("cancelled", async ({ page }) => {
+      await open(page, { session: {}, run: run({ phase: "cancelled", cancelReason: "insufficient_quotes", sealedBids: null }) });
+      await expect(page.getByTestId("guest-stopped")).toContainText("Nothing was paid");
+    });
+
+    test("queued behind another visitor", async ({ page }) => {
+      const other = run({ phase: "waiting", deadline: now() + 60, sealedBids: null, txs: { open: h("b"), settle: null, cancel: null } });
+      await open(page, { run: other, start: { code: 409, body: { error: "seat_taken", run: other, serverTime: now() } } });
+      await page.getByTestId("guest-start").click();
+      await expect(page.getByText(/Another visitor is bidding right now/)).toBeVisible();
+      await page.getByRole("button", { name: "Leave the queue" }).click();
+      await expect(page.getByTestId("guest-start")).toBeEnabled();
+    });
+
+    test("a reload before the answer arrived resumes with the same wallet", async ({ page }) => {
+      const calls: string[] = [];
+      await open(page, { calls, session: { runId: null, quoteTx: null, quoteHandle: null }, run: run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null }) });
+      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      expect(calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))).toContain(GUEST);
+    });
+
+    test("keeps its place when a request fails, and never drives an absent visitor's run", async ({ page }) => {
+      const calls: string[] = [];
+      const other = run({ id: "otherrun001", phase: "preparing", rfqId: null, deadline: null, sealedBids: null, txs: { open: null, settle: null, cancel: null } });
+      const mine = run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null });
+      const answers: (Start | null)[] = [{ code: 409, body: { error: "seat_taken", run: other } }, null, { code: 409, body: { error: "busy" } }, { code: 503, body: { error: "storage_unavailable" } }];
+      await open(page, { calls, run: mine, start: (n) => (n <= 4 ? answers[n - 1]! : { code: 201, body: { started: true, run: mine } }) });
+      await page.getByTestId("guest-start").click();
+      await expect(page.getByText(/Another visitor is bidding right now/)).toBeVisible();
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: 35_000 });
+      expect(calls.filter((c) => c.includes("otherrun001"))).toEqual([]);
+      expect(new Set(calls.filter((c) => c.startsWith("POST /api/procurement/guest-run {"))).size).toBe(1); // one wallet throughout
+    });
+
+    for (const late of ["seat_taken", "seated"] as const) {
+      test(`leaving the queue ignores a late answer: ${late}`, async ({ page }) => {
+        const calls: string[] = [];
+        const empty = { rfqId: null, deadline: null, sealedBids: null, txs: { open: null, settle: null, cancel: null } };
+        const other = run({ id: "otherrun001", phase: "preparing", ...empty });
+        const taken = { code: 409, body: { error: "seat_taken", run: other } };
+        const second = late === "seated" ? { code: 201, body: { started: true, run: run({ phase: "preparing", ...empty }) } } : taken;
+        // /advance would answer that the run ahead is over: a page still watching it would now ask in a loop.
+        await open(page, { calls, run: { ...other, phase: "done" }, start: (n) => (n === 1 ? taken : { ...second, delayMs: 1_200 }) });
+        const second$ = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/guest-run") && calls.filter((c) => c.includes("address")).length >= 1);
+        await page.getByTestId("guest-start").click();
+        await second$;
+        await page.getByRole("button", { name: "Leave the queue" }).click();
+        await page.waitForTimeout(300);
+        const before = calls.length;
+        await page.waitForTimeout(4_500);
+        await expect(page.getByTestId("guest-start")).toBeEnabled();
+        await expect(page.getByTestId("guest-auction")).toHaveCount(0);
+        expect(await page.evaluate(() => sessionStorage.getItem("stipend.guestSeller.v1"))).toBeNull();
+        expect(calls.length - before).toBeLessThanOrEqual(1);
+        expect(calls.filter((c) => c.includes("/advance"))).toEqual([]);
+      });
+    }
+
+    test("queued while the previous auction settles", async ({ page }) => {
+      const other = run({ phase: "waiting", deadline: now() - 40, sealedBids: null, txs: { open: h("b"), settle: null, cancel: null } });
+      await open(page, { run: other, start: { code: 409, body: { error: "seat_taken", run: other, serverTime: now() } } });
+      await page.getByTestId("guest-start").click();
+      await expect(page.getByText(/previous auction is being settled/)).toBeVisible();
+    });
+
+    test("quota used up", async ({ page }) => {
+      await open(page, { status: { quota: { ...quota, yourRemaining: 0 } } });
+      await expect(page.getByText(/used your guest auctions for today/)).toBeVisible();
+      await expect(page.getByTestId("guest-start")).toBeDisabled();
+    });
+
+    test("paused", async ({ page }) => {
+      await open(page, { status: { available: false, quota: null } });
+      await expect(page.getByText(/Guest bidding is paused/)).toBeVisible();
+    });
+  });
+}

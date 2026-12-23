@@ -42,6 +42,9 @@ Reads and transactions fall back to two other public chain-97 RPCs when the prim
 viem `fallback`). Both answer CORS requests and are in the CSP; neither accepts 9,000-block `eth_getLogs`, so log scans stay
 on the primary, with retries and a plain "try again in a moment" message if it is down.
 
+The one-click live run and the guest auctions need more variables (`STIPEND_LIVE_OPERATOR_KEY`, `STIPEND_GUEST_OWNER_KEY`,
+the provider keys and the KV store): see [`v4/GUIDES.md`](v4/GUIDES.md). Without them those two features stay off.
+
 **The Leak Lab adds no environment variable.** Its seller bot is the demo merchant: it uses `MERCHANT_PRIVATE_KEY` only to
 sign its own (refused) decryption request and to issue the signed invoice, and never sends a transaction. There is no
 server-side signer and no funded server key: the live run's transactions are signed in the visitor's browser by throwaway

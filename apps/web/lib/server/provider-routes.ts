@@ -96,7 +96,7 @@ export async function providerPostResponse(
       }
       throw e;
     }
-    const lease = await journal.acquire(CHAIN_ID, ADDRESSES.rfq, cfg.sellerAddress);
+    const lease = await journal.acquire(CHAIN_ID, deps.rfqAddress ?? ADDRESSES.rfq, cfg.sellerAddress);
     if (!lease) {
       return json(409, { error: "provider_busy", message: "This provider is already handling a quote; retry in a few seconds." });
     }

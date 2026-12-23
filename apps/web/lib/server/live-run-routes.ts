@@ -9,6 +9,7 @@ import { readBoundedJsonBody } from "./delivery-service";
 import {
   LIVE_RUN_PER_CLIENT_DAILY_LIMIT,
   LiveRunStorageError,
+  MAIN_MARKET,
   RUN_ID_PATTERN,
   clientKey,
   createLiveRunService,
@@ -28,7 +29,7 @@ export interface LiveRunRouteOptions {
   readonly config?: LiveRunConfig;
 }
 
-function json(status: number, body: unknown): Response {
+export function json(status: number, body: unknown): Response {
   return Response.json(body, { status, headers: HEADERS });
 }
 
@@ -45,18 +46,18 @@ function resolve(opts: LiveRunRouteOptions): { deps: LiveRunDeps } | { unavailab
 }
 
 /** What a page needs, plus the server clock so it can count down without trusting the visitor's clock. */
-function view(run: LiveRun | null) {
+export function view(run: LiveRun | null) {
   return { run: publicLiveRun(run), serverTime: Math.floor(Date.now() / 1000) };
 }
 
-function failure(e: unknown): Response {
+export function failure(e: unknown): Response {
   if (e instanceof LiveRunStorageError) {
     return json(503, { error: "storage_unavailable", message: "Live run storage is unavailable; try again shortly." });
   }
   return json(500, { error: "live_run_error", message: "Unexpected live run error." });
 }
 
-function rateLimited(request: Request): Response | null {
+export function rateLimited(request: Request): Response | null {
   if (allow(`live-run:${clientIp(request)}`, LIMITS.liveRun, 60_000)) return null;
   return json(429, { error: "rate_limited", message: RATE_LIMITED_MESSAGE });
 }
@@ -71,8 +72,9 @@ export async function liveRunStatusResponse(request: Request, opts: LiveRunRoute
   }
   try {
     const svc = createLiveRunService(r.deps);
+    const perClientDailyLimit = (r.deps.market ?? MAIN_MARKET).perClientDailyLimit;
     const [quota, run] = await Promise.all([svc.quota(clientKey(request, r.deps.clientSalt)), svc.currentRun()]);
-    return json(200, { available: true, quota, perClientDailyLimit: LIVE_RUN_PER_CLIENT_DAILY_LIMIT, ...view(run) });
+    return json(200, { available: true, quota, perClientDailyLimit, ...view(run) });
   } catch (e) {
     return failure(e);
   }
