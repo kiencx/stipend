@@ -56,7 +56,7 @@ test("no horizontal overflow at 390 px", async ({ page }) => {
     await noOverflow(page, path);
   }
   await page.goto("/merchant");
-  await expect(page.getByTestId("ledger-row").first()).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByTestId("ledger-row").or(page.getByTestId("earlier-row")).first()).toBeVisible({ timeout: 120_000 });
   await noOverflow(page, "/merchant");
   await page.getByRole("button", { name: "Request a sample 402" }).click();
   await expect(page.getByText("HTTP 402")).toBeVisible();

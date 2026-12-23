@@ -33,6 +33,12 @@ export function SiteFooter() {
             </Link>
           </p>
           <p>
+            <Link href="/app" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
+              Owner console
+            </Link>
+            , for your own wallet
+          </p>
+          <p>
             <ExternalLink href={REPO_URL}>Source on GitHub</ExternalLink>
           </p>
           <p>Testnet only. Not audited. Not financial software.</p>

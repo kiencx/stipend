@@ -161,7 +161,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   await shoot(page, "s03-agent");
 
   // Owner decrypts.
-  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("link", { name: "Owner console" }).click();
+  await page.getByRole("navigation", { name: "With your wallet" }).getByRole("link", { name: "Owner console" }).click();
   const card = page.getByTestId(`allowance-${allowanceId}`);
   await expect(card).toBeVisible({ timeout: 60_000 });
   await t("owner: decrypt caps and spending", async () => {
@@ -176,16 +176,27 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   });
   await card.scrollIntoViewIfNeeded();
   await shoot(page, "s02-console-decrypted");
-  await t("owner: values cleared by navigation are explained; decrypting again needs no new permit", async () => {
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
-    await nav.getByRole("link", { name: "Demo agent" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Watch an agent pay");
-    await nav.getByRole("link", { name: "Owner console" }).click();
-    await expect(card.getByTestId("decrypt-cleared-note")).toBeVisible({ timeout: 60_000 });
+  await t("owner: hidden values are explained; decrypting again needs no new permit", async () => {
+    await card.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(card.getByTestId("decrypt-cleared-note")).toBeVisible();
     const signsBefore = w.log.filter((l) => l.method === "eth_signTypedData_v4").length;
     await card.getByRole("button", { name: "Decrypt again" }).click();
     await expect(card.getByTestId("value-perTxCap")).toContainText("5.00", { timeout: 120_000 });
     expect(w.log.filter((l) => l.method === "eth_signTypedData_v4").length).toBe(signsBefore);
+  });
+  await t("owner: leaving the page drops the values and the permit; decrypting asks for a new one", async () => {
+    const nav = page.getByRole("navigation", { name: "With your wallet" });
+    await nav.getByRole("link", { name: "Demo agent" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Watch an agent pay");
+    await nav.getByRole("link", { name: "Owner console" }).click();
+    const decrypt = card.getByRole("button", { name: "Decrypt caps and spending" });
+    await expect(decrypt).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByTestId("value-perTxCap")).not.toContainText("5.00");
+    await expect(card.getByTestId("decrypt-cleared-note")).toHaveCount(0);
+    const signsBefore = w.log.filter((l) => l.method === "eth_signTypedData_v4").length;
+    await decrypt.click();
+    await expect(card.getByTestId("value-perTxCap")).toContainText("5.00", { timeout: 120_000 });
+    expect(w.log.filter((l) => l.method === "eth_signTypedData_v4").length).toBe(signsBefore + 1);
   });
   await t("owner: payment history, receipts decrypted", async () => {
     // Switching tabs does not move the page.
@@ -203,7 +214,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
 
   // Merchant view.
   await t("merchant view shows the receipt", async () => {
-    await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("link", { name: "Merchant" }).click();
+    await page.getByRole("navigation", { name: "With your wallet" }).getByRole("link", { name: "Merchant" }).click();
     const rows = page.getByTestId("ledger-row");
     await expect(rows.first()).toBeVisible({ timeout: 120_000 });
     const ours = rows.filter({ hasText: `#${allowanceId}` });
@@ -213,7 +224,7 @@ test("a judge's full flow on chain 97", async ({ page }) => {
   await shoot(page, "s04-merchant");
 
   // Tripwire.
-  const nav = page.getByRole("navigation", { name: "Main", exact: true });
+  const nav = page.getByRole("navigation", { name: "With your wallet" });
   const tripBox = card.getByTestId("tripwire-settings");
   await t("owner: turn the tripwire on", async () => {
     await nav.getByRole("link", { name: "Owner console" }).click();

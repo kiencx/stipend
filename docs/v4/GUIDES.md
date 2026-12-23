@@ -108,17 +108,17 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    encrypts and submits the bid, and decrypts its own payout after settlement.
 2. It runs on a second `StipendRFQ` (`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`, same contract code, different owner) because only an RFQ
    contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
-   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #18 (5.00 per payment, 40.00
-   and 20 payments per day, tripwire on). The main RFQ contract, its operator and allowance #17 are not involved.
+   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #19 (5.00 per payment, 120.00
+   and 60 payments per day, tripwire on; it replaced the smaller #18 on 23 Dec 2026). The main RFQ contract, its operator and allowance #17 are not involved.
 3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
    if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
    the run record publishes the rivals' bids and who was paid.
-4. Limits: one auction at a time, 10 per UTC day in total and 3 per client, counted once the RFQ is open. A visitor who leaves before the RFQ opens is
+4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open. A visitor who leaves before the RFQ opens is
    dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0008 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
-   and cUSDCMock together: with no token balance left, every payout is 0.
-   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 30 auctions.
+   and cUSDCMock (`--execute --add-cusdc=600`) together: with no token balance left, every payout is 0.
+   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days).
 
 ### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
 1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.

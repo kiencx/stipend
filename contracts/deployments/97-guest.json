@@ -7,20 +7,31 @@
     "deployRfq": "0xa72756d37825f0d7f7d94913f0db03911efc8b25d156ee7b9bba30bf3f3ad8cc",
     "claimTestFunds": "0x2cc872001661057e537845946926537680c6409b2ff2d5e5b7f5b298b5719016",
     "authorizeStipend": "0x4878aa5ff38a8675e156e8081d77dee65c43c9924922f88a25cb89c2f669c665",
-    "createAllowance": "0x6604b3508e81c64dbf263e58bb84d70ee484a14135dacb0d03b6431309df9a45",
-    "tripwireOn": "0xf838c4e6612df8fe28731b349f7dadf29c0380614b897b18aef31b692623211d",
-    "bindAllowance": "0xb3815fc6fa5284725f76da8bf14fdaa55b76d63230c930c5b0acddec180c0682",
+    "createAllowance": "0x9def9862e149535a71661cfd9bf53dec853e7452e59790dfb8efb18ed1ce4232",
+    "tripwireOn": "0x69744207b92a84effbff9493900686911de6fa806a281160a79b47b5746a6fc3",
+    "bindAllowance": "0xadf2467880606170e6b5f17f3bd7e5ba09011e7981d23ae14254c58a8de80ee0",
     "approveHostedSeller1": "0x78cdf8e897f3fd76c138f88835d62bde037f98ff50228874268ac6e502b0da51",
     "approveHostedSeller2": "0xed9cfa5452ca64def4b808694f6db3f17104c991621bdd6f7fa0fcef95b4f0a2"
   },
   "rfq": "0x337c2C18108630f3bd5cDA90cDdD7884DD61242C",
   "rfqDeployBlock": 150093811,
-  "allowanceId": "18",
+  "allowanceId": "19",
   "allowance": {
     "perTxCap": "5.00",
-    "periodCap": "40.00",
-    "maxPaymentsPerPeriod": 20,
+    "periodCap": "120.00",
+    "maxPaymentsPerPeriod": 60,
     "periodSeconds": 86400,
     "expiresAt": 1803859200
-  }
+  },
+  "replacedAllowances": [
+    {
+      "allowanceId": "18",
+      "perTxCap": "5.00",
+      "periodCap": "40.00",
+      "maxPaymentsPerPeriod": 20,
+      "periodSeconds": 86400,
+      "expiresAt": 1803859200,
+      "createTx": "0x6604b3508e81c64dbf263e58bb84d70ee484a14135dacb0d03b6431309df9a45"
+    }
+  ]
 }

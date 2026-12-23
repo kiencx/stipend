@@ -45,7 +45,7 @@ test("demo agent in a new tab: explains where the keys are and offers a fresh ag
   await main.getByTestId("create-another").click();
   await expect(main.locator("#agent")).toBeVisible();
   // The same tab now has a demo agent: the agent page shows its workspace.
-  await page.getByRole("banner").getByRole("link", { name: "Demo agent" }).first().click();
+  await page.getByRole("navigation", { name: "With your wallet" }).getByRole("link", { name: "Demo agent" }).click();
   await expect(main.getByTestId("agent-address")).toContainText(agent);
   expect(w.txs).toEqual([]);
   expect(w.log.filter((l) => /sendTransaction|sign/i.test(l.method))).toEqual([]);
@@ -57,10 +57,20 @@ test("the FHE keys load once per tab and survive navigation between pages", asyn
   await expect(pill).toContainText("Encryption ready", { timeout: 240_000 });
   const ready = await pill.textContent();
   await page.evaluate(() => ((window as unknown as { __sameDocument: boolean }).__sameDocument = true));
-  const nav = page.getByRole("navigation", { name: "Main", exact: true });
-  for (const name of ["Leak Lab", "Owner console", "Merchant", "Docs", "Demo agent"]) {
-    await nav.getByRole("link", { name }).click();
-    await expect(nav.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+  const main = page.getByRole("navigation", { name: "Main", exact: true });
+  const wallet = page.getByRole("navigation", { name: "With your wallet" });
+  const footer = page.getByRole("contentinfo");
+  const steps = [
+    [wallet, wallet, "Owner console"],
+    [wallet, wallet, "Merchant"],
+    [main, main, "Leak Lab"],
+    [main, main, "Docs"],
+    [footer, wallet, "Owner console"],
+    [wallet, wallet, "Demo agent"],
+  ] as const;
+  for (const [from, shownIn, name] of steps) {
+    await from.getByRole("link", { name }).click();
+    await expect(shownIn.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
     await expect(pill).toHaveText(ready!); // the same warm-up, not a new one
     await expect(page.getByText("Preparing encryption keys")).toHaveCount(0);
   }

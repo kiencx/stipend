@@ -6,7 +6,7 @@
  * sends it a little test gas, opens the RFQ against two hosted demo suppliers and settles it. It never receives the
  * visitor's price: the start request carries an address and nothing else.
  *
- * The state machine and leases are those of live-run.ts, on another market: its own RFQ contract, allowance (#18), wallet
+ * The state machine and leases are those of live-run.ts, on another market: its own RFQ contract, allowance (#19), wallet
  * and storage keys. The main market and its allowance are never touched. Open, settle and cancel use its write-ahead
  * markers; approving and funding the guest (seatGuest) records each hash as it is sent and waits for it before resending.
  * A function killed between a send and that record can repeat it: harmless for the approval, 0.00012 tBNB for the gas.

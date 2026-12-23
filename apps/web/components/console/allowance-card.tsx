@@ -155,8 +155,8 @@ function Overview({
   const sealState = (k: keyof AllowanceRow["handles"]): SealState =>
     plain && plain.handles[k] === row.handles[k] ? (plain[k] === undefined ? "denied" : "revealed") : run.busy ? "decrypting" : "sealed";
   const stale = plain && (fields.some((f) => plain.handles[f.key] !== row.handles[f.key]) || (plain.armed !== undefined && plain.armed.handle !== row.tripwire.armed));
-  // Survives navigation between pages (not a reload, not a wallet change that dropped the permit), so the card can
-  // explain why the values are gone.
+  // Set while this account's permit is alive: until the console is left, the page reloads or the wallet changes. The card
+  // uses it to explain hidden values and that decrypting them again needs no signature.
   const flagKey = `allowance:${row.id}`;
   const decryptedBefore = !plain && wasDecrypted(account, flagKey);
 
@@ -305,11 +305,10 @@ function Overview({
         </div>
         {decryptedBefore && (
           <p className="mt-2 text-[12px] text-ink-2" data-testid="decrypt-cleared-note">
-            Decrypted earlier in this session. The values were cleared when you hid them or left this page; decrypting again needs no new
-            signature while your decryption permit is valid.
+            Decrypted earlier on this page, then hidden. Decrypting again needs no new signature while your decryption permit is valid.
           </p>
         )}
-        <p className="mt-2 text-[12px] text-muted">Decrypted values stay in this page&apos;s memory and are cleared when you switch wallets or reload.</p>
+        <p className="mt-2 text-[12px] text-muted">Decrypted values stay in this page&apos;s memory and are cleared, with your permit, when you leave the console, switch wallets or reload.</p>
         <RunSteps steps={run.steps} error={run.error} />
       </div>
     </div>

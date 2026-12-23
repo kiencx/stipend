@@ -188,9 +188,9 @@ MetaMask as a second live connection, and "Switch wallet"/"Disconnect" acted on 
   9.4:1 and 11.9:1 (WCAG AA needs 4.5:1).
 - Owner console: gas and token balances refresh after every owner transaction is mined (a broadcast event from the tracked
   wallet), so forwarding tBNB to an agent shows up at once.
-- Owner console: after values were decrypted and then cleared by leaving the page (or Hide), the card says so and the button
-  stays "Decrypt again"; no new signature while the permit is valid (asserted in the E2E: no extra `eth_signTypedData_v4`).
-  The flag lives with the account's FHE client: a wallet change that drops the permit drops the note too.
+- Owner console: after decrypted values are hidden, the card says so and the button stays "Decrypt again"; no new signature
+  while the permit is valid (asserted in the E2E: no extra `eth_signTypedData_v4`). Since V4, leaving the console drops the
+  values and the permit, so decrypting after coming back asks for one new signature (also asserted).
 - Leak Lab: the recorded view says the project's test wallet funded and received the leftover gas (the live view
   says "your wallet"); the landing proof names the project's scripted 90% bot; the live run's balance gate is 0.001 tBNB as
   the copy says; "Run it live" is disabled while an earlier run's leftover gas is waiting to be sent back; the copy warns that

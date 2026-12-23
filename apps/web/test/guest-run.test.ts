@@ -68,7 +68,7 @@ function harness(o: Options = {}) {
       o.beforeOpen?.(calls.open);
       Object.assign(c, { holder: 3n, status: "open", deadline: p.deadline, settleBy: p.settleBy, specHash: p.specHash, sellers: [...p.sellers], nonce: c.nonce + 1 });
       hooks?.onSubmitted?.(hash("open"));
-      return { rfqId: 3n, allowanceId: 18n, orderRef: p.orderRef!, pricing: "first_price", deadline: p.deadline, settleBy: p.settleBy!, txHash: hash("open"), blockNumber: 1n };
+      return { rfqId: 3n, allowanceId: 19n, orderRef: p.orderRef!, pricing: "first_price", deadline: p.deadline, settleBy: p.settleBy!, txHash: hash("open"), blockNumber: 1n };
     },
     async settle(rfqId, hooks) {
       calls.settle += 1;
