@@ -195,7 +195,7 @@ the losing price. 2 min 26 s from click to decrypted payout.
 | Settle | [`0x88917238…`](https://testnet.bscscan.com/tx/0x88917238152180f51a74004854103f69d80dc940d70a2466874d49a546efb372) | 150098008 | 2,407,764 |
 | **Total** | 7 transactions | | **3,929,921** |
 
-**Guest RFQ #6: the auction in the demo video.** Recorded on 23 Dec 2026 for https://youtu.be/qk5MR1Tw-SA (from 0:12; waiting time
+**Guest RFQ #6: the auction in the demo video.** Recorded on 23 Dec 2026 for https://youtu.be/lVx6HLWi9KI (from 0:39; waiting time
 sped up, as labelled on screen). The guest typed 1.22 and decrypted a payout of 0. The suppliers published 1.20 (AlphaFlow, paid)
 and 1.23 (Meridian). No request to the site contained the price. 2 min 27 s from click to decrypted payout. The table leaves out
 the two transactions that approve and fund the guest wallet.
