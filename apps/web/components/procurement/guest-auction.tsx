@@ -35,7 +35,7 @@ interface ApiView {
   readonly error?: string;
   readonly message?: string;
   readonly available?: boolean;
-  readonly quota?: { readonly yourRemaining: number; readonly usedToday: number; readonly dailyLimit: number; readonly resetsAt: string } | null;
+  readonly quota?: { readonly yourRemaining: number; readonly usedToday: number; readonly dailyLimit: number; readonly tooManyStarts?: boolean; readonly resetsAt: string } | null;
 }
 
 async function call(path: string, body?: object): Promise<{ status: number; data: ApiView }> {
@@ -361,7 +361,12 @@ function BidForm({
         )}
         {!notice && !unavailable && usedUp && quota && (
           <p className="text-ink-2">
-            {quota.usedToday >= quota.dailyLimit ? "Today's guest auctions are used up" : "You have used your guest auctions for today"}. More open{" "}
+            {quota.usedToday >= quota.dailyLimit
+              ? "Today's guest auctions are used up"
+              : quota.tooManyStarts
+                ? "Too many auctions from your network stopped before opening today"
+                : "You have used your guest auctions for today"}
+            . More open{" "}
             {formatDate(Math.floor(Date.parse(quota.resetsAt) / 1000))}. Meanwhile, <InlineLink href="/procurement">watch a live purchase</InlineLink>.
           </p>
         )}

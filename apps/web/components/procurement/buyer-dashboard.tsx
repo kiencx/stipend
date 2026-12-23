@@ -152,6 +152,12 @@ export function BuyerProcurementDashboard({
             An AI agent collects competing encrypted quotes from up to three approved suppliers, settles the auction inside Zama FHE, and pays
             the winning supplier from the owner&apos;s encrypted Stipend allowance — without ever learning the spending caps or losing bids.
           </p>
+          <p className="mt-3 text-[15px]">
+            <Link href="/try" className="font-medium text-seal-ink underline decoration-seal/40 underline-offset-4 hover:decoration-seal">
+              Bid in a live auction yourself
+            </Link>
+            <span className="text-ink-2">: take the third supplier&apos;s seat, no wallet needed.</span>
+          </p>
         </div>
 
         <nav aria-label="Procurement role" className="inline-flex rounded-full border border-line bg-card p-1">

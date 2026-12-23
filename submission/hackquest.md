@@ -200,7 +200,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 546 tests (SDK 151, web app 218, MCP server 52, live-run scripts 125). 801 in all.
+- **TypeScript and scripts:** 550 tests (SDK 151, web app 222, MCP server 52, live-run scripts 125). 805 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

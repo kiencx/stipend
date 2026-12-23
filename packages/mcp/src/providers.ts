@@ -460,7 +460,7 @@ function defaultReport(
 ): { readonly title: string; readonly summary: string; readonly findings: readonly string[] } {
   return {
     title: profile.serviceTitle,
-    summary: `Demo market intelligence report prepared by ${profile.name} for RFQ #${req.rfqId} (synthetic demo dataset; locally controlled provider).`,
+    summary: `Demo market intelligence report prepared by ${profile.name} for RFQ #${req.rfqId} (synthetic demo dataset; demo provider, not an independent vendor).`,
     findings: [
       `Primary focus: ${profile.specialty}.`,
       `Specification hash verified: ${req.specHash}.`,

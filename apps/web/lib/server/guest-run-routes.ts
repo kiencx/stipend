@@ -67,7 +67,12 @@ export async function guestRunStartResponse(request: Request, opts: GuestRunRout
           scope: out.scope,
           resetsAt: out.resetsAt,
           quota: out.quota,
-          message: out.scope === "global" ? "Today's guest auctions are used up." : "You have used your guest auctions for today.",
+          message:
+            out.scope === "global"
+              ? "Today's guest auctions are used up."
+              : out.scope === "starts"
+                ? "Too many auctions from your network stopped before opening today."
+                : "You have used your guest auctions for today.",
         });
     }
   } catch (e) {

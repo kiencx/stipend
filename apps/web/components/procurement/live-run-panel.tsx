@@ -195,6 +195,22 @@ export function LiveRunPanel() {
     };
   }, [runId, terminal, wantsGas, pollTick, pollError, syncClock]);
 
+  // A run that failed before its auction opened used no quota: read the real numbers again.
+  const failedHere = run?.phase === "failed" && pollTick > 0;
+  useEffect(() => {
+    if (!failedHere) return;
+    let cancelled = false;
+    fetch("/api/procurement/live-run", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<StatusBody>) : null))
+      .then((body) => {
+        if (!cancelled && body?.quota) setStatus((s) => (s ? { ...s, quota: body.quota } : s));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [failedHere]);
+
   const nowMs = useTicker(Boolean(run) && !terminal, 1_000);
   const nowSec = nowMs / 1000 + offset;
 
@@ -213,13 +229,14 @@ export function LiveRunPanel() {
         setPollTick(0);
         setGasPolls(0);
         setPollError(null);
-        if (status && res.status === 201 && status.quota) {
-          setStatus({ ...status, quota: { ...status.quota, usedToday: status.quota.usedToday + 1, yourRemaining: Math.max(0, status.quota.yourRemaining - 1) } });
+        if (res.status === 201) {
+          setStatus((s) => (s?.quota ? { ...s, quota: { ...s.quota, usedToday: s.quota.usedToday + 1, yourRemaining: Math.max(0, s.quota.yourRemaining - 1) } } : s));
         }
         window.history.replaceState(null, "", `/procurement?run=${encodeURIComponent(body.run.id)}`);
       } else if (res.status === 429 && body?.error === "quota_exhausted") {
         setStartError(`${body.message ?? "Today's live runs are used up."} Resets ${body.quota ? formatDate(Date.parse(body.quota.resetsAt) / 1000) : "at 00:00 UTC"}.`);
-        if (status && body.quota) setStatus({ ...status, quota: body.quota });
+        const { quota: latest } = body;
+        if (latest) setStatus((s) => (s ? { ...s, quota: latest } : s));
       } else if (isRateLimited(res.status)) {
         setStartError(RATE_LIMITED_MESSAGE);
       } else {

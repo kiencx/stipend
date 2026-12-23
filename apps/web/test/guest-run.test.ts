@@ -17,7 +17,7 @@ import { guestVerdict, newGuestSession, parseGuestSession, sessionToStart } from
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
 import { createMemoryProviderJournal } from "@/lib/server/provider-journal";
 import { SEALED_BID_MAX, SEALED_BID_MIN } from "@/lib/server/provider-prices";
-import { GUEST_ABANDONED_MS, GUEST_SELLER_ID, LiveRunStepError, createLiveRunService, createMemoryLiveRunKv } from "@/lib/server/live-run";
+import { GUEST_ABANDONED_MS, GUEST_SELLER_ID, LiveRunStepError, START_ATTEMPTS_PER_RUN, createLiveRunService, createMemoryLiveRunKv } from "@/lib/server/live-run";
 import type { GuestSeatTxs, LiveRun, LiveRunOperator, ProviderCallResult } from "@/lib/server/live-run";
 import { GUEST_MARKET, GUEST_RIVALS, guestAddress, guestRunConfig, seatGuest } from "@/lib/server/guest-run";
 import type { GuestRunDeps, SeatClients } from "@/lib/server/guest-run";
@@ -262,13 +262,14 @@ describe("guest auction", () => {
 });
 
 describe("seating the guest", () => {
-  function clients(o: { approved?: boolean; guestWei?: bigint; buyerWei?: bigint; receipt?: "success" | "reverted" | "timeout" }) {
+  function clients(o: { approved?: boolean; guestWei?: bigint; code?: Hex; buyerWei?: bigint; receipt?: "success" | "reverted" | "timeout" }) {
     const sends: { what: string; nonce: number }[] = [];
     const waited: Hex[] = [];
     const c = {
       address: ADDRESSES.guestRfqOwner,
       publicClient: {
         readContract: async () => o.approved ?? false,
+        getCode: async () => o.code,
         getBalance: async ({ address }: { address: Address }) => (address === GUEST ? (o.guestWei ?? 0n) : (o.buyerWei ?? 10n ** 18n)),
         getTransactionCount: async () => 7,
         getGasPrice: async () => 1n,
@@ -307,6 +308,9 @@ describe("seating the guest", () => {
     const poor = clients({ buyerWei: 1n });
     await expect(seatGuest(poor.c, GUEST, none, async () => {})).rejects.toMatchObject({ code: "buyer_out_of_gas" });
     expect(poor.sends).toEqual([]);
+    const contract = clients({ code: "0x60" });
+    await expect(seatGuest(contract.c, GUEST, none, async () => {})).rejects.toMatchObject({ code: "prepare_failed" });
+    expect(contract.sends).toEqual([]);
     await expect(seatGuest(clients({ receipt: "reverted" }).c, GUEST, none, async () => {})).rejects.toMatchObject({ code: "prepare_reverted" });
   });
 });
@@ -354,14 +358,15 @@ describe("guest routes", () => {
     const other = await guestRunStartResponse(post("", { address: OTHER }, ip), { deps: h.deps });
     expect(other.status).toBe(409);
     expect(await other.json()).toMatchObject({ error: "seat_taken", run: { id: first.run.id } });
-    for (let i = 1; i < GUEST_PER_CLIENT_DAILY_LIMIT; i++) {
+    // Leaving before the auction opens costs no quota, but the seat cannot be held that way all day.
+    for (let i = 1; i < START_ATTEMPTS_PER_RUN * GUEST_PER_CLIENT_DAILY_LIMIT; i++) {
       h.pass(GUEST_ABANDONED_MS / 1000 + 1);
       expect((await guestRunStartResponse(post("", { address: GUEST }, ip), { deps: h.deps })).status).toBe(201);
     }
     h.pass(GUEST_ABANDONED_MS / 1000 + 1);
     const over = await guestRunStartResponse(post("", { address: OTHER }, ip), { deps: h.deps });
     expect(over.status).toBe(429);
-    expect(await over.json()).toMatchObject({ error: "quota_exhausted", scope: "client" });
+    expect(await over.json()).toMatchObject({ error: "quota_exhausted", scope: "starts" });
   });
 
   it("reports the guest limits, and pauses when the demo buyer is out of gas", async () => {

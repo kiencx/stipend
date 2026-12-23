@@ -86,6 +86,10 @@ const GAS_READ_BUDGET_MS = 10_000;
 export const SETTLED_PHASES: ReadonlySet<LiveRunPhase> = new Set(["delivering", "done"]);
 /** Longer than anything start() does (a few KV calls); its writes are also guarded by the lock (setIfHolder). */
 const START_LOCK_MS = 45_000;
+/** Starts allowed per client and day, as a multiple of its quota: a start that never opens an RFQ costs no quota. */
+export const START_ATTEMPTS_PER_RUN = 3;
+const QUOTA_TTL_SECONDS = 2 * 86_400;
+const CHARGED = "-";
 /** A step does not START a transaction after this much of its lease has gone: a send plus receipt must fit. */
 const LIVE_RUN_SEND_CUTOFF_MS = 25_000;
 
@@ -97,6 +101,9 @@ const keysOf = (prefix: string) =>
     startLock: `${prefix}:start-lock:v1`,
     quotaGlobal: (day: string) => `${prefix}:quota:v1:${day}`,
     quotaClient: (day: string, client: string) => `${prefix}:quota:v1:${day}:${client}`,
+    attempts: (day: string, client: string) => `${prefix}:attempts:v1:${day}:${client}`,
+    /** Who to charge once the run's RFQ is open. Kept out of the run record, which is public. */
+    charge: (id: string) => `${prefix}:charge:v1:${id}`,
   }) as const;
 
 /**
@@ -632,12 +639,14 @@ export interface LiveRunQuota {
   readonly usedToday: number;
   readonly dailyLimit: number;
   readonly yourRemaining: number;
+  /** True when the client has none left only because too many of its starts never opened an auction. */
+  readonly tooManyStarts: boolean;
   readonly resetsAt: string;
 }
 
 export type StartResult =
   | { readonly kind: "started" | "active"; readonly run: LiveRun }
-  | { readonly kind: "quota_exhausted"; readonly scope: "global" | "client"; readonly resetsAt: string; readonly quota: LiveRunQuota }
+  | { readonly kind: "quota_exhausted"; readonly scope: "global" | "client" | "starts"; readonly resetsAt: string; readonly quota: LiveRunQuota }
   | { readonly kind: "busy" };
 
 export interface AdvanceResult {
@@ -661,15 +670,31 @@ export function createLiveRunService(deps: LiveRunDeps) {
   async function quota(client: string): Promise<LiveRunQuota> {
     const nowMs = deps.now();
     const day = utcDay(nowMs);
-    const [g, c] = await Promise.all([kv.get(KEYS.quotaGlobal(day)), kv.get(KEYS.quotaClient(day, client))]);
+    const [g, c, a] = await Promise.all([kv.get(KEYS.quotaGlobal(day)), kv.get(KEYS.quotaClient(day, client)), kv.get(KEYS.attempts(day, client))]);
     const usedToday = Number(g ?? 0) || 0;
     const usedByClient = Number(c ?? 0) || 0;
+    const outOfAttempts = (Number(a ?? 0) || 0) >= START_ATTEMPTS_PER_RUN * market.perClientDailyLimit;
+    const remaining = Math.max(0, Math.min(market.perClientDailyLimit - usedByClient, deps.dailyLimit - usedToday));
     return {
       usedToday,
       dailyLimit: deps.dailyLimit,
-      yourRemaining: Math.max(0, Math.min(market.perClientDailyLimit - usedByClient, deps.dailyLimit - usedToday)),
+      yourRemaining: outOfAttempts ? 0 : remaining,
+      tooManyStarts: outOfAttempts && remaining > 0,
       resetsAt: nextUtcMidnight(nowMs),
     };
+  }
+
+  /**
+   * Counts a run against the daily limits, once its RFQ is open. Runs under the run's lease. Repeating it after a crash can
+   * count a run twice, never zero times. No client on record: already counted when it started (runs from before this rule).
+   */
+  async function chargeQuota(run: LiveRun): Promise<void> {
+    const client = await kv.get(KEYS.charge(run.id));
+    if (!client || client === CHARGED) return;
+    const day = utcDay(Date.parse(run.createdAt));
+    await kv.incr(KEYS.quotaGlobal(day), QUOTA_TTL_SECONDS);
+    await kv.incr(KEYS.quotaClient(day, client), QUOTA_TTL_SECONDS);
+    await kv.set(KEYS.charge(run.id), CHARGED, QUOTA_TTL_SECONDS);
   }
 
   async function currentRun(): Promise<LiveRun | null> {
@@ -717,7 +742,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       const day = utcDay(nowMs);
       if (q.usedToday >= deps.dailyLimit) return { kind: "quota_exhausted", scope: "global", resetsAt: q.resetsAt, quota: q };
       if (q.yourRemaining <= 0) {
-        return { kind: "quota_exhausted", scope: "client", resetsAt: q.resetsAt, quota: q };
+        return { kind: "quota_exhausted", scope: q.tooManyStarts ? "starts" : "client", resetsAt: q.resetsAt, quota: q };
       }
       let fingerprint: string | null = null;
       try {
@@ -726,11 +751,11 @@ export function createLiveRunService(deps: LiveRunDeps) {
         fingerprint = null;
       }
       const run = newRun(market, deps.newRunId(), nowMs, fingerprint, guest);
-      // Both writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
+      // All writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
+      if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.charge(run.id), client, QUOTA_TTL_SECONDS))) return { kind: "busy" };
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.current, run.id, LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
-      await kv.incr(KEYS.quotaGlobal(day), 2 * 86_400);
-      await kv.incr(KEYS.quotaClient(day, client), 2 * 86_400);
+      await kv.incr(KEYS.attempts(day, client), QUOTA_TTL_SECONDS);
       return { kind: "started", run };
     } finally {
       await kv.release(KEYS.startLock, token);
@@ -979,7 +1004,10 @@ export function createLiveRunService(deps: LiveRunDeps) {
         run.settleBy = result.settleBy;
       },
     );
-    if (typeof r === "object") return fail(run, r.refused);
+    if (typeof r === "object") {
+      if (r.refused === "open_unconfirmed") await chargeQuota(run); // it was sent and may still open
+      return fail(run, r.refused);
+    }
     if (r === "landed") {
       if (!run.rfqId) {
         // Reconciled from chain: take the RFQ the orderRef points to and its real timing.
@@ -995,6 +1023,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
           .findOpenTx(run.orderRef, BigInt(run.rfqId), Math.floor(Date.parse(run.createdAt) / 1000))
           .catch(() => null);
       }
+      await chargeQuota(run); // throws on a storage error: the next advance finds the RFQ open and counts it then
       run.error = null;
       run.phase = "quoting";
     }

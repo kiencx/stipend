@@ -19,7 +19,7 @@ pnpm --filter @stipend-protocol/sdk gen:check
 pnpm build
 pnpm --filter @stipend-protocol/mcp build
 
-# Run all offline automated suites (765 tests, zero network/RPC needed)
+# Run all offline automated suites (769 tests, zero network/RPC needed)
 (cd contracts && FOUNDRY_PROFILE=unit forge test --offline)
 node --test scripts/test/*.test.mjs
 pnpm test
@@ -90,7 +90,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    public JSON; the page link is `/procurement?run=<runId>`.
 3. Limits: one active run at a time (a second start returns the active run), `STIPEND_LIVE_RUN_DAILY_LIMIT` runs per UTC
    day in total (default 6) and 2 per client per UTC day, keyed by a salted hash of the client's IPv4 address or IPv6 /64
-   (the raw IP is never stored). Runs are kept 120 days.
+   (the raw IP is never stored). A run counts once its RFQ is open on chain; one that fails earlier is free, up to three
+   starts per allowed run. Runs are kept 120 days.
 4. Server environment (never `NEXT_PUBLIC_*`): `STIPEND_LIVE_OPERATOR_KEY` (0x-prefixed 32-byte key of the RFQ's on-chain
    operator wallet; the SDK refuses to send unless it matches), `STIPEND_PROVIDER_AUTH_TOKEN` and all three provider seller
    keys, each deriving to its supplier's address (as for the hosted providers; with any one missing the feature stays off,
@@ -112,11 +113,12 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
    if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
    the run record publishes the rivals' bids and who was paid.
-4. Limits: one auction at a time, 10 per UTC day in total and 3 per client. A visitor who leaves before the RFQ opens is
+4. Limits: one auction at a time, 10 per UTC day in total and 3 per client, counted once the RFQ is open. A visitor who leaves before the RFQ opens is
    dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0008 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
    and cUSDCMock together: with no token balance left, every payout is 0.
+   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 30 auctions.
 
 ### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
 1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
@@ -200,5 +202,5 @@ claude mcp add stipend-rfq \
 3. **Owner-bound deployment:** Each buyer deploys their own `StipendRFQ` instance; arbitrary browser wallets cannot transact against the reference deployment `0xD850…898D`.
 4. **Legacy ERC-7984 operator scope:** `cUSDCMock` operator permission is balance-wide until expiry; use a dedicated spending wallet and short authorization window.
 5. **Inference & metadata channels:** Public addresses, timing, quote participation, earliest-index tie priority, second-price winning-seller inference of the second-lowest bid, off-chain delivery observation, and EVM gas variance are not hidden by FHE (see `ARCHITECTURE.md` §4).
-6. **Demo providers are locally controlled:** The three bundled HTTP providers in `packages/mcp/src/providers.ts` are local demonstration services, not independent commercial businesses.
+6. **Demo providers are not independent vendors:** The three bundled HTTP providers in `packages/mcp/src/providers.ts` are demonstration services; the hosted copies on the site are run by the Stipend team.
 7. **Live chain-97 AI execution status:** On-chain `StipendRFQ` + `Stipend` V3 settlement was validated live on chain 97 (Dec 20, 29 txs), and real headless `claude-opus-5-5` MCP execution was validated end-to-end against the local simulated FHE chain + 3 real local HTTP providers. A live chain-97 run followed the same day: headless `claude-opus-5-5` opened RFQ #5, collected three quotes and settled it ([record](../qa/stipend-v4-codex-live/live.json), [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)).

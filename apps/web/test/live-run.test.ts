@@ -19,6 +19,8 @@ import type { StoredDeliveryRecord } from "@/lib/rfq/delivery-protocol";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
 import {
   LIVE_RUN_STALE_MS,
+  START_ATTEMPTS_PER_RUN,
+  nextUtcMidnight,
   LiveRunLeaseLostError,
   OPEN_LOG_WINDOW_BLOCKS,
   cachedFor,
@@ -419,6 +421,7 @@ describe("live run phase machine", () => {
     r = await adv(h, run.id);
     expect(r.phase).toBe("failed");
     expect(r.error?.code).toBe("open_unconfirmed");
+    expect((await h.svc.quota("client-a")).usedToday).toBe(1); // it was sent and may still open
     expect(h.c.calls.open).toBe(1);
   });
 
@@ -484,7 +487,11 @@ describe("live run quotas", () => {
     expect(a.kind).toBe("started");
     expect(b.kind).toBe("active");
     expect(b.kind === "active" && a.kind === "started" && b.run.id === a.run.id).toBe(true);
+    expect((await h.svc.quota("client-b")).usedToday).toBe(0); // counted once the RFQ is open
+    await adv(h, (a as { run: LiveRun }).run.id);
     expect((await h.svc.quota("client-b")).usedToday).toBe(1);
+    expect((await h.svc.quota("client-b")).yourRemaining).toBe(2);
+    expect((await h.svc.quota("client-a")).yourRemaining).toBe(1);
   });
 
   /** Starts a run, then lets it go stale and closes it (nothing opened on chain), so it no longer blocks. */
@@ -498,23 +505,82 @@ describe("live run quotas", () => {
     return id;
   }
 
+  /** Starts a run, opens its RFQ, then ends it as if finished, so it no longer blocks. */
+  async function openAndEnd(h: ReturnType<typeof harness>, client: string): Promise<string> {
+    const out = await h.svc.start(client);
+    expect(out.kind).toBe("started");
+    const id = (out as { run: LiveRun }).run.id;
+    expect((await adv(h, id)).phase).toBe("quoting");
+    const ended = { ...(await h.svc.loadRun(id))!, phase: "failed" };
+    await h.deps.kv.set(`stipend:live:run:v1:${id}`, JSON.stringify(ended), 1_000);
+    h.c.holder = 0n;
+    return id;
+  }
+
   it("per-client limit of 2 per UTC day", async () => {
     const h = harness();
-    await startAndClose(h, "client-a");
-    await startAndClose(h, "client-a");
-    const third = await h.svc.start("client-a");
-    expect(third).toMatchObject({ kind: "quota_exhausted", scope: "client" });
+    await openAndEnd(h, "client-a");
+    await openAndEnd(h, "client-a");
+    expect(await h.svc.start("client-a")).toMatchObject({ kind: "quota_exhausted", scope: "client" });
     expect((await h.svc.quota("client-a")).yourRemaining).toBe(0);
     expect((await h.svc.quota("client-z")).yourRemaining).toBe(2);
   });
 
   it("global daily limit", async () => {
     const h = harness({ dailyLimit: 2 });
-    await startAndClose(h, "c1");
-    await startAndClose(h, "c2");
-    const out = await h.svc.start("c3");
-    expect(out).toMatchObject({ kind: "quota_exhausted", scope: "global" });
+    await openAndEnd(h, "c1");
+    await openAndEnd(h, "c2");
+    expect(await h.svc.start("c3")).toMatchObject({ kind: "quota_exhausted", scope: "global" });
     expect((await h.svc.quota("c3")).yourRemaining).toBe(0);
+  });
+
+  it("a run that never opened uses no quota, but starts are bounded per client", async () => {
+    const h = harness();
+    const starts = START_ATTEMPTS_PER_RUN * 2;
+    for (let i = 0; i < starts; i++) {
+      expect((await h.svc.quota("client-a")).yourRemaining).toBe(2);
+      await startAndClose(h, "client-a");
+    }
+    expect(await h.svc.quota("client-a")).toMatchObject({ usedToday: 0, yourRemaining: 0, tooManyStarts: true });
+    expect(await h.svc.start("client-a")).toMatchObject({ kind: "quota_exhausted", scope: "starts" });
+    expect((await h.svc.start("client-b")).kind).toBe("started");
+  });
+
+  it("an open whose quota write failed is counted by the next advance, not lost", async () => {
+    const h = harness();
+    const run = await startRun(h);
+    const incr = h.deps.kv.incr;
+    h.deps.kv.incr = async () => {
+      throw new Error("kv down");
+    };
+    expect((await adv(h, run.id)).phase).toBe("opening");
+    h.deps.kv.incr = incr;
+    expect((await adv(h, run.id)).phase).toBe("quoting");
+    expect(h.c.calls.open).toBe(1);
+    expect(await h.svc.quota("client-a")).toMatchObject({ usedToday: 1, yourRemaining: 1 });
+    await adv(h, run.id);
+    expect((await h.svc.quota("client-a")).usedToday).toBe(1);
+  });
+
+  it("counts a run on the day it started", async () => {
+    const h = harness();
+    const run = await startRun(h);
+    h.passTime((Date.parse(nextUtcMidnight(h.c.now)) - h.c.now) / 1000 - 60);
+    const late = await h.svc.loadRun(run.id);
+    await h.deps.kv.set(`stipend:live:run:v1:${run.id}`, JSON.stringify({ ...late, createdAt: new Date(h.c.now).toISOString() }), 1_000);
+    const startDay = new Date(h.c.now).toISOString().slice(0, 10);
+    h.passTime(120);
+    await adv(h, run.id);
+    expect((await h.svc.quota("client-a")).usedToday).toBe(0);
+    expect(await h.deps.kv.get(`stipend:live:quota:v1:${startDay}`)).toBe("1");
+  });
+
+  it("a run without a client on record (started before this rule) is not counted again", async () => {
+    const h = harness();
+    const run = await startRun(h);
+    await h.deps.kv.set(`stipend:live:charge:v1:${run.id}`, "", 1_000);
+    await adv(h, run.id);
+    expect((await h.svc.quota("client-a")).usedToday).toBe(0);
   });
 
   it("a stale run is closed as failed on its next advance", async () => {

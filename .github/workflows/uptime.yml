@@ -20,11 +20,22 @@ jobs:
           if [ "$(date -u +%Y%m%d)" -gt 20270228 ]; then echo "Monitoring window over"; exit 0; fi
           base=https://stipend-theta.vercel.app
           fail=0
-          for path in / /procurement /procurement/seller /leak-lab /docs /api/merchant/catalog \
+          for path in / /try /procurement /procurement/seller /leak-lab /docs /api/merchant/catalog \
                       /api/providers/alphaflow-research /api/providers/meridian-onchain /api/providers/keystone-liquidity; do
             code=$(curl -s -o /dev/null -m 30 --retry 2 --retry-delay 10 -w '%{http_code}' "$base$path")
             echo "$code $path"
             [ "$code" = "200" ] || fail=1
+          done
+          exit $fail
+
+      - name: Guest auctions and live runs are open
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270228 ]; then exit 0; fi
+          fail=0
+          for api in guest-run live-run; do
+            body=$(curl -sf -m 30 --retry 2 --retry-delay 10 "https://stipend-theta.vercel.app/api/procurement/$api") || body='{}'
+            echo "$body" | jq -r --arg api "$api" '"\($api): available=\(.available) reason=\(.reason // "-") used=\(.quota.usedToday // "?")/\(.quota.dailyLimit // "?")"' || true
+            echo "$body" | jq -e '.available == true' > /dev/null || fail=1
           done
           exit $fail
 
@@ -40,6 +51,8 @@ jobs:
               ("Meridian seller", "0x6bEfDc670E25466205104d1a6397370C9241e090", 0.0004),
               ("Keystone seller", "0x033026ffDb6C488eDe7afdF85A9b761b74D08115", 0.0004),
               ("Live-run RFQ operator", "0xb05E7B95b900d1C73777a37EB5c81A5F706Cf637", 0.002),
+              # 30 guest auctions (three full days) at about 0.00046 tBNB each: time to top up before /try pauses.
+              ("Guest auction buyer", "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2", 0.0138),
           ]
           def balance(addr):
               body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance", "params": [addr, "latest"]}).encode()

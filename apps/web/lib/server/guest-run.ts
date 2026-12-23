@@ -78,7 +78,7 @@ export function defaultGuestRunDeps(config: Extract<LiveRunConfig, { available: 
 }
 
 export interface SeatClients {
-  readonly publicClient: Pick<PublicClient, "readContract" | "getBalance" | "getTransactionCount" | "getGasPrice" | "waitForTransactionReceipt">;
+  readonly publicClient: Pick<PublicClient, "readContract" | "getCode" | "getBalance" | "getTransactionCount" | "getGasPrice" | "waitForTransactionReceipt">;
   readonly walletClient: Pick<WalletClient, "writeContract" | "sendTransaction">;
   readonly address: Address;
 }
@@ -87,11 +87,14 @@ export interface SeatClients {
 export async function seatGuest(clients: SeatClients, guest: Address, sent: GuestSeatTxs, onSent: (txs: GuestSeatTxs) => Promise<void>): Promise<void> {
   const { publicClient, address } = clients;
   const walletClient = clients.walletClient as WalletClient;
-  const [approved, guestBalance, buyerBalance] = await Promise.all([
+  const [code, approved, guestBalance, buyerBalance] = await Promise.all([
+    publicClient.getCode({ address: guest }),
     publicClient.readContract({ address: GUEST_MARKET.rfqAddress, abi: stipendRfqAbi, functionName: "approvedSeller", args: [guest] }),
     publicClient.getBalance({ address: guest }),
     publicClient.getBalance({ address }),
   ]);
+  // A throwaway wallet has no code. A contract could refuse the gas after the approval was paid for.
+  if (code && code !== "0x") throw new LiveRunStepError("prepare_failed");
   const needApproval = !approved;
   const needGas = guestBalance < GUEST_GAS_ENOUGH_WEI;
   if (!needApproval && !needGas) return;

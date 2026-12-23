@@ -105,7 +105,9 @@ export async function liveRunStartResponse(request: Request, opts: LiveRunRouteO
           message:
             out.scope === "global"
               ? "Today's live runs are used up. The verified replay stays available."
-              : "You have used your live runs for today. The verified replay stays available.",
+              : out.scope === "starts"
+                ? "Too many runs from your network stopped before opening today. The verified replay stays available."
+                : "You have used your live runs for today. The verified replay stays available.",
         });
     }
   } catch (e) {
