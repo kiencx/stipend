@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { LiveRun, LiveRunPhase, LiveRunReport } from "@/lib/server/live-run";
-import { SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
+import { REPO_URL, SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
 import { formatDate, formatToken, shortHex } from "@/lib/format";
 import { verifyReportSignature } from "@/lib/rfq/verify-attestation";
@@ -280,6 +280,11 @@ export function LiveRunPanel() {
           One click opens a real StipendRFQ, three suppliers submit encrypted quotes, the contract settles inside Zama FHE and
           pays from the owner&apos;s encrypted allowance, and the winner delivers a signed report. About 3–4 minutes; transactions
           link to BscScan where the hash is known.
+        </p>
+        <p className="mt-2 max-w-3xl text-[14px] leading-relaxed text-ink-2">
+          A script on this site&apos;s server plays the buying agent here, and our team runs the three suppliers. For an AI model making the
+          same purchase, see{" "}
+          <ExternalLink href={`${REPO_URL}/blob/main/docs/qa/stipend-v4-codex-live/live.json`}>the record of Claude running auction #5</ExternalLink>.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">

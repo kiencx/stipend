@@ -50,6 +50,17 @@ test.describe("Stipend V4 Confidential AI Procurement & V3 Regression (zero-tx)"
     await expect(page.getByTestId("cta-procurement")).toBeVisible();
     await expect(page.getByRole("banner").getByRole("link", { name: "Procurement" }).first()).toBeVisible();
 
+    // Without a wallet the public pages do not ask for one; a page that needs a wallet still does.
+    for (const path of ["/", "/try", "/procurement", "/leak-lab"]) {
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("banner").getByRole("link", { name: "Leak Lab" }).first()).toBeVisible();
+      await page.waitForTimeout(500); // wallet discovery runs after mount
+      await expect(page.getByRole("banner").getByText(/MetaMask/)).toHaveCount(0);
+    }
+    await page.goto("/app", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("main").getByText(/Install MetaMask/).first()).toBeVisible();
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
     // 2. Navigate to /procurement -> Verified Evidence Replay & Inside the Sealed Auction.
     await page.getByTestId("cta-procurement").click();
     await expect(page).toHaveURL(/\/procurement/);
@@ -119,7 +130,7 @@ test.describe("Stipend V4 Confidential AI Procurement & V3 Regression (zero-tx)"
     // 3. Seller Portal & Verified Seller Evidence.
     await page.goto("/procurement/seller", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: /Encrypt your bid locally/i })).toBeVisible();
-    await page.getByRole("button", { name: /Verified Seller Evidence/i }).click();
+    await page.getByRole("button", { name: "Verified Seller Evidence (No wallet)" }).click();
     await expect(page.getByText(/ACL DENIED/i).first()).toBeVisible();
     const sellerBody = await page.getByRole("main").innerText();
     expect(sellerBody.toLowerCase()).not.toContain("over cap");

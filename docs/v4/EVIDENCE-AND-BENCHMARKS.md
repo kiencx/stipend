@@ -160,7 +160,7 @@ whenever all three quoted; this is the first run whose winner was not knowable f
 ## Guest auctions: a visitor bids from the browser (23 Dec 2026)
 
 https://stipend-theta.vercel.app/try, driven by a headless Chromium with no wallet extension against the production site. The
-guest market is a second `StipendRFQ`, `0x337c2C18108630f3bd5cDA90cDdD7884DD61242C` (same bytecode, allowance #18; how it works and what the
+guest market is a second `StipendRFQ`, `0x337c2C18108630f3bd5cDA90cDdD7884DD61242C` (same contract code, different owner, allowance #18; how it works and what the
 server can read: [GUIDES.md](GUIDES.md)). Receipts re-read from the public BSC testnet RPC; all status 1. The script also
 checked that no request to the site contained the price.
 

@@ -65,7 +65,11 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       const start = page.getByTestId("guest-start");
       await page.getByLabel(/Your price/).fill("0,5");
       await expect(start).toBeDisabled();
-      await page.getByLabel(/Your price/).fill("1.234567");
+      // Typing into the pre-filled field replaces the price instead of appending to it.
+      await page.getByRole("heading", { level: 1 }).click();
+      await page.getByLabel(/Your price/).click();
+      await page.keyboard.type("1.234567");
+      await expect(page.getByLabel(/Your price/)).toHaveValue("1.234567");
       await start.click();
       await expect(page.getByTestId("guest-auction")).toBeVisible();
       const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;

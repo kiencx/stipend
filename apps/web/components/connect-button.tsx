@@ -43,7 +43,18 @@ const popoverClass = (align: "left" | "right") =>
   );
 
 /** `connectingNote`: while a connection started elsewhere (the header) waits for the wallet, say so under the button. */
-export function ConnectButton({ size = "sm", align = "left", connectingNote = false }: { size?: "sm" | "md" | "lg"; align?: "left" | "right"; connectingNote?: boolean }) {
+export function ConnectButton({
+  size = "sm",
+  align = "left",
+  connectingNote = false,
+  suggestInstall = true,
+}: {
+  size?: "sm" | "md" | "lg";
+  align?: "left" | "right";
+  connectingNote?: boolean;
+  /** False: render nothing when the browser has no wallet, instead of a link to install one. */
+  suggestInstall?: boolean;
+}) {
   const { address, chainId, status, connector: active } = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
@@ -78,6 +89,7 @@ export function ConnectButton({ size = "sm", align = "left", connectingNote = fa
       options.push({ key: GENERIC_INJECTED_ID, id: GENERIC_INJECTED_ID, name: "Browser wallet", icon: undefined, lastUsed: false, target: legacyInjected });
     }
     if (options.length === 0) {
+      if (!suggestInstall) return null;
       return (
         <span className="text-[13px] text-muted">
           No browser wallet. <ExternalLink href="https://metamask.io/download/">Install MetaMask</ExternalLink>

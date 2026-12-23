@@ -8,7 +8,7 @@ encrypted bids. On BNB Smart Chain testnet (97), the contract finds the lowest b
 owner's encrypted spending limits and pays, in one transaction and without decrypting anything. Losing suppliers receive
 an encrypted zero.
 
-**[Bid in a live auction](https://stipend-theta.vercel.app/try)** · **[Watch the video (3 min)](https://youtu.be/S7Dj0c26I9o)** · [Watch an agent buy](https://stipend-theta.vercel.app/procurement) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [All documents](docs/README.md)
+**[Bid in a live auction](https://stipend-theta.vercel.app/try)** · **[Watch the video (3 min)](https://youtu.be/S7Dj0c26I9o)** · [Watch a live purchase](https://stipend-theta.vercel.app/procurement) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [All documents](docs/README.md)
 
 ## Try it, no wallet needed
 
@@ -16,10 +16,11 @@ an encrypted zero.
    throwaway wallet, encrypts the price and bids against two demo suppliers in a real auction on chain 97. After
    settlement you decrypt your own payout. The server plays the buyer, so it learns your price only if you win; if you
    lose, only you can decrypt it.
-2. **[Watch an agent buy](https://stipend-theta.vercel.app/procurement)** (3 minutes). One click opens a real auction
-   between three demo suppliers. The winner delivers a signed report; the others refuse, because their own payout decrypts
-   to zero. Bid prices are drawn per auction from a server secret and published by the suppliers afterwards, so you can
-   check them against who was paid.
+2. **[Watch a live purchase](https://stipend-theta.vercel.app/procurement)** (3 minutes). One click opens a real auction
+   between three demo suppliers, with a server script as the buying agent
+   ([record of Claude doing it](docs/qa/stipend-v4-codex-live/live.json)). The winner delivers a signed report; the others
+   refuse, because their own payout decrypts to zero. Bid prices are drawn per auction from a server secret and published
+   by the suppliers afterwards, so you can check them against who was paid.
 3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: the same seller bot
    charged 45.00 for a 4.00 item when it could read the agent's allowance, and 4.00 when the allowance was encrypted.
 
@@ -48,8 +49,8 @@ Not hidden: participation and timing, which supplier delivers, and what a seller
 2. The AI agent (the operator) opens a request for quotes to two or three sellers the owner approved.
 3. Each seller encrypts its price for that contract and submits it before the deadline.
 4. `settle` ranks the bids, pays the lowest through the allowance and forwards the money, all on ciphertexts. If the price
-   is over a limit it pays zero instead of reverting, so nothing public tells the cases apart. An optional tripwire then
-   locks the rest of the period.
+   is over a limit it pays zero instead of reverting, so the settlement itself does not show which case it was; who
+   delivers afterwards can. An optional tripwire then locks the rest of the period.
 5. Each seller decrypts its own payout and delivers only if it was paid.
 
 The allowance also works without auctions, for agents that pay fixed prices over HTTP 402:
@@ -73,7 +74,7 @@ The allowance also works without auctions, for agents that pay fixed prices over
 | Contract (source verified) | Address |
 |---|---|
 | StipendRFQ, sealed auctions | [`0xD8505C19d13F09D05fa44D1b838557B9fc85898D`](https://testnet.bscscan.com/address/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) · [Sourcify](https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) |
-| StipendRFQ, guest market (same bytecode, demo buyer as owner) | [`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`](https://testnet.bscscan.com/address/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C) · [Sourcify](https://repo.sourcify.dev/97/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C) |
+| StipendRFQ, guest market (same contract code, demo buyer as owner) | [`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`](https://testnet.bscscan.com/address/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C) · [Sourcify](https://repo.sourcify.dev/97/0x337c2C18108630f3bd5cDA90cDdD7884DD61242C) |
 | Stipend, encrypted allowances (no admin, not upgradeable) | [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) · [Sourcify](https://repo.sourcify.dev/97/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA) |
 | cUSDCMock, Zama's ERC-7984 test token | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 

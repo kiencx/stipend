@@ -39,8 +39,9 @@ export function SiteHeader() {
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
           <FheStatusPill />
-          {/* Guests bid with a throwaway wallet: a connect prompt there would be misleading. */}
-          {path !== "/try" && <ConnectButton align="right" />}
+          {/* The public demos need no wallet, and every page that does asks for one itself: never suggest installing one here.
+              Guests bid with a throwaway wallet, so /try has no connect button at all. */}
+          {path !== "/try" && <ConnectButton align="right" suggestInstall={false} />}
         </div>
       </div>
       {/* Compact mobile nav scrolls smoothly sideways on narrow phones without overflowing the page. */}

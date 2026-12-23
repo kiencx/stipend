@@ -61,7 +61,7 @@ export function GuestAuction() {
       <Eyebrow>Live on BNB Smart Chain testnet · no wallet needed</Eyebrow>
       <h1 className="text-balance mt-3 max-w-3xl font-display text-4xl font-medium tracking-tight sm:text-5xl">Take a seat. Bid a price your rivals can&apos;t read.</h1>
       <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-ink-2">
-        An AI buyer wants one market report. Two demo suppliers are bidding, and the third seat is yours. Your price is encrypted in this browser;
+        A scripted buyer wants one market report. Two demo suppliers are bidding, and the third seat is yours. Your price is encrypted in this browser;
         the contract picks the lowest bid without decrypting any of them.
       </p>
       {mounted ? <Seat /> : <div className="mt-8 min-h-[420px]" />}
@@ -317,6 +317,7 @@ function BidForm({
             disabled={busy}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "guest-price-error" : "guest-price-hint"}
+            onFocus={(e) => e.target.select()} // the field starts filled in: typing should replace it, not append
             onChange={(e) => setInput(e.target.value)}
             className={cx(inputClass, "tabular h-14 max-w-[220px] font-mono text-2xl")}
           />
@@ -352,7 +353,7 @@ function BidForm({
         {!notice && !unavailable && usedUp && quota && (
           <p className="text-ink-2">
             {quota.usedToday >= quota.dailyLimit ? "Today's guest auctions are used up" : "You have used your guest auctions for today"}. More open{" "}
-            {formatDate(Math.floor(Date.parse(quota.resetsAt) / 1000))}. Meanwhile, <InlineLink href="/procurement">watch the agent run one</InlineLink>.
+            {formatDate(Math.floor(Date.parse(quota.resetsAt) / 1000))}. Meanwhile, <InlineLink href="/procurement">watch a live purchase</InlineLink>.
           </p>
         )}
       </div>
@@ -671,7 +672,7 @@ function WhoSees() {
         ))}
       </dl>
       <p className="mt-2 border-t border-line pt-4 text-[13px] leading-relaxed text-muted">
-        Contract: <AddressLink address={ADDRESSES.guestRfq} label="StipendRFQ, guest market" />, the same bytecode as the main one. Everyone can read who was
+        Contract: <AddressLink address={ADDRESSES.guestRfq} label="StipendRFQ, guest market" />, the same contract code as the main one with a different owner. Everyone can read who was
         invited. If you win, each rival can infer that someone bid no more than it did.
       </p>
     </Card>

@@ -91,7 +91,7 @@ export function ContractList() {
   const items: [string, string, string][] = [
     ["Stipend (policy contract, v3)", ADDRESSES.stipend, "Non-upgradeable, no admin. Holds encrypted caps and spending; checks them with FHE."],
     ["StipendRFQ (sealed procurement, v4 reference)", ADDRESSES.rfq, "Owner-bound sealed-bid RFQ escrow over Stipend v3. Compares up to 3 encrypted quotes and pays the winner inside FHE."],
-    ["StipendRFQ, guest market", ADDRESSES.guestRfq, "The same bytecode, owned by a demo buyer: where visitors bid as a supplier."],
+    ["StipendRFQ, guest market", ADDRESSES.guestRfq, "The same contract code with a demo buyer as owner: where visitors bid as a supplier."],
     ["StipendFaucet", ADDRESSES.faucet, "One transaction: mint USDCMock, wrap into your cUSDCMock balance. Once per 24 h."],
     ["cUSDCMock (ERC-7984, legacy)", ADDRESSES.token, "The confidential test token Stipend pays with. 6 decimals."],
     ["Zama ACL", ADDRESSES.acl, "Who may use or decrypt each ciphertext handle."],

@@ -41,10 +41,10 @@ export default function Landing() {
               Bid in a live auction
             </Link>
             <Link href="/procurement" className={SECONDARY} data-testid="cta-procurement">
-              Watch an agent buy
+              Watch a live purchase
             </Link>
           </div>
-          <p className="mt-4 text-[14px] text-muted">Both run on the real testnet contracts. No wallet needed.</p>
+          <p className="mt-4 text-[14px] text-muted">Both run on the real testnet contracts, with a scripted buyer. No wallet needed.</p>
         </div>
         <AuctionSlip />
       </section>
