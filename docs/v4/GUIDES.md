@@ -105,7 +105,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    `POST /api/procurement/guest-run` receives only its address. The server, as the buyer, approves the wallet as a seller,
    sends it 0.00012 tBNB for gas and opens an RFQ against AlphaFlow and Meridian with 120 seconds of bidding. The browser
    encrypts and submits the bid, and decrypts its own payout after settlement.
-2. It runs on a second `StipendRFQ` (`0x337C2c18108630F3bD5CdA90CDDd7884dd61242C`, same bytecode) because only an RFQ
+2. It runs on a second `StipendRFQ` (`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`, same bytecode) because only an RFQ
    contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
    (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #18 (5.00 per payment, 40.00
    and 20 payments per day, tripwire on). The main RFQ contract, its operator and allowance #17 are not involved.

@@ -13,7 +13,7 @@
     "approveHostedSeller1": "0x78cdf8e897f3fd76c138f88835d62bde037f98ff50228874268ac6e502b0da51",
     "approveHostedSeller2": "0xed9cfa5452ca64def4b808694f6db3f17104c991621bdd6f7fa0fcef95b4f0a2"
   },
-  "rfq": "0x337c2c18108630f3bd5cda90cddd7884dd61242c",
+  "rfq": "0x337c2C18108630f3bd5cDA90cDdD7884DD61242C",
   "rfqDeployBlock": 150093811,
   "allowanceId": "18",
   "allowance": {

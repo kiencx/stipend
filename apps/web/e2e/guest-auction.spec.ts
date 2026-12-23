@@ -18,7 +18,7 @@ function run(patch: Record<string, unknown> = {}, o: { guestQuoted?: boolean; wi
   const q = (s: typeof YOU, ok: boolean) => ({ ...s, status: ok ? "submitted" : "error", txHash: ok ? h("a") : null, httpStatus: 200, error: null, attempts: 1 });
   return {
     version: 1, id: "testrun0001", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), phase: "done", outcome: "delivered", cancelReason: null,
-    chainId: 97, rfqAddress: "0x337C2c18108630F3bD5CdA90CDDd7884dd61242C", specText: "x", specHash: h("1"), orderRef: h("2"), pricing: "first_price", rfqId: "9",
+    chainId: 97, rfqAddress: "0x337c2C18108630f3bd5cDA90cDdD7884DD61242C", specText: "x", specHash: h("1"), orderRef: h("2"), pricing: "first_price", rfqId: "9",
     deadline: now() - 30, settleBy: now() + 3000, sellers: [YOU, ALPHA, MERIDIAN], txs: { open: h("b"), settle: h("c"), cancel: null }, pendingTx: null,
     txAttempts: { open: 1, settle: 1, cancel: 0 }, quotes: [q(YOU, o.guestQuoted ?? true), q(ALPHA, true), q(MERIDIAN, true)], onChainQuoteCount: 3,
     deliveries: [ALPHA, MERIDIAN].map((p) => ({ ...p, status: p.providerId === o.winner ? "delivered" : "zero_payout", httpStatus: 200, reason: null, attempts: 1 })),

@@ -382,6 +382,10 @@ describe("guest routes", () => {
 });
 
 describe("guest market constants", () => {
+  it("every configured address has a valid checksum (viem refuses to call a contract otherwise)", () => {
+    for (const [name, address] of Object.entries(ADDRESSES)) expect(isAddress(address, { strict: true }), name).toBe(true);
+  });
+
   it("match the deployment record and stay inside the allowance even across a period boundary", () => {
     expect(ADDRESSES.guestRfq.toLowerCase()).toBe(deployed.rfq.toLowerCase());
     expect(ADDRESSES.guestRfqOwner.toLowerCase()).toBe(deployed.owner.toLowerCase());

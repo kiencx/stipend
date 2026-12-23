@@ -21,7 +21,7 @@ export const ADDRESSES = {
   rfqOwner: deployment.rfqOwner ?? "0x358aC78450594066376737E1bad32a22e772aB5B",
   /** The guest-bidding market: same StipendRFQ bytecode, owned by a dedicated demo-buyer wallet whose key the server
    *  holds (contracts/deployments/97-guest.json, scripts/guest-market-setup.mjs). */
-  guestRfq: "0x337C2c18108630F3bD5CdA90CDDd7884dd61242C",
+  guestRfq: "0x337c2C18108630f3bd5cDA90cDdD7884DD61242C",
   guestRfqOwner: "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2",
   faucet: deployment.stipendFaucet,
   token: deployment.token,
