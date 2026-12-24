@@ -39,6 +39,7 @@ const rfqAbi = parseAbi([
 ]);
 const SELLERS = [GUEST, ALPHA.seller, MERIDIAN.seller] as Hex[];
 const HANDLES = { quotes: ["1", "2", "3"], received: "4", isWinner: ["5", "6", "7"], payouts: ["8", "9", "a"] };
+const RPCS = /bsc-testnet-rpc\.publicnode\.com|data-seed-prebsc|bsc-testnet\.drpc\.org/;
 /** Answers the page's chain reads for auction #9 with the grants StipendRFQ makes. `down()` true: every RPC refuses. */
 async function mockChain(page: Page, down: () => boolean = () => false) {
   const answer = (data: Hex): Hex => {
@@ -65,7 +66,7 @@ async function mockChain(page: Page, down: () => boolean = () => false) {
     const buyers = account === BUYER && [HANDLES.received, ...HANDLES.isWinner].some((c) => h(c) === handle);
     return encodeFunctionResult({ abi: rfqAbi, functionName, result: mine || buyers });
   };
-  await page.route(/bsc-testnet-rpc\.publicnode\.com|data-seed-prebsc|bsc-testnet\.drpc\.org/, async (route) => {
+  await page.route(RPCS, async (route) => {
     if (down()) return route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { error: "down" } });
     const body = route.request().postDataJSON() as { id: number; method: string; params: [{ data: Hex }] } | { id: number; method: string; params: [{ data: Hex }] }[];
     const one = (b: { id: number; method: string; params: [{ data: Hex }] }) => ({ jsonrpc: "2.0", id: b.id, result: b.method === "eth_call" ? answer(b.params[0].data) : "0x61" });
@@ -178,6 +179,33 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       down = false;
       await view.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByTestId("role-count")).toHaveText("Can decrypt 2 of 8");
+    });
+
+    test("a slow decryption is explained, with what the published bids already imply", async ({ page }) => {
+      await page.clock.install();
+      await page.route(RPCS, () => {}); // never answers, like a stalled decryption service
+      await open(page, { session: { price: "1450000" }, run: run({ outcome: "delivery_incomplete" }) });
+      const step = page.getByRole("listitem").filter({ hasText: "Decrypting your own payout" });
+      await expect(step).toContainText("(in progress)"); // the run itself is over, this step is not
+      await expect(page.getByTestId("guest-expected")).toHaveCount(0);
+      await page.clock.fastForward(21_000);
+      await expect(step).toContainText("longer than usual");
+      await expect(page.getByTestId("guest-expected")).toContainText("It looks like you were outbid");
+      await expect(page.getByTestId("guest-expected")).toContainText("1.33");
+      await expect(page.getByTestId("guest-result")).toHaveCount(0); // no verdict without the payout
+    });
+
+    test("a decryption that keeps failing ends in a retry button, and an equal bid counts as lowest", async ({ page }) => {
+      await page.clock.install();
+      await mockChain(page, () => true);
+      await open(page, { session: { price: "1330000" }, run: run() });
+      await expect(page.getByText("Decrypting your own payout")).toBeVisible();
+      const retry = page.getByTestId("guest-auction").getByRole("button", { name: "Try again" });
+      await expect(async () => {
+        await page.clock.fastForward(16 * 60_000);
+        await expect(retry).toBeVisible({ timeout: 300 });
+      }).toPass({ timeout: 40_000 });
+      await expect(page.getByTestId("guest-expected")).toContainText("It looks like you won");
     });
 
     test("missed the deadline", async ({ page }) => {

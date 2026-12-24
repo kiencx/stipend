@@ -30,6 +30,9 @@ const GUEST = "guest";
 /** Do not start encrypting with less than this left: the transaction could miss the on-chain deadline. */
 const MIN_SECONDS_TO_BID = 12;
 const MAX_PRICE = 100_000_000n; // 100.00
+/** Zama's testnet decryption usually answers within seconds, but has taken many minutes: say so, and keep asking this long. */
+const SLOW_DECRYPT_MS = 20_000;
+const GIVE_UP_DECRYPT_MS = 15 * 60_000;
 
 interface ApiView {
   readonly run?: LiveRun | null;
@@ -389,7 +392,7 @@ function InlineLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-type Local = { readonly phase: "idle" | "encrypting" | "sending" | "error"; readonly message?: string };
+type Local = { readonly phase: "idle" | "encrypting" | "sending" | "error"; readonly message?: string; readonly slow?: boolean };
 
 function Auction({
   session,
@@ -461,6 +464,8 @@ function Auction({
     if (revealing.current || !rfqId) return;
     revealing.current = true;
     setReveal({ phase: "encrypting" });
+    const slow = setTimeout(() => setReveal({ phase: "encrypting", slow: true }), SLOW_DECRYPT_MS);
+    const giveUpAt = Date.now() + GIVE_UP_DECRYPT_MS;
     try {
       const seller = await guestSeller(session);
       for (let attempt = 1; ; attempt++) {
@@ -470,13 +475,15 @@ function Auction({
           setReveal({ phase: "idle" });
           return;
         } catch (e) {
-          if (attempt >= 5) throw e;
+          const unanswered = (e as { retryable?: unknown }).retryable === true;
+          if (unanswered ? Date.now() >= giveUpAt : attempt >= 5) throw e;
           await new Promise((r) => setTimeout(r, 3_000));
         }
       }
     } catch (e) {
       setReveal({ phase: "error", message: errorMessage(e) });
     } finally {
+      clearTimeout(slow);
       revealing.current = false;
     }
   }, [rfqId, session, update]);
@@ -488,6 +495,8 @@ function Auction({
 
   const bidsPublished = settled && Boolean(run?.sealedBids);
   const missed = Boolean(run) && !onChain && (settled || phase === "settling" || (left === 0 && phase === "waiting" && !session.quoteTx));
+  /** Settled and bids published, but Zama has not answered our decryption: say what the published bids already imply. */
+  const awaitingPayout = settled && onChain && session.payout === null && bidsPublished && (reveal.slow === true || reveal.phase === "error");
   const showResult = settled && (missed || session.payout !== null) && (bidsPublished || phase === "done");
 
   const row = (done: boolean, running: boolean): RowStatus => (done ? "done" : running && !over ? "running" : over ? "skipped" : "pending");
@@ -496,6 +505,7 @@ function Auction({
   return (
     <div className="space-y-6">
       {showResult && run && <Result session={session} run={run} missed={missed} onReset={onReset} />}
+      {awaitingPayout && run && <Expected price={price} run={run} />}
       {/* Wait for the suppliers' answers unless we won: until then the page does not know who was paid. */}
       {showResult && run && rfqId && (phase === "done" || (session.payout !== null && session.payout !== "0")) && <RoleView rfqId={rfqId} sellers={roleSellers(session, run, missed)} />}
       {(phase === "failed" || phase === "cancelled") && (
@@ -577,8 +587,9 @@ function Auction({
             txHash={run?.txs.settle ?? undefined}
           />
           <StepRow
-            status={session.payout !== null ? "done" : reveal.phase === "error" ? "failed" : row(false, settled && onChain)}
-            label={session.payout !== null ? "You decrypted your own payout" : "You decrypt your own payout"}
+            // Decrypting goes on after the run itself is over, so it does not follow row()'s "over means skipped".
+            status={session.payout !== null ? "done" : reveal.phase === "error" ? "failed" : settled && onChain ? "running" : row(false, false)}
+            label={session.payout !== null ? "You decrypted your own payout" : settled && onChain ? "Decrypting your own payout" : "You decrypt your own payout"}
             detail={
               reveal.phase === "error" ? (
                 <>
@@ -587,6 +598,8 @@ function Auction({
                     Try again
                   </Button>
                 </>
+              ) : session.payout === null && reveal.slow ? (
+                "This is taking longer than usual: Zama's testnet decryption service can be slow. Your auction is settled and nothing is lost. Keep this tab open and the page keeps asking."
               ) : undefined
             }
           />
@@ -594,6 +607,35 @@ function Auction({
         {run?.error && !over && <p className="mt-3 text-[13px] text-muted">{run.error.message}</p>}
       </Card>
     </div>
+  );
+}
+
+/** Shown while our own payout cannot be decrypted yet. The published bids point to an outcome; only the payout proves it. */
+function Expected({ price, run }: { price: bigint; run: LiveRun }) {
+  const lowest = (run.sealedBids?.bids ?? []).map((b) => ({ name: shortName(b.providerName), price: BigInt(b.price) })).sort((a, b) => (a.price < b.price ? -1 : 1))[0];
+  if (!lowest) return null;
+  const beaten = lowest.price < price; // equal bids go to the visitor, who sits first
+  return (
+    <section className="rounded-[var(--radius-card)] border border-brass/40 bg-brass-wash p-6 sm:p-8" data-testid="guest-expected" aria-live="polite">
+      <h2 className="font-display text-2xl font-medium">{beaten ? "It looks like you were outbid" : "It looks like you won"}</h2>
+      <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">
+        {beaten ? (
+          <>
+            {lowest.name} published a bid of <strong className="tabular text-ink">{formatToken(lowest.price)}</strong>, below your {formatToken(price)}.
+          </>
+        ) : (
+          <>
+            The lowest rival bid was <strong className="tabular text-ink">{formatToken(lowest.price)}</strong>, not below your {formatToken(price)}.
+          </>
+        )}{" "}
+        The proof is your own payout, which this page could not decrypt yet.
+      </p>
+      {run.txs.settle && (
+        <p className="mt-4 text-[14px]">
+          <ExternalLink href={txUrl(run.txs.settle)}>See the settlement on BscScan</ExternalLink>
+        </p>
+      )}
+    </section>
   );
 }
 
