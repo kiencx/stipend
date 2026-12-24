@@ -13,7 +13,7 @@ interface IERC7984Transfer {
     function confidentialTransfer(address to, euint64 amount) external returns (euint64 transferred);
 }
 
-/// @title StipendRFQ: sealed-bid requests for quotes paid through one Stipend allowance (spike, not deployed in v3)
+/// @title StipendRFQ: sealed-bid requests for quotes paid through one Stipend allowance
 /// @notice The owner creates a Stipend allowance whose `agent` is THIS contract, then binds it with `bindAllowance`.
 ///         The owner, or an operator acting for the owner's AI agent, opens a request for quotes (RFQ) to 2 or 3
 ///         sellers the owner approved. Each seller submits an encrypted quote made for this contract. After the

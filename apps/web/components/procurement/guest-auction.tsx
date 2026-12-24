@@ -15,10 +15,12 @@ import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
 import { cancelExplanation } from "@/lib/rfq/live-run-copy";
 import { guestAddressOf, guestSeller, guestVerdict, loadGuestSession, saveGuestSession, sessionToStart } from "@/lib/rfq/guest-session";
 import type { GuestSession } from "@/lib/rfq/guest-session";
+import type { RoleSeller } from "@/lib/rfq/role-view";
 import { SealedValue, StepRow, useMounted, useTicker } from "../client-ui";
 import type { RowStatus } from "../client-ui";
 import { useFheState } from "../fhe-status";
 import { AddressLink, Badge, Button, Card, ExternalLink, Eyebrow, Field, Spinner, cx, inputClass } from "../ui";
+import { RoleView } from "./role-view";
 
 const API = "/api/procurement/guest-run";
 const POLL_MS = 4_000;
@@ -494,6 +496,8 @@ function Auction({
   return (
     <div className="space-y-6">
       {showResult && run && <Result session={session} run={run} missed={missed} onReset={onReset} />}
+      {/* Wait for the suppliers' answers unless we won: until then the page does not know who was paid. */}
+      {showResult && run && rfqId && (phase === "done" || (session.payout !== null && session.payout !== "0")) && <RoleView rfqId={rfqId} sellers={roleSellers(session, run, missed)} />}
       {(phase === "failed" || phase === "cancelled") && (
         <Card className="p-6" data-testid="guest-stopped">
           <h2 className="font-display text-2xl font-medium">This auction did not finish</h2>
@@ -591,6 +595,24 @@ function Auction({
       </Card>
     </div>
   );
+}
+
+/** What this page knows about each seller that bid: our own price and payout, and what the rivals published. */
+function roleSellers(session: GuestSession, run: LiveRun, missed: boolean): RoleSeller[] {
+  const known = run.sellers.flatMap((s): RoleSeller[] => {
+    if (s.providerId === GUEST) {
+      return missed ? [] : [{ address: s.seller, name: "You", you: true, price: BigInt(session.price), payout: session.payout === null ? null : BigInt(session.payout) }];
+    }
+    if (run.quotes.find((q) => q.providerId === s.providerId)?.status !== "submitted") return [];
+    const bid = run.sealedBids?.bids.find((b) => b.providerId === s.providerId);
+    const price = bid ? BigInt(bid.price) : null;
+    const delivery = run.deliveries.find((d) => d.providerId === s.providerId)?.status;
+    // First price: the paid seller receives exactly its own bid. A supplier delivers only after decrypting its payout.
+    const payout = delivery === "delivered" ? price : delivery === "zero_payout" ? 0n : null;
+    return [{ address: s.seller, name: shortName(s.providerName), you: false, price, payout }];
+  });
+  // One seller is paid at most, so once we know who, the others received 0.
+  return known.some((s) => s.payout !== null && s.payout > 0n) ? known.map((s) => (s.payout === null ? { ...s, payout: 0n } : s)) : known;
 }
 
 const VERDICT = {

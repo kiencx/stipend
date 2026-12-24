@@ -113,6 +113,10 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
    if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
    the run record publishes the rivals' bids and who was paid.
+   The result then offers the same auction as each role (buyer, winner, losing seller, a fresh outsider wallet). The page
+   asks Zama's ACL contract `persistAllowed` for every ciphertext and wallet, so what each role can open is not hard-coded.
+   It holds no other wallet's key: the amounts come from the visitor's own price and payout and the published bids
+   (`apps/web/lib/rfq/role-view.ts`).
 4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open. A visitor who leaves before the RFQ opens is
    dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0008 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.

@@ -15,7 +15,8 @@ an encrypted zero.
 1. **[Take a supplier's seat](https://stipend-theta.vercel.app/try)** (3 minutes). Type a price. Your browser makes a
    throwaway wallet, encrypts the price and bids against two demo suppliers in a real auction on chain 97. After
    settlement you decrypt your own payout. The server plays the buyer, so it learns your price only if you win; if you
-   lose, only you can decrypt it.
+   lose, only you can decrypt it. Then read the same auction as the buyer, the winner, a losing seller or an outsider,
+   with each wallet's permissions read live from Zama's access contract.
 2. **[Watch a live purchase](https://stipend-theta.vercel.app/procurement)** (3 minutes). One click opens a real auction
    between three demo suppliers, with a server script as the buying agent
    ([record of Claude doing it](docs/qa/stipend-v4-codex-live/live.json)). The winner delivers a signed report; the others
