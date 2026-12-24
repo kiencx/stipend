@@ -96,4 +96,13 @@ describe("validateAllowanceForm", () => {
     const r = validateAllowanceForm({ ...base, gasForAgent: "" }, ctx);
     expect(r.ok && r.params.gasForAgent).toBe(0n);
   });
+
+  it("accepts decimal commas in the caps, days and gas", () => {
+    const dot = validateAllowanceForm({ ...base, perTxCap: "1.5", periodCap: "12.25", expiresInDays: "0.5", gasForAgent: "0.002" }, ctx);
+    const comma = validateAllowanceForm({ ...base, perTxCap: "1,5", periodCap: "12,25", expiresInDays: "0,5", gasForAgent: "0,002" }, ctx);
+    expect(dot.ok).toBe(true);
+    expect(comma).toEqual(dot);
+    const thousands = validateAllowanceForm({ ...base, expiresInDays: "1,000", gasForAgent: "1,000" }, ctx);
+    expect(!thousands.ok && Object.keys(thousands.errors).sort()).toEqual(["expiresInDays", "gasForAgent"]);
+  });
 });

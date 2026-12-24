@@ -328,7 +328,7 @@ function BidForm({
               justFocused.current = false;
             }}
             onChange={(e) => setInput(e.target.value)}
-            className={cx(inputClass, "tabular h-14 max-w-[220px] font-mono text-2xl")}
+            className={cx(inputClass, "tabular h-14 max-w-[220px] font-mono text-2xl!")}
           />
         </Field>
         <div className="mt-6 flex flex-wrap items-center gap-3">

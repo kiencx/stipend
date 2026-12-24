@@ -32,12 +32,21 @@ describe("format", () => {
     for (const bad of ["0", "abc", "1e3", "-1", "1.1234567", ""]) expect(tokenInputError(bad), bad).toBe("A positive amount, up to 6 decimals.");
   });
 
-  it("refuses commas instead of stripping them (\"0,5\" must not become 5)", () => {
-    for (const bad of ["0,5", "1,000", "1,000.25", "5,"]) {
-      expect(parseTokenInput(bad), bad).toBeUndefined();
-      expect(tokenInputError(bad), bad).toBe("Use a dot for decimals, e.g. 0.5 (no commas).");
-    }
+  it("reads a decimal comma, as typed on phone keypads without a dot key", () => {
+    expect(parseTokenInput("1,10")).toBe(1_100_000n);
+    expect(parseTokenInput("0,5")).toBe(500_000n);
+    expect(parseTokenInput("0,125")).toBe(125_000n);
+    expect(parseTokenInput("1,2345")).toBe(1_234_500n);
+    expect(tokenInputError("1,10")).toBeUndefined();
     expect(parseTokenInput("0.5")).toBe(500_000n);
+  });
+
+  it("refuses a comma that may separate thousands instead of guessing", () => {
+    for (const bad of ["1,000", "999,999", "1,000.25", "1.000,25", "1,000,000", "1,2,3"]) {
+      expect(parseTokenInput(bad), bad).toBeUndefined();
+      expect(tokenInputError(bad), bad).toBe("Write thousands without a separator, e.g. 1000. Decimals: 1.5 or 1,5.");
+    }
+    for (const bad of ["5,", ",", ",5", "1,1234567", "-1,5"]) expect(parseTokenInput(bad), bad).toBeUndefined();
   });
 
   it("formats durations, ms and relative times", () => {

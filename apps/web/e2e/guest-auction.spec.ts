@@ -64,14 +64,14 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       const calls: string[] = [];
       await open(page, { calls, run: run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null }, {}) });
       const start = page.getByTestId("guest-start");
-      await page.getByLabel(/Your price/).fill("0,5");
+      await page.getByLabel(/Your price/).fill("1,000");
       await expect(start).toBeDisabled();
-      await page.getByLabel(/Your price/).fill("1.234567");
+      await page.getByLabel(/Your price/).fill("1,234567"); // a decimal comma: some phone keypads have no dot key
       await start.click();
       await expect(page.getByTestId("guest-auction")).toBeVisible();
       const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;
       expect(Object.keys(JSON.parse(post.slice(post.indexOf("{"))))).toEqual(["address"]);
-      expect(calls.join()).not.toMatch(/1\.?234567/);
+      expect(calls.join()).not.toMatch(/1[.,]?234567/);
     });
 
     test("bidding open", async ({ page }) => {
@@ -200,3 +200,13 @@ for (const engine of ["chromium", "webkit", "firefox"] as const) {
     }
   });
 }
+
+test.describe("touch device", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test("the price field is at least 16 px, so iOS Safari does not zoom in on it", async ({ page }) => {
+    await open(page, {});
+    const field = page.getByLabel(/Your price/);
+    await expect(field).toBeVisible();
+    expect(await field.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  });
+});

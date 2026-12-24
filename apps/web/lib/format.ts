@@ -21,10 +21,20 @@ export function formatToken(units: bigint): string {
 /** The largest token amount (base units) an encrypted uint64 can hold. */
 export const MAX_TOKEN_UNITS = 0xffff_ffff_ffff_ffffn;
 
-function checkTokenInput(input: string): { value: bigint } | { error: string } {
+/**
+ * Reads one comma as the decimal separator ("1,10" -> "1.10"): phone keypads in many regions have no dot key. Undefined
+ * when the comma may be a thousands separator ("1,000", "1,000.25"): a comma is never stripped, so "0,5" cannot become 5.
+ */
+export function normalizeDecimal(input: string): string | undefined {
   const t = input.trim();
-  // A comma is refused, not stripped: "0,5" must never become 5.
-  if (t.includes(",")) return { error: "Use a dot for decimals, e.g. 0.5 (no commas)." };
+  if (!t.includes(",")) return t;
+  if (t.includes(".") || t.indexOf(",") !== t.lastIndexOf(",") || /^[1-9]\d{0,2},\d{3}$/.test(t)) return undefined;
+  return t.replace(",", ".");
+}
+
+function checkTokenInput(input: string): { value: bigint } | { error: string } {
+  const t = normalizeDecimal(input);
+  if (t === undefined) return { error: "Write thousands without a separator, e.g. 1000. Decimals: 1.5 or 1,5." };
   if (!/^\d+(\.\d{1,6})?$/.test(t)) return { error: "A positive amount, up to 6 decimals." };
   const v = parseUnits(t, TOKEN_DECIMALS);
   if (v <= 0n) return { error: "A positive amount, up to 6 decimals." };

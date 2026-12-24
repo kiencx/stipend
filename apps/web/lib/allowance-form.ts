@@ -1,7 +1,7 @@
 // Validation of the "create allowance" form. Pure (unit tested in test/allowance-form.test.ts).
 import { getAddress, isAddress, isAddressEqual, parseEther, zeroAddress } from "viem";
 import type { Address } from "viem";
-import { parseTokenInput, tokenInputError } from "./format";
+import { normalizeDecimal, parseTokenInput, tokenInputError } from "./format";
 
 export interface AllowanceFormInput {
   readonly agent: string;
@@ -69,8 +69,8 @@ export function validateAllowanceForm(input: AllowanceFormInput, ctx: AllowanceF
     errors.periodSeconds = "Choose a period length.";
   }
 
-  // Plain decimals only, like the caps: no exponents ("1e1"), hex or signs.
-  const d = input.expiresInDays.trim();
+  // Plain decimals only, like the caps (a decimal comma is fine): no exponents ("1e1"), hex or signs.
+  const d = normalizeDecimal(input.expiresInDays) ?? "";
   const days = /^(\d+(\.\d+)?|\.\d+)$/.test(d) ? Number(d) : NaN;
   const expirySeconds = Math.round(days * 86400);
   if (!Number.isFinite(days)) errors.expiresInDays = "A number of days, e.g. 2 or 0.5.";
@@ -86,9 +86,9 @@ export function validateAllowanceForm(input: AllowanceFormInput, ctx: AllowanceF
   else if (maxPayments > 50) warnings.push("A high payment count lets an agent probe its caps faster (each attempt is one comparison).");
 
   let gas = 0n;
-  const g = input.gasForAgent.trim();
+  const g = normalizeDecimal(input.gasForAgent);
   if (g !== "" && g !== "0") {
-    if (!/^\d+(\.\d{1,18})?$/.test(g)) errors.gasForAgent = "An amount of tBNB, e.g. 0.002.";
+    if (g === undefined || !/^\d+(\.\d{1,18})?$/.test(g)) errors.gasForAgent = "An amount of tBNB, e.g. 0.002.";
     else {
       gas = parseEther(g);
       if (gas > parseEther("0.05")) errors.gasForAgent = "Keep it small: at most 0.05 tBNB.";

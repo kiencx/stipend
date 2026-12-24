@@ -110,6 +110,16 @@
   }
 }
 
+/* iOS Safari zooms the page in (and stays there) when a focused field has text under 16 px. Outside the layers, so it
+   also beats the small text utilities on the fields. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
 @keyframes lab-reveal {
   from {
     opacity: 0.25;
