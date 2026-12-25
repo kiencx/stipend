@@ -54,7 +54,7 @@ function Intro({ friends }: { friends: boolean }) {
 
 /**
  * Who the visitor bids against: the demo suppliers, or friends in a room. Most visitors are alone, so the page never asks:
- * the room is offered after a result, and opened directly by /try?friends or an invite link.
+ * the room is a line of text under the form and after a result, and opens directly by /try?friends or an invite link.
  */
 function Rivals() {
   const [friends, setFriends] = useState(() => opensRooms() || Boolean(loadGuestSession()?.roomId));
@@ -259,6 +259,7 @@ function Seat({ onFriends }: { onFriends: () => void }) {
           skew={clockSkew}
           notice={notice}
           onCancel={reset}
+          onFriends={onFriends}
           initialPrice={session?.price ?? null}
           onBid={(price) => {
             generation.current += 1;
@@ -287,6 +288,7 @@ function BidForm({
   initialPrice,
   onBid,
   onCancel,
+  onFriends,
 }: {
   status: ApiView | null;
   busy: boolean;
@@ -298,6 +300,7 @@ function BidForm({
   initialPrice: string | null;
   onBid: (price: bigint) => void;
   onCancel: () => void;
+  onFriends: () => void;
 }) {
   const price = usePriceInput(initialPrice, MAX_PRICE);
   const now = useTicker(queuedBehind !== null, 1000);
@@ -382,6 +385,16 @@ function BidForm({
       <p className="mt-6 border-t border-line pt-4 text-[13px] leading-relaxed text-muted">
         This tab creates a throwaway test wallet and the demo buyer sends it a little test gas. All tokens are testnet tokens with no value. The two rivals
         are demo suppliers run by the Stipend team.
+        {!busy && (
+          <>
+            {" "}
+            Want rivals we don&apos;t run?{" "}
+            <Button variant="quiet" onClick={onFriends} data-testid="guest-open-room">
+              Open a room
+            </Button>{" "}
+            for a friend, or for yourself in a second window.
+          </>
+        )}
       </p>
     </Card>
   );

@@ -125,7 +125,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days).
 
 #### Friends: two or three visitors bid only against each other
-1. `/try?friends` opens the form (also offered after a result against the suppliers). The host types a price and opens a room;
+1. `/try?friends` opens the form (also linked under the bid form and after a result against the suppliers). The host types a price and opens a room;
    `/try?room=<id>` is the invitation (72 random bits). Each person types a price in
    their own browser. `POST /api/procurement/guest-run/room` receives an address and the room id, never a price.
 2. The auction opens by itself once three people are present, or with two when the host asks. Present means that the page

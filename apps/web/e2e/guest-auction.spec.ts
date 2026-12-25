@@ -8,6 +8,8 @@ import type { Page } from "@playwright/test";
 import { decodeFunctionData, encodeFunctionResult, multicall3Abi, parseAbi } from "viem";
 import type { Hex } from "viem";
 
+/** A bid waits for 4.6 MB of encryption keys from Zama: 5 to 15 s alone, more with several browsers at once. */
+const KEYS_MS = 60_000;
 const KEY = `0x${"11".repeat(32)}`; // throwaway test key, never funded
 const GUEST = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A";
 const h = (c: string) => `0x${c.repeat(64)}`;
@@ -114,10 +116,22 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(start).toBeDisabled();
       await page.getByLabel(/Your price/).fill("1,234567"); // a decimal comma: some phone keypads have no dot key
       await start.click();
-      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: 60_000 }); // waits for 4.6 MB of encryption keys
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: KEYS_MS });
       const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;
       expect(Object.keys(JSON.parse(post.slice(post.indexOf("{"))))).toEqual(["address"]);
       expect(calls.join()).not.toMatch(/1[.,]?234567/);
+    });
+
+    test("form: leads to a room, but not while a bid is under way", async ({ page }) => {
+      await open(page, { run: run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null }, {}) });
+      const room = page.getByTestId("guest-open-room");
+      await room.click();
+      await expect(page.getByTestId("room-form")).toBeVisible();
+      await expect(page).toHaveURL(/\/try\?friends$/);
+      await page.getByRole("button", { name: "Bid against the demo suppliers" }).click();
+      await expect(room).toBeVisible();
+      await page.getByTestId("guest-start").click();
+      await expect(room).toHaveCount(0);
     });
 
     test("bidding open", async ({ page }) => {
@@ -134,7 +148,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
     test("lost", async ({ page }) => {
       await open(page, { session: { payout: "0", price: "1700000" }, run: run({}, { winner: "meridian-onchain" }) });
       await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "lost");
-      await page.getByTestId("guest-friends").click(); // the only way to a room from the page itself
+      await page.getByTestId("guest-friends").click();
       await expect(page.getByRole("heading", { name: "Bid against your friends" })).toBeVisible();
       await page.reload();
       await expect(page.getByTestId("room-form")).toBeVisible();
@@ -246,7 +260,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await page.waitForTimeout(1_500);
       expect(seatRequests(calls)).toEqual([]);
       release();
-      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: KEYS_MS });
       expect(seatRequests(calls)).toHaveLength(1);
     });
 
@@ -261,7 +275,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       expect(seatRequests(calls)).toEqual([]);
       down = false;
       await failed.getByRole("button", { name: "Try again" }).click();
-      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: KEYS_MS });
       expect(seatRequests(calls)).toHaveLength(1);
     });
 
@@ -277,7 +291,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
     test("a reload before the answer arrived resumes with the same wallet", async ({ page }) => {
       const calls: string[] = [];
       await open(page, { calls, session: { runId: null, quoteTx: null, quoteHandle: null }, run: run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null }) });
-      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: KEYS_MS });
       expect(calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))).toContain(GUEST);
     });
 
@@ -289,7 +303,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await open(page, { calls, run: mine, start: (n) => (n <= 4 ? answers[n - 1]! : { code: 201, body: { started: true, run: mine } }) });
       await page.getByTestId("guest-start").click();
       await expect(page.getByText(/Another visitor is bidding right now/)).toBeVisible();
-      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: 35_000 });
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: KEYS_MS });
       expect(calls.filter((c) => c.includes("otherrun001"))).toEqual([]);
       expect(new Set(calls.filter((c) => c.startsWith("POST /api/procurement/guest-run {"))).size).toBe(1); // one wallet throughout
     });
