@@ -37,9 +37,12 @@ const BUYER = "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2";
 const rfqAbi = parseAbi([
   "function getRfq(uint256) view returns (uint8 status, uint8 pricing, uint48 deadline, uint8 quoteCount, bytes32 specHash, address[] sellers)",
   "function getEncryptedRfq(uint256) view returns (bytes32[] quotes, bytes32 received, bytes32[] isWinner, bytes32[] payouts)",
+  "function getRfqBinding(uint256) view returns (uint256 boundAllowanceId, uint64 boundEpoch, uint48 settleBy, uint64[] sellerEpochs)",
+  "function getEncryptedState(uint256) view returns (bytes32 perTxCap, bytes32 periodCap, bytes32 spentInPeriod, bytes32 lifetimeSpent)",
   "function persistAllowed(bytes32 handle, address account) view returns (bool)",
 ]);
 const SELLERS = [GUEST, ALPHA.seller, MERIDIAN.seller] as Hex[];
+const LIMITS = ["b", "c"];
 const HANDLES = { quotes: ["1", "2", "3"], received: "4", isWinner: ["5", "6", "7"], payouts: ["8", "9", "a"] };
 const RPCS = /bsc-testnet-rpc\.publicnode\.com|data-seed-prebsc|bsc-testnet\.drpc\.org/;
 /** Answers the page's chain reads for auction #9 with the grants StipendRFQ makes. `down()` true: every RPC refuses. */
@@ -61,11 +64,13 @@ async function mockChain(page: Page, down: () => boolean = () => false) {
       const all = (x: string[]) => x.map((c) => h(c) as Hex);
       return encodeFunctionResult({ abi: rfqAbi, functionName, result: [all(HANDLES.quotes), h(HANDLES.received) as Hex, all(HANDLES.isWinner), all(HANDLES.payouts)] });
     }
+    if (functionName === "getRfqBinding") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [19n, 1n, 1, [1n, 1n, 1n]] });
+    if (functionName === "getEncryptedState") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [h(LIMITS[0]!) as Hex, h(LIMITS[1]!) as Hex, h("d") as Hex, h("e") as Hex] });
     if (functionName !== "persistAllowed") throw new Error(`unexpected call ${functionName}`);
     const [handle, account] = args;
     const who = SELLERS.findIndex((s) => s.toLowerCase() === account.toLowerCase());
     const mine = who >= 0 && [HANDLES.quotes[who], HANDLES.payouts[who]].some((c) => h(c!) === handle);
-    const buyers = account === BUYER && [HANDLES.received, ...HANDLES.isWinner].some((c) => h(c) === handle);
+    const buyers = account === BUYER && [...LIMITS, HANDLES.received, ...HANDLES.isWinner].some((c) => h(c) === handle);
     return encodeFunctionResult({ abi: rfqAbi, functionName, result: mine || buyers });
   };
   await page.route(RPCS, async (route) => {
@@ -161,8 +166,9 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await mockChain(page);
       await open(page, { session: { payout: "1290000" }, run: run() });
       const view = page.getByTestId("role-view");
-      await expect(page.getByTestId("role-count")).toHaveText("Can decrypt 2 of 8");
-      expect(await readableRows(page)).toEqual(["received", "winner"]); // the buyer: never a bid
+      await expect(page.getByTestId("role-count")).toHaveText("Can decrypt 4 of 10");
+      expect(await readableRows(page)).toEqual(["limit-payment", "limit-period", "received", "winner"]); // the buyer: never a bid
+      await expect(view.getByTestId("role-row-limit-payment")).toContainText("not published here");
       await expect(view.getByTestId("role-row-received")).toContainText("1.29");
       await expect(view.getByTestId("role-row-winner")).toContainText("You");
       await view.getByRole("tab", { name: "Winner (you)" }).click();
@@ -197,7 +203,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(view.getByTestId("role-count")).toHaveCount(0);
       down = false;
       await view.getByRole("button", { name: "Try again" }).click();
-      await expect(page.getByTestId("role-count")).toHaveText("Can decrypt 2 of 8");
+      await expect(page.getByTestId("role-count")).toHaveText("Can decrypt 4 of 10");
     });
 
     test("a slow decryption is explained, with what the published bids already imply", async ({ page }) => {

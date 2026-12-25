@@ -9,8 +9,11 @@ export const MAX_GAS_ATTEMPTS = 3;
  */
 export const GUEST_RUN_DAILY_LIMIT = 30;
 export const GUEST_PER_CLIENT_DAILY_LIMIT = 5;
-/** Bidding time: the visitor's browser needs about 15 s to encrypt and send, a cold supplier up to 40 s. */
-export const GUEST_BIDDING_SECONDS = 120;
+/**
+ * Bidding time. The contract settles only after the deadline, so everybody waits for it. The keys are loaded before the
+ * auction opens: a browser then needs 15 to 20 s to encrypt and send, a cold supplier up to 46 s.
+ */
+export const GUEST_BIDDING_SECONDS = 90;
 
 /**
  * Friends auctions: two or three visitors bid only against each other, and count against the same daily limits. The page
@@ -18,5 +21,6 @@ export const GUEST_BIDDING_SECONDS = 120;
  * enforce that: a bid is encrypted, and a round without a hosted supplier can end above it. So the allowance itself caps
  * a payment at 2.00 and has no tripwire: one refused payment must not stop the auctions after it.
  */
-export const FRIENDS_BIDDING_SECONDS = 150;
+/** Phones took up to 41 s to bid in auction #26. */
+export const FRIENDS_BIDDING_SECONDS = 100;
 export const FRIENDS_MAX_PRICE = 2_000_000n;

@@ -7,7 +7,8 @@
  * - Every address, transaction hash, block number, gas count, live HCU reading, ACL refusal, and disclosed test value
  *   below comes verbatim from that verified chain-97 run.
  * - Per `LIVE-VALIDATION.md`, the Dec 20 live run verified on-chain settlements, encrypted payouts, balance reconciliation,
- *   and KMS ACL denials; it did NOT execute off-chain HTTP service delivery.
+ *   and ACL refusals (raised by the Zama SDK after it read the on-chain ACL, before any request reached the relayer or the
+ *   KMS); it did NOT execute off-chain HTTP service delivery.
  * - Per `ACL-MATRIX.md`, gas is NOT a privacy guarantee (paid vs refused settlements can differ slightly in gas due to
  *   cold/warm storage); HCU is outcome-independent.
  * - Allowance #12 used in that run was revoked at cleanup (tx `0xcaea8102...ca3d`) and must never be reused.

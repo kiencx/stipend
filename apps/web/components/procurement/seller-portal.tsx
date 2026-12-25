@@ -231,7 +231,7 @@ function VerifiedSellerEvidence() {
           <p className="mt-1 max-w-2xl text-[13.5px] text-ink-2">
             Pick one of the three independent test seller wallets from the verified chain-97 run. Each seller sees <strong>only</strong> its
             own quote and its own payout; rival bids, owner caps, winner flags, and encrypted policy causes remain sealed. (Note: per{" "}
-            <code className="font-mono text-[12px]">LIVE-VALIDATION.md</code>, the Dec 20 run verified on-chain payouts and KMS denials; the
+            <code className="font-mono text-[12px]">LIVE-VALIDATION.md</code>, the Dec 20 run verified on-chain payouts and ACL refusals; the
             delivery column shows the off-chain delivery gate rule derived from each verified payout.)
           </p>
         </div>

@@ -20,8 +20,8 @@ Source record: [`scripts/results/rfq-live-2026-12-20T06-50-44-914Z.json`](../../
 - **Validated `Stipend` V3:** [`0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA`](https://testnet.bscscan.com/address/0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA)
 - **Validated `cUSDCMock`:** [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78)
 - **Validated `StipendRFQ`:** [`0xD8505C19d13F09D05fa44D1b838557B9fc85898D`](https://testnet.bscscan.com/address/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) (deploy tx [`0x8d178b87…e3ef2`](https://testnet.bscscan.com/tx/0x8d178b879e67577d7536fac50b33c0005da8c24f8fe340931a2734432f3e3ef2), block `149531984`), source verified on [Sourcify](https://repo.sourcify.dev/97/0xD8505C19d13F09D05fa44D1b838557B9fc85898D) (`match` for creation and runtime bytecode)
-- **Summary metrics:** `29` unique successful transactions · `3` independent seller wallets · `4` RFQ scenarios · `43/43` authorized decryption assertions passed · `6/6` unauthorized decryption attempts denied (`NotEntitledError`) · `10/10` ACL snapshot checks passed · Allowance `#12` revoked at cleanup ([`0xcaea8102…ca3d`](https://testnet.bscscan.com/tx/0xcaea81027fbcff6de706cda9ce75bb02f199ab664bc5566d632a043e6082ca3d), block `149532596`).
-- **Scope honesty:** Verified on-chain settlements, encrypted payouts, KMS ACL denials, and balance reconciliation (`Owner -4.65`, `Seller 0 +1.90`, `Seller 1 +2.75`, `Seller 2 0.00`). Off-chain HTTP service delivery was **not** executed in this on-chain script, and a pre-existing token operator permission was intentionally preserved.
+- **Summary metrics:** `29` unique successful transactions · `3` independent seller wallets · `4` RFQ scenarios · `43/43` authorized decryption assertions passed · `6/6` unauthorized decryption attempts refused (`NotEntitledError`: the Zama SDK reads the on-chain ACL and stops before the relayer or the KMS is asked) · `10/10` ACL snapshot checks passed · Allowance `#12` revoked at cleanup ([`0xcaea8102…ca3d`](https://testnet.bscscan.com/tx/0xcaea81027fbcff6de706cda9ce75bb02f199ab664bc5566d632a043e6082ca3d), block `149532596`).
+- **Scope honesty:** Verified on-chain settlements, encrypted payouts, ACL refusals, and balance reconciliation (`Owner -4.65`, `Seller 0 +1.90`, `Seller 1 +2.75`, `Seller 2 0.00`). Off-chain HTTP service delivery was **not** executed in this on-chain script, and a pre-existing token operator permission was intentionally preserved.
 
 | Scenario | RFQ # | Mode | Disclosed Test Quotes (S0 / S1 / S2) | Clearing / Escrow | Settle Tx (BscScan) | Live HCU | Live Gas |
 |---|---:|---|---|---|---|---:|---:|
@@ -83,7 +83,7 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 | Playwright Desktop + 390px Mobile + Multi-Context E2E (zero-tx) | `E2E_BASE_URL=http://localhost:3108 pnpm --filter @stipend/web exec playwright test e2e/v4-procurement.spec.ts e2e/v4-remediation.spec.ts` | **5 / 5 passed** (0 page errors, 0 horizontal overflow at 390px) |
 | Diff Whitespace / Hygiene | `git diff --check` | **Clean (exit 0)** |
 
-**Total Verified Automated Tests:** **805 passed, 0 failed, 0 skipped** (`769` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 23 Dec 2026 after the guest auctions: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 222 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
+**Total Verified Automated Tests:** **839 passed, 0 failed, 0 skipped** (`803` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 25 Dec 2026: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 256 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
 
 ---
 

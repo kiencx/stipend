@@ -39,6 +39,7 @@ purpose.
 | Predictable handles | A handle is a hash of the operation, its operands and the block; equal handles mean equal values. Stipend seeds each allowance's accumulators so they never collide with another account's handles, and refuses imported or returned handles it already holds. |
 | HCU allowlist | Chain 97's HCU limit contract has an allowlist that is currently off. If Zama turns it on, every FHE operation from a contract that is not admitted reverts, including all of Stipend. |
 | Zama infrastructure | Coprocessors, the KMS and the relayer are trusted for confidentiality and for correct decryption. The agent's refusal on its caps observed in testing comes from the Zama SDK's check of the on-chain ACL before a request is sent; a refusal by the KMS itself was not exercised. |
+| Web page | On `/try` the page's own JavaScript makes the throwaway wallet, encrypts the price and decrypts the payout. A visitor trusts the code this site serves, as with any web app: a tampered page could send the price elsewhere. The code is open source, and the price can be encrypted with the SDK instead. |
 | Fixed per allowance | `agent`, `expiry`, period length and `maxPaymentsPerPeriod` cannot change after creation; caps, allowlist, pause, tripwire and viewers can. |
 
 ## This demo deployment

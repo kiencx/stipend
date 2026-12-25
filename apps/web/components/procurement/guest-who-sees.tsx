@@ -3,18 +3,18 @@ import { ADDRESSES } from "@/lib/config";
 import { AddressLink, Card } from "../ui";
 
 const DEMO: readonly [string, string][] = [
-  ["You", "Your own price and your own payout."],
+  ["You", "Your own price and your own payout. Never how much the buyer could spend."],
   ["The other sellers", "On chain, only their own price and payout."],
-  ["The buyer", "Who won and what it paid. Never a losing price."],
-  ["This site's server", "It plays the buyer and runs both rivals, so it knows their bids and, if you win, your price. If you lose, it never learns your price: your browser sends it only a wallet address."],
+  ["The buyer", "Its own spending limits, who won and what it paid. Never a losing price."],
+  ["This site's server", "It plays the buyer and runs both rivals, so it knows the limits, their bids and, if you win, your price. If you lose, it never learns your price: your browser sends it only a wallet address."],
   ["Everyone else", "Which wallets were invited, who bid and when. On chain, every amount is ciphertext. After settlement this site publishes the two rivals' bids and who was paid."],
 ];
 
 const FRIENDS: readonly [string, string][] = [
-  ["You", "Your own price and your own payout."],
+  ["You", "Your own price and your own payout. Never how much the buyer could spend."],
   ["The others in the room", "On chain, only their own price and payout. Whoever is paid 0 learns that somebody bid no more than they did, not the price."],
-  ["The buyer", "Who won and what it paid. Never a losing price."],
-  ["This site's server", "It plays the buyer, so it learns the winning price, and it knows who is in the room. It never learns a losing price: your browser sends it only a wallet address."],
+  ["The buyer", "Its own spending limits, who won and what it paid. Never a losing price."],
+  ["This site's server", "It plays the buyer, so it knows the limits and learns the winning price, and it knows who is in the room. It never learns a losing price: your browser sends it only a wallet address."],
   ["Everyone else", "Which wallets were invited, who bid and when. Every amount is ciphertext, and this site publishes no bid afterwards."],
 ];
 

@@ -360,7 +360,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
 
           <div className="rounded-xl border border-line bg-paper/60 p-4">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-seal">
-              6 Live KMS/Relayer ACL Refusals (NotEntitledError)
+              6 decryptions refused by Zama&apos;s on-chain ACL (NotEntitledError)
             </p>
             <ul className="mt-2 space-y-1 text-[12.5px] text-ink-2">
               {VERIFIED_EVIDENCE.aclRefusals.map((r) => (

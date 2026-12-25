@@ -7,14 +7,14 @@
  */
 import { parseAbi } from "viem";
 import type { Address, Hex, PublicClient } from "viem";
-import { stipendRfqAbi } from "@stipend-protocol/sdk";
+import { stipendAbi, stipendRfqAbi } from "@stipend-protocol/sdk";
 import { ADDRESSES } from "../config";
 
 const ZERO_HANDLE = `0x${"0".repeat(64)}`;
 const aclAbi = parseAbi(["function persistAllowed(bytes32 handle, address account) view returns (bool)"]);
 
 export type RoleId = "buyer" | "winner" | "loser" | "outsider";
-export type RowGroup = "bid" | "payout" | "settlement";
+export type RowGroup = "limit" | "bid" | "payout" | "settlement";
 
 export interface RoleSeller {
   readonly address: Address;
@@ -46,6 +46,8 @@ export interface RoleRow {
 }
 
 export interface RfqHandles {
+  /** The buyer's encrypted spending limits, as they are now: the allowance this auction pays from. */
+  readonly limits: { readonly perPayment: Hex; readonly perPeriod: Hex };
   readonly sellers: readonly Address[];
   readonly quotes: readonly Hex[];
   readonly received: Hex;
@@ -73,7 +75,7 @@ export function rolesOf(sellers: readonly RoleSeller[], outsider: Address): Role
   ];
 }
 
-/** Every ciphertext the auction left on chain, with its value where this page knows it. Sellers that did not bid have none. */
+/** The buyer's limits and every ciphertext the auction left on chain, with its value where this page knows it (never a limit). */
 export function rowsOf(h: RfqHandles, sellers: readonly RoleSeller[]): RoleRow[] {
   const at = h.sellers.map((address, i) => ({ i, address, info: sellers.find((s) => same(s.address, address)) })).filter(({ i }) => known(h.quotes[i]));
   const amount = (units: bigint | null | undefined): RoleValue | null => (units === null || units === undefined ? null : { kind: "amount", units });
@@ -87,6 +89,8 @@ export function rowsOf(h: RfqHandles, sellers: readonly RoleSeller[]): RoleRow[]
   const lowest = paid ?? (infos.every((s) => s && s.price !== null) ? infos.reduce((a, b) => (b!.price! < a!.price! ? b : a), infos[0]) : undefined);
 
   return [
+    { key: "limit-payment", group: "limit", label: "Most it may pay at once", handles: [h.limits.perPayment], value: null },
+    { key: "limit-period", group: "limit", label: "Most it may pay per day", handles: [h.limits.perPeriod], value: null },
     ...at.map(({ i, info, address }): RoleRow => ({ key: `bid-${i}`, group: "bid", label: label(info, address), handles: [h.quotes[i]!], value: amount(info?.price) })),
     ...at.filter(({ i }) => known(h.payouts[i])).map(({ i, info, address }): RoleRow => ({ key: `payout-${i}`, group: "payout", label: label(info, address), handles: [h.payouts[i]!], value: amount(info?.payout) })),
     ...(known(h.received) ? [{ key: "received", group: "settlement" as const, label: "Total the buyer paid", handles: [h.received], value: amount(received) }] : []),
@@ -101,8 +105,16 @@ export const canRead = (allowed: ReadonlySet<string>, row: RoleRow, account: Add
 
 export async function readRfqHandles(client: PublicClient, rfqId: bigint): Promise<RfqHandles> {
   const at = { address: ADDRESSES.guestRfq as Address, abi: stipendRfqAbi, args: [rfqId] } as const;
-  const [rfq, enc] = await Promise.all([client.readContract({ ...at, functionName: "getRfq" }), client.readContract({ ...at, functionName: "getEncryptedRfq" })]);
-  return { sellers: rfq[5], quotes: enc[0], received: enc[1], isWinner: enc[2], payouts: enc[3] };
+  const readLimits = async () => {
+    const [allowanceId] = await client.readContract({ ...at, functionName: "getRfqBinding" });
+    return client.readContract({ address: ADDRESSES.stipend as Address, abi: stipendAbi, functionName: "getEncryptedState", args: [allowanceId] });
+  };
+  const [rfq, enc, limits] = await Promise.all([
+    client.readContract({ ...at, functionName: "getRfq" }),
+    client.readContract({ ...at, functionName: "getEncryptedRfq" }),
+    readLimits(),
+  ]);
+  return { limits: { perPayment: limits[0], perPeriod: limits[1] }, sellers: rfq[5], quotes: enc[0], received: enc[1], isWinner: enc[2], payouts: enc[3] };
 }
 
 /** Asks the ACL contract about every ciphertext and every account. Throws if any answer is missing: a gap must not look like "no". */

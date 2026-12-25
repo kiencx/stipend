@@ -127,7 +127,7 @@ export const AUCTION_STAGES: readonly AuctionStageDefinition[] = [
     shortLabel: "7. Reveal & deliver",
     title: "Role-scoped KMS decryption (3 ACL contexts) & delivery-gate rule",
     kind: "kms_user_decryption",
-    kindBadge: "Off-chain KMS/Relayer ACL check",
+    kindBadge: "Off-chain decryption, on-chain ACL",
     onChainEvent: "Authorized userDecrypt() across Stipend, StipendRFQ, and cUSDCMock — unauthorized calls get NotEntitledError",
     summary:
       "Each role decrypts only its permitted handles: Owner decrypts caps/spent/tripwire (Stipend), winner flags (StipendRFQ), and escrow received (cUSDCMock); each seller decrypts only its own quote (StipendRFQ) and own payout (cUSDCMock). AI Operator decrypts nothing.",

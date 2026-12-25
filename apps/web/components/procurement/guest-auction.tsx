@@ -83,7 +83,7 @@ function Seat({ onFriends }: { onFriends: () => void }) {
   const [queuedBehind, setQueuedBehind] = useState<LiveRun | null>(null);
   const [starting, setStarting] = useState(false);
   /** A seat is wanted (pressed start, or a reload before the server's answer) but not asked for until the keys are loaded:
-   *  bidding lasts two minutes, and a slow download must not use them up. */
+   *  bidding lasts 90 seconds, and a slow download must not use them up. */
   const [wanted, setWanted] = useState(() => Boolean(session && !session.runId));
   const keys = useFheState().phase;
   const [notice, setNotice] = useState<string | null>(null);
@@ -322,7 +322,7 @@ function BidForm({
         <PriceField
           price={price}
           disabled={busy}
-          hint="Your rivals bid somewhere between 1.20 and 1.87. The lowest bid wins and is paid exactly what it asked."
+          hint="Your rivals bid somewhere between 1.20 and 1.87. The lowest bid wins and is paid exactly what it asked. The buyer's spending limit is encrypted: no seller can read it."
         />
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Button type="submit" variant="seal" size="lg" busy={busy && keys !== "failed"} disabled={busy || price.units === undefined || unavailable || usedUp} data-testid="guest-start">
@@ -338,7 +338,7 @@ function BidForm({
               Cancel
             </Button>
           )}
-          {!busy && <span className="text-[13px] text-muted">Takes about 3 minutes</span>}
+          {!busy && <span className="text-[13px] text-muted">Takes 2 to 3 minutes</span>}
         </div>
       </form>
       <div aria-live="polite" className="mt-4 text-[14px]">

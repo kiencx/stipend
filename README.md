@@ -88,7 +88,7 @@ The allowance also works without auctions, for agents that pay fixed prices over
   ([record](docs/qa/stipend-v4-codex-live/live.json),
   [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)). It never
   held a key and could not decrypt the limits.
-- 805 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
+- 839 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
   ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 | Contract (source verified) | Address |

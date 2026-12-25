@@ -16,6 +16,7 @@ import { SealedValue } from "../client-ui";
 import { AddressLink, Button, Card, Spinner, cx } from "../ui";
 
 const GROUPS: readonly (readonly [RowGroup, string])[] = [
+  ["limit", "The buyer's spending limits"],
   ["bid", "Bids"],
   ["payout", "Payouts"],
   ["settlement", "Settlement"],
@@ -25,12 +26,12 @@ function summary(role: Role, paid: boolean): string {
   switch (role.id) {
     case "buyer":
       return paid
-        ? "Knows who won and what it paid, so it also knows the winning price. It cannot open a losing bid, even though it ran the auction."
-        : "Knows who bid lowest and whether anything was paid. It cannot open any bid.";
+        ? "Knows who won and what it paid, so it also knows the winning price. Only it can open its spending limits. It cannot open a losing bid, even though it ran the auction."
+        : "Knows who bid lowest and whether anything was paid. Only it can open its spending limits. It cannot open any bid.";
     case "winner":
-      return `${role.you ? "You can" : "Can"} open only ${role.you ? "your" : "its"} own bid and payout. A payout above 0 means the win; how close the others came stays sealed.`;
+      return `${role.you ? "You can" : "Can"} open only ${role.you ? "your" : "its"} own bid and payout. A payout above 0 means the win; how close the others came, and how much the buyer would have paid, stay sealed.`;
     case "loser":
-      return `${role.you ? "You can" : "Can"} open only ${role.you ? "your" : "its"} own bid and a payout of 0. The chain does not say who won or at what price.`;
+      return `${role.you ? "You can" : "Can"} open only ${role.you ? "your" : "its"} own bid and a payout of 0. The chain does not say who won, at what price, or how much the buyer could spend.`;
     case "outsider":
       return "Sees who was invited, who bid and when. Every amount and the winner are ciphertext.";
   }

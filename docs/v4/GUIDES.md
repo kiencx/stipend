@@ -104,7 +104,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 ### Guest auctions: a visitor bids as the third supplier (`/try`)
 1. The visitor types a price. Their browser makes a throwaway wallet (kept in `sessionStorage`), and
    `POST /api/procurement/guest-run` receives only its address. The server, as the buyer, approves the wallet as a seller,
-   sends it 0.00012 tBNB for gas and opens an RFQ against AlphaFlow and Meridian with 120 seconds of bidding. The browser
+   sends it 0.00012 tBNB for gas and opens an RFQ against AlphaFlow and Meridian with 90 seconds of bidding. The browser
    encrypts and submits the bid, and decrypts its own payout after settlement.
 2. It runs on a second `StipendRFQ` (`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`, same contract code, different owner) because only an RFQ
    contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
@@ -116,7 +116,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    The result then offers the same auction as each role (buyer, winner, losing seller, a fresh outsider wallet). The page
    asks Zama's ACL contract `persistAllowed` for every ciphertext and wallet, so what each role can open is not hard-coded.
    It holds no other wallet's key: the amounts come from the visitor's own price and payout and the published bids
-   (`apps/web/lib/rfq/role-view.ts`).
+   (`apps/web/lib/rfq/role-view.ts`). The buyer's encrypted limits per payment and per day (`Stipend.getEncryptedState`) are
+   listed too: only the buyer can open them.
 4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open (for friends, once the first seat is paid). A visitor who leaves before the RFQ opens is
    dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0011 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
@@ -130,7 +131,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    their own browser. `POST /api/procurement/guest-run/room` receives an address and the room id, never a price.
 2. The auction opens by itself once three people are present, or with two when the host asks. Present means that the page
    asked again in the last 25 seconds, and a page asks for the first time only when its encryption keys are loaded. So nobody's bidding time
-   (150 seconds) runs out while someone still looks for the link. When the host starts, whoever is away loses their seat. In a
+   (100 seconds) runs out while someone still looks for the link. When the host starts, whoever is away loses their seat. In a
    full room, a seat silent for 45 seconds goes to the next arrival; a host silent for 5 minutes loses the room to the next person in it.
 3. All sellers are visitors: no hosted supplier bids or delivers, and the run record holds no bid (`outcome: settled`). The server
    learns the winning price, because it plays the buyer. A losing price stays readable by its author alone.
@@ -161,7 +162,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 
 ## 3. Seller Portal Usage Guide (`/procurement/seller`)
 
-1. Open `/procurement/seller`. You can immediately inspect **Verified Seller Evidence** (real Dec 20 quote/settle transactions and KMS `NotEntitledError` ACL refusals) without a wallet.
+1. Open `/procurement/seller`. You can immediately inspect **Verified Seller Evidence** (real Dec 20 quote/settle transactions and `NotEntitledError` ACL refusals) without a wallet.
 2. In **Live Seller Workspace**, connect an approved supplier wallet on chain 97 and select the buyer's `StipendRFQ` address.
 3. Verify your status badge shows **Approved** and check your `sellerEpoch` matches each invited RFQ's snapshot.
 4. For an open invited RFQ (before `deadline`):
