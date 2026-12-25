@@ -218,6 +218,48 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(page.getByTestId("guest-stopped")).toContainText("Nothing was paid");
     });
 
+    const seated = () => run({ phase: "preparing", rfqId: null, deadline: null, txs: { open: null, settle: null, cancel: null }, sealedBids: null });
+    const seatRequests = (calls: string[]) => calls.filter((c) => c.startsWith("POST /api/procurement/guest-run {"));
+
+    test("asks for a seat only once the encryption keys are loaded", async ({ page }) => {
+      const calls: string[] = [];
+      let release = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      await page.route("**/v2/keyurl", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await open(page, { calls, run: seated() });
+      const start = page.getByTestId("guest-start");
+      await start.click();
+      await expect(page.getByText(/Your auction opens when they are ready/)).toBeVisible();
+      await expect(start).toHaveText("Preparing encryption…");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await expect(start).toBeEnabled();
+      expect(await page.evaluate(() => sessionStorage.getItem("stipend.guestSeller.v1"))).toBeNull();
+      await start.click();
+      await page.waitForTimeout(1_500);
+      expect(seatRequests(calls)).toEqual([]);
+      release();
+      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      expect(seatRequests(calls)).toHaveLength(1);
+    });
+
+    test("keys that cannot be loaded start nothing, and trying again carries on", async ({ page }) => {
+      const calls: string[] = [];
+      let down = true;
+      await page.route("**/v2/keyurl", (route) => (down ? route.abort() : route.continue()));
+      await open(page, { calls, run: seated() });
+      await page.getByTestId("guest-start").click();
+      const failed = page.getByText(/The encryption keys could not be loaded, so no auction was started/);
+      await expect(failed).toBeVisible();
+      expect(seatRequests(calls)).toEqual([]);
+      down = false;
+      await failed.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      expect(seatRequests(calls)).toHaveLength(1);
+    });
+
     test("queued behind another visitor", async ({ page }) => {
       const other = run({ phase: "waiting", deadline: now() + 60, sealedBids: null, txs: { open: h("b"), settle: null, cancel: null } });
       await open(page, { run: other, start: { code: 409, body: { error: "seat_taken", run: other, serverTime: now() } } });

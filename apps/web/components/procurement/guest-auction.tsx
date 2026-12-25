@@ -9,7 +9,9 @@ import { formatUnits } from "viem";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { LiveRun, LiveRunPhase } from "@/lib/server/live-run";
+import { publicClient } from "@/lib/chain";
 import { ADDRESSES, TOKEN_SYMBOL, txUrl } from "@/lib/config";
+import { startWarmUp } from "@/lib/fhe-runtime";
 import { errorMessage, formatDate, formatToken, parseTokenInput, tokenInputError } from "@/lib/format";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
 import { cancelExplanation } from "@/lib/rfq/live-run-copy";
@@ -57,6 +59,7 @@ async function call(path: string, body?: object): Promise<{ status: number; data
 }
 
 const shortName = (name: string) => name.replace(/\s*\((Hosted|Local) Demo Provider\)/, "");
+const loadKeys = () => void startWarmUp(publicClient()).catch(() => {}); // the outcome is read from the FHE store
 const seconds = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export function GuestAuction() {
@@ -82,6 +85,10 @@ function Seat() {
   /** Another visitor's auction we are waiting for. */
   const [queuedBehind, setQueuedBehind] = useState<LiveRun | null>(null);
   const [starting, setStarting] = useState(false);
+  /** A seat is wanted (pressed start, or a reload before the server's answer) but not asked for until the keys are loaded:
+   *  bidding lasts two minutes, and a slow download must not use them up. */
+  const [wanted, setWanted] = useState(() => Boolean(session && !session.runId));
+  const keys = useFheState().phase;
   const [notice, setNotice] = useState<string | null>(null);
   /** The visitor pressed start on this page (not a reload): then the auction card takes over the focus. */
   const [submitted, setSubmitted] = useState(false);
@@ -164,14 +171,13 @@ function Seat() {
     [absorb, refreshStatus],
   );
 
-  // A reload before the server's answer arrived (or while queued): ask again with the same wallet to get our run or place.
-  const resumed = useRef(false);
+  // Asking again after a reload uses the same wallet, so it gets our run or our place back.
   useEffect(() => {
-    if (resumed.current) return;
-    resumed.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resumes the request the reload interrupted
-    if (session && !session.runId) void start(session);
-  }, [session, start]);
+    if (!wanted || keys !== "ready" || !session) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hands the request over once the encryption keys are loaded
+    setWanted(false);
+    void start(session);
+  }, [wanted, keys, session, start]);
 
   // Poll the run: ours, or the one we are queued behind (any page may advance a run; the server lease makes it safe).
   const watchId = session?.runId ?? queuedBehind?.id ?? null;
@@ -232,6 +238,7 @@ function Seat() {
   const reset = () => {
     generation.current += 1;
     setStarting(false);
+    setWanted(false);
     saveGuestSession(null);
     setSession(null);
     setRun(null);
@@ -249,7 +256,8 @@ function Seat() {
       ) : (
         <BidForm
           status={status}
-          busy={starting || queuedBehind !== null}
+          busy={wanted || starting || queuedBehind !== null}
+          keys={!wanted ? null : keys === "error" ? "failed" : "loading"}
           queuedBehind={queuedBehind}
           skew={clockSkew}
           notice={notice}
@@ -259,9 +267,11 @@ function Seat() {
             generation.current += 1;
             const s = sessionToStart(session, price);
             setSubmitted(true);
+            setNotice(null);
             saveGuestSession(s);
             setSession(s);
-            void start(s);
+            setWanted(true);
+            loadKeys(); // already loaded or loading: does nothing
           }}
         />
       )}
@@ -273,6 +283,7 @@ function Seat() {
 function BidForm({
   status,
   busy,
+  keys,
   queuedBehind,
   skew,
   notice,
@@ -282,6 +293,8 @@ function BidForm({
 }: {
   status: ApiView | null;
   busy: boolean;
+  /** Set while the start waits for the encryption keys. */
+  keys: "loading" | "failed" | null;
   queuedBehind: LiveRun | null;
   skew: number;
   notice: string | null;
@@ -337,12 +350,17 @@ function BidForm({
           />
         </Field>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="seal" size="lg" busy={busy} disabled={busy || Boolean(error) || unavailable || usedUp} data-testid="guest-start">
-            {queuedBehind ? "Waiting for your turn" : busy ? "Starting…" : "Encrypt my bid and start"}
+          <Button type="submit" variant="seal" size="lg" busy={busy && keys !== "failed"} disabled={busy || Boolean(error) || unavailable || usedUp} data-testid="guest-start">
+            {queuedBehind ? "Waiting for your turn" : keys === "loading" ? "Preparing encryption…" : busy && !keys ? "Starting…" : "Encrypt my bid and start"}
           </Button>
           {queuedBehind && (
             <Button variant="ghost" onClick={onCancel}>
               Leave the queue
+            </Button>
+          )}
+          {keys && (
+            <Button variant="ghost" onClick={onCancel}>
+              Cancel
             </Button>
           )}
           {!busy && <span className="text-[13px] text-muted">Takes about 3 minutes</span>}
@@ -356,6 +374,19 @@ function BidForm({
               : "Another visitor is bidding right now. Keep this tab open: your auction starts when theirs ends."}
             {/* Ticks every second, so it stays out of the live announcement. */}
             {!closing && biddingLeft !== null && <span aria-hidden> About {seconds(biddingLeft + 25)} left.</span>}
+          </p>
+        )}
+        {keys === "loading" && (
+          <p className="text-ink-2">
+            Loading the encryption keys. Your auction opens when they are ready, so a slow connection does not use up your bidding time.
+          </p>
+        )}
+        {keys === "failed" && (
+          <p className="text-seal-ink">
+            The encryption keys could not be loaded, so no auction was started.{" "}
+            <Button size="sm" variant="outline" onClick={loadKeys}>
+              Try again
+            </Button>
           </p>
         )}
         {notice && <p className="text-seal-ink">{notice}</p>}
