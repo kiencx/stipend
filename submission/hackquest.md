@@ -41,7 +41,7 @@ In the live auctions, a script on our server plays the agent and we run the demo
 - **Confidentiality design:** all 43 permitted decryptions worked and all 6 forbidden ones were refused. [Full access table](https://github.com/kiencx/stipend/blob/main/docs/v4/ARCHITECTURE.md#3-complete-acl-matrix-3-contexts--8-roles)
 - **Functionality:** auctions, payment and delivery run on BSC testnet. [Transactions and costs](https://github.com/kiencx/stipend/blob/main/docs/v4/EVIDENCE-AND-BENCHMARKS.md)
 - **User experience:** a visitor can place a real encrypted bid without a wallet.
-- **Mainnet readiness:** 805 automated tests, verified source code, a [threat model](https://github.com/kiencx/stipend/blob/main/docs/threat-model.md) and a [path to mainnet](https://github.com/kiencx/stipend/blob/main/docs/MAINNET.md).
+- **Mainnet readiness:** 843 automated tests, verified source code, a [threat model](https://github.com/kiencx/stipend/blob/main/docs/threat-model.md) and a [path to mainnet](https://github.com/kiencx/stipend/blob/main/docs/MAINNET.md).
 
 ### Limits
 
