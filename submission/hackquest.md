@@ -71,7 +71,8 @@ Zama
 | Live demo | https://stipend-theta.vercel.app |
 | Bid in a live auction (no wallet needed) | https://stipend-theta.vercel.app/try |
 | Leak Lab (no wallet needed) | https://stipend-theta.vercel.app/leak-lab |
-| Video (2:13, with a live no-wallet auction) | https://youtu.be/lVx6HLWi9KI |
+| Video (2:21, a live no-wallet auction read as each role) | https://youtu.be/jG6-1u_jFx8 |
+| Previous V4 video (2:13) | https://youtu.be/lVx6HLWi9KI |
 | Earlier V4 video (2:49, with one-click live run) | https://youtu.be/S7Dj0c26I9o |
 | Longer V4 cut (3:56) | https://youtu.be/xypX822GkJs |
 | Earlier V4 cut | https://youtu.be/KaLmFCJ0ycg |

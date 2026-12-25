@@ -195,7 +195,7 @@ the losing price. 2 min 26 s from click to decrypted payout.
 | Settle | [`0x88917238…`](https://testnet.bscscan.com/tx/0x88917238152180f51a74004854103f69d80dc940d70a2466874d49a546efb372) | 150098008 | 2,407,764 |
 | **Total** | 7 transactions | | **3,929,921** |
 
-**Guest RFQ #6: the auction in the demo video.** Recorded on 23 Dec 2026 for https://youtu.be/lVx6HLWi9KI (from 0:39; waiting time
+**Guest RFQ #6: the auction in the previous demo video.** Recorded on 23 Dec 2026 for https://youtu.be/lVx6HLWi9KI (from 0:39; waiting time
 sped up, as labelled on screen). The guest typed 1.22 and decrypted a payout of 0. The suppliers published 1.20 (AlphaFlow, paid)
 and 1.23 (Meridian). No request to the site contained the price. 2 min 27 s from click to decrypted payout. The table leaves out
 the two transactions that approve and fund the guest wallet.
@@ -230,6 +230,20 @@ it had typed, the other two 0.00. Opened 06:54:16 UTC, all three bids in by 06:5
 settlement used 3,852,875 gas ([open](https://testnet.bscscan.com/tx/0x99421d732c56525e39f17b03908d633b4afdd28c603aa271393b54091fb00cde),
 [settle](https://testnet.bscscan.com/tx/0x9f3d080785abc02203f92d448dcb49e59397f332d6cac4ffa17fdba3d235d114)). Who held the devices is
 our own statement; the chain cannot show it.
+
+**Guest RFQ #32: the auction in the demo video.** Recorded on 25 Dec 2026 on the live site for https://youtu.be/jG6-1u_jFx8 (from
+0:39; waiting time sped up, as labelled on screen). The guest typed 1.25 and decrypted a payout of 1.25. The suppliers published
+1.37 (Meridian) and 1.52 (AlphaFlow). No request to the site contained the price. 2 min 1 s from click to decrypted payout. From
+1:02 the video opens the page's role view for this auction: the buyer can decrypt 4 of the 10 ciphertexts (its two limits, what it
+paid, who bid lowest), each seller 2, an outsider none. The table leaves out the two transactions that approve and fund the guest wallet.
+
+| Step | Transaction | Block | Gas |
+| --- | --- | --- | --- |
+| Open RFQ #32 | [`0x2eecaee3…`](https://testnet.bscscan.com/tx/0x2eecaee3186c7e220cb47f5f41651cc14901b22fb482017e4ecf69f0439fbb4b) | 150512031 | 351,596 |
+| Quote · guest, sent by the browser | [`0x95acd06f…`](https://testnet.bscscan.com/tx/0x95acd06fd1352f7f91b3e10af46db7b4e45d164405183434b5a92c42701242b5) | 150512071 | 356,819 |
+| Quote · AlphaFlow | [`0x8519bfd9…`](https://testnet.bscscan.com/tx/0x8519bfd931eb956ab60c224fe33644c40214a595fd4d527031b07b423a15088d) | 150512150 | 359,250 |
+| Quote · Meridian | [`0xccdd876c…`](https://testnet.bscscan.com/tx/0xccdd876c408e537892b469b029af893693d927d206ac98d1cf7cd616fff1c074) | 150512151 | 361,655 |
+| Settle | [`0x582fd065…`](https://testnet.bscscan.com/tx/0x582fd06542963908e1f4868fd5a22237cb9de6ab273e82e983f4672a9881d1ab) | 150512245 | 2,372,765 |
 
 The first attempt on 23 Dec stopped before any transaction: the guest contract's address was configured with a wrong
 checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.
