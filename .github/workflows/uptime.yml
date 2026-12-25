@@ -51,9 +51,9 @@ jobs:
               ("Meridian seller", "0x6bEfDc670E25466205104d1a6397370C9241e090", 0.004),
               ("Keystone seller", "0x033026ffDb6C488eDe7afdF85A9b761b74D08115", 0.001),
               ("Live-run RFQ operator", "0xb05E7B95b900d1C73777a37EB5c81A5F706Cf637", 0.005),
-              # 90 guest auctions (three full days) at about 0.00046 tBNB each. Top up its cUSDCMock at the same time (GUIDES.md):
+              # 90 guest auctions (three full days) at up to 0.00072 tBNB each (three friends; 0.00046 against the suppliers). Top up its cUSDCMock at the same time (GUIDES.md):
               # that balance is encrypted, so it cannot be checked here, and at zero every payout is 0.
-              ("Guest auction buyer (also add cUSDCMock)", "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2", 0.0414),
+              ("Guest auction buyer (also add cUSDCMock)", "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2", 0.065),
           ]
           def balance(addr):
               body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance", "params": [addr, "latest"]}).encode()

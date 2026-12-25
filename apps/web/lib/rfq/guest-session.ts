@@ -18,6 +18,10 @@ export interface GuestSession {
   /** Base units, decimal string. */
   readonly price: string;
   readonly runId: string | null;
+  /** The waiting room, when bidding against friends. */
+  readonly roomId: string | null;
+  /** This visitor opened that room. */
+  readonly host?: boolean;
   readonly quoteTx: Hex | null;
   readonly quoteHandle: Hex | null;
   /** Base units, decimal string; null until decrypted. */
@@ -25,6 +29,8 @@ export interface GuestSession {
 }
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
+/** Run and room ids, as the server makes them. */
+export const ROOM_ID = /^[A-Za-z0-9_-]{8,32}$/;
 
 /** Parses a stored session; anything malformed counts as none. */
 export function parseGuestSession(raw: string | null): GuestSession | null {
@@ -34,10 +40,13 @@ export function parseGuestSession(raw: string | null): GuestSession | null {
     if (typeof s.key !== "string" || !HEX32.test(s.key)) return null;
     if (typeof s.price !== "string" || !/^\d{1,20}$/.test(s.price)) return null;
     const hex = (v: unknown) => (typeof v === "string" && HEX32.test(v) ? (v as Hex) : null);
+    const id = (v: unknown) => (typeof v === "string" && ROOM_ID.test(v) ? v : null);
     return {
       key: s.key as Hex,
       price: s.price,
-      runId: typeof s.runId === "string" && /^[A-Za-z0-9_-]{8,32}$/.test(s.runId) ? s.runId : null,
+      runId: id(s.runId),
+      roomId: id(s.roomId),
+      ...(s.host === true ? { host: true } : {}),
       quoteTx: hex(s.quoteTx),
       quoteHandle: hex(s.quoteHandle),
       payout: typeof s.payout === "string" && /^\d{1,20}$/.test(s.payout) ? s.payout : null,
@@ -65,7 +74,7 @@ export function saveGuestSession(s: GuestSession | null): void {
 }
 
 export function newGuestSession(price: bigint): GuestSession {
-  return { key: generatePrivateKey(), price: price.toString(), runId: null, quoteTx: null, quoteHandle: null, payout: null };
+  return { key: generatePrivateKey(), price: price.toString(), runId: null, roomId: null, quoteTx: null, quoteHandle: null, payout: null };
 }
 
 /** The session for a new click on "start": keeps the key of one the server may already have seated (its answer was lost). */
@@ -92,7 +101,7 @@ export interface GuestBid {
 export type GuestVerdict =
   /** You were paid: your bid was the lowest. */
   | "won"
-  /** You were paid 0 and a rival's bid was lower. */
+  /** You were paid 0 and a rival's bid was lower. Among friends (no bid is published) also: equal, from an earlier seat. */
   | "lost"
   /** You were paid 0 although no revealed bid beat yours: a cap, the tripwire or the balance stopped the payment. */
   | "unpaid"
@@ -102,10 +111,10 @@ export type GuestVerdict =
   | "no_bid";
 
 /** What the guest's own decrypted payout means, given the rivals' bids published after settlement. */
-export function guestVerdict(p: { quoted: boolean; price: bigint; payout: bigint; rivals: readonly bigint[]; rivalPaid: boolean }): GuestVerdict {
+export function guestVerdict(p: { friends?: boolean; quoted: boolean; price: bigint; payout: bigint; rivals: readonly bigint[]; rivalPaid: boolean }): GuestVerdict {
   if (!p.quoted) return "no_bid";
   if (p.payout > 0n) return "won";
   // The guest sits first, so an equal bid still wins: only a strictly lower rival explains a zero payout.
-  if (p.rivalPaid || p.rivals.some((r) => r < p.price)) return "lost";
+  if (p.friends || p.rivalPaid || p.rivals.some((r) => r < p.price)) return "lost";
   return p.rivals.length > 0 ? "unpaid" : "unexplained";
 }

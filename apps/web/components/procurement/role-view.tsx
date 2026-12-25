@@ -38,7 +38,7 @@ function summary(role: Role, paid: boolean): string {
 
 type Loaded = { readonly handles: RfqHandles; readonly allowed: ReadonlySet<string> };
 
-export function RoleView({ rfqId, sellers }: { rfqId: string; sellers: readonly RoleSeller[] }) {
+export function RoleView({ rfqId, sellers, friends = false }: { rfqId: string; sellers: readonly RoleSeller[]; friends?: boolean }) {
   // A wallet nobody has seen before, made for this view only: its key is dropped at once.
   const [outsider] = useState<Address>(() => privateKeyToAddress(generatePrivateKey()));
   const [data, setData] = useState<Loaded | null>(null);
@@ -145,8 +145,10 @@ export function RoleView({ rfqId, sellers }: { rfqId: string; sellers: readonly 
               );
             })}
             <p className="mt-5 border-t border-line pt-4 text-[13px] leading-relaxed text-muted">
-              Who can decrypt what is read live from Zama&apos;s <AddressLink address={ADDRESSES.acl} label="access contract" />. This page does not hold the other wallets&apos; keys: the
-              amounts shown for them are the bids the demo suppliers published after settlement and the resulting payments.
+              Who can decrypt what is read live from Zama&apos;s <AddressLink address={ADDRESSES.acl} label="access contract" />. This page does not hold the other wallets&apos; keys:{" "}
+              {friends
+                ? "it shows an amount only where your own price and payout already tell it."
+                : "the amounts shown for them are the bids the demo suppliers published after settlement and the resulting payments."}
             </p>
           </>
         ) : failed ? (

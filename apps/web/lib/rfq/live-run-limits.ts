@@ -11,3 +11,12 @@ export const GUEST_RUN_DAILY_LIMIT = 30;
 export const GUEST_PER_CLIENT_DAILY_LIMIT = 5;
 /** Bidding time: the visitor's browser needs about 15 s to encrypt and send, a cold supplier up to 40 s. */
 export const GUEST_BIDDING_SECONDS = 120;
+
+/**
+ * Friends auctions: two or three visitors bid only against each other, and count against the same daily limits. The page
+ * allows prices up to 2.00, so that 60 payments still fit allowance #19 (60 × 2.00 = 120.00). Nothing but the allowance can
+ * enforce that: a bid is encrypted, and a round without a hosted supplier can end above it. So the allowance itself caps
+ * a payment at 2.00 and has no tripwire: one refused payment must not stop the auctions after it.
+ */
+export const FRIENDS_BIDDING_SECONDS = 150;
+export const FRIENDS_MAX_PRICE = 2_000_000n;

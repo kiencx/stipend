@@ -60,9 +60,10 @@ const nameOf = (s: RoleSeller) => (s.you ? "You" : s.name);
 /** The four readers. Without a paid seller (refused payment, or not known yet) there is no winner to show. */
 export function rolesOf(sellers: readonly RoleSeller[], outsider: Address): Role[] {
   const winner = sellers.find((s) => s.payout !== null && s.payout > 0n);
-  // Prefer the visitor's own seat: it is the losing price this page can show without anybody having published it.
-  const unpaid = sellers.filter((s) => s !== winner && s.price !== null);
-  const loser = unpaid.find((s) => s.you) ?? unpaid[0];
+  // Prefer the visitor's own seat: it is the losing price this page can show without anybody having published it. Friends
+  // publish no price at all: once somebody else is known to have won, any of them is still a loser.
+  const unpaid = sellers.filter((s) => s !== winner);
+  const loser = unpaid.find((s) => s.you && s.price !== null) ?? unpaid.find((s) => s.price !== null) ?? (winner ? unpaid[0] : undefined);
   const seller = (id: "winner" | "loser", tab: string, s: RoleSeller): Role => ({ id, tab: s.you ? `${tab} (you)` : tab, who: nameOf(s), address: s.address, you: s.you });
   return [
     { id: "buyer", tab: "Buyer", who: "The demo buyer", address: ADDRESSES.guestRfqOwner, you: false },

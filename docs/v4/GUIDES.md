@@ -108,8 +108,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    encrypts and submits the bid, and decrypts its own payout after settlement.
 2. It runs on a second `StipendRFQ` (`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`, same contract code, different owner) because only an RFQ
    contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
-   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #19 (5.00 per payment, 120.00
-   and 60 payments per day, tripwire on; it replaced the smaller #18 on 23 Dec 2026). The main RFQ contract, its operator and allowance #17 are not involved.
+   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #19 (2.00 per payment, 120.00
+   and 60 payments per day; it replaced the smaller #18 on 23 Dec 2026; until 25 Dec it allowed 5.00 per payment and had the tripwire on). The main RFQ contract, its operator and allowance #17 are not involved.
 3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
    if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
    the run record publishes the rivals' bids and who was paid.
@@ -117,12 +117,28 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    asks Zama's ACL contract `persistAllowed` for every ciphertext and wallet, so what each role can open is not hard-coded.
    It holds no other wallet's key: the amounts come from the visitor's own price and payout and the published bids
    (`apps/web/lib/rfq/role-view.ts`).
-4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open. A visitor who leaves before the RFQ opens is
-   dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0008 tBNB.
+4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open (for friends, once the first seat is paid). A visitor who leaves before the RFQ opens is
+   dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0011 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
    and cUSDCMock (`--execute --add-cusdc=600`) together: with no token balance left, every payout is 0.
    `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days).
+
+#### Friends: two or three visitors bid only against each other
+1. The host types a price and opens a room; `/try?room=<id>` is the invitation (72 random bits). Each person types a price in
+   their own browser. `POST /api/procurement/guest-run/room` receives an address and the room id, never a price.
+2. The auction opens by itself once three people are present, or with two when the host asks. Present means that the page
+   asked again in the last 25 seconds, and a page asks for the first time only when its encryption keys are loaded. So nobody's bidding time
+   (150 seconds) runs out while someone still looks for the link. When the host starts, whoever is away loses their seat. In a
+   full room, a seat silent for 45 seconds goes to the next arrival; a host silent for 5 minutes loses the room to the next person in it.
+3. All sellers are visitors: no hosted supplier bids or delivers, and the run record holds no bid (`outcome: settled`). The server
+   learns the winning price, because it plays the buyer. A losing price stays readable by its author alone.
+4. The page accepts prices up to 2.00, so 60 payments still fit allowance #19. Only the allowance can enforce this, because bids are
+   encrypted: if everybody in a room bids more, by calling the contract directly, the payment is refused and everyone gets 0.
+   The allowance has no tripwire, so that such a refusal does not lock later auctions. Otherwise a payout of 0 means that
+   somebody bid lower, or the same from an earlier seat.
+5. A room holds no place in the market. It starts through the same one-at-a-time state machine, quota (the host's network) and
+   gas rules as above (`apps/web/lib/server/guest-room.ts`). It is still a demo with a scripted buyer and at most three sellers.
 
 ### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
 1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.

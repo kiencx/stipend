@@ -10,13 +10,15 @@
  * and storage keys. The main market and its allowance are never touched. Open, settle and cancel use its write-ahead
  * markers; approving and funding the guest (seatGuest) records each hash as it is sent and waits for it before resending.
  * A function killed between a send and that record can repeat it: harmless for the approval, 0.00012 tBNB for the gas.
+ *
+ * In a friends auction (guest-room.ts) two or three visitors take all the seats and no hosted supplier bids.
  */
 import "server-only";
 import { getAddress, isAddress, isAddressEqual, parseEther } from "viem";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import { stipendRfqAbi } from "@stipend-protocol/sdk";
 import { ADDRESSES } from "../config";
-import { GUEST_BIDDING_SECONDS, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "../rfq/live-run-limits";
+import { FRIENDS_BIDDING_SECONDS, GUEST_BIDDING_SECONDS, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "../rfq/live-run-limits";
 import { HOSTED_PROVIDERS, hostedProviderReady, providerAuthToken } from "./demo-providers";
 import { LiveRunStepError, cachedFor, defaultLiveRunDeps, isProduction, kvConfigured, operatorRuntime, testKeyFromEnv } from "./live-run";
 import type { GuestSeatTxs, LiveRunConfig, LiveRunDeps, LiveRunMarket } from "./live-run";
@@ -30,6 +32,7 @@ export const GUEST_MARKET: LiveRunMarket = {
   rfqAddress: ADDRESSES.guestRfq,
   providers: GUEST_RIVALS,
   biddingSeconds: GUEST_BIDDING_SECONDS,
+  friendsBiddingSeconds: FRIENDS_BIDDING_SECONDS,
   perClientDailyLimit: GUEST_PER_CLIENT_DAILY_LIMIT,
   orderPrefix: "guest-",
   specText: (runId) => `Stipend guest auction: synthetic market-intelligence report on BNB Chain stablecoin flows (run ${runId})`,
@@ -41,6 +44,8 @@ export const GUEST_GAS_WEI = parseEther("0.00012");
 const GUEST_GAS_ENOUGH_WEI = parseEther("0.00006");
 /** Below this the buyer could not finish a round (approve, gas, open, settle: about 0.00045 tBNB). */
 export const BUYER_MIN_WEI = parseEther("0.0008");
+/** Below this no auction is started: a friends auction seats three people (about 0.00026 tBNB) before the check above is last made. */
+export const BUYER_READY_WEI = parseEther("0.0011");
 const RECEIPT_TIMEOUT_MS = 25_000;
 
 export function guestRunConfig(opts: { readonly providersReady?: () => boolean } = {}): LiveRunConfig {
@@ -66,6 +71,8 @@ export function guestAddress(raw: unknown): Address | null {
 export interface GuestRunDeps extends LiveRunDeps {
   /** False when the demo buyer's wallet cannot pay for another round. */
   buyerHasGas(): Promise<boolean>;
+  /** Whether an address has contract code. A friends auction asks before it pays for the first seat. */
+  hasCode(address: Address): Promise<boolean>;
 }
 
 export function defaultGuestRunDeps(config: Extract<LiveRunConfig, { available: true }>): GuestRunDeps {
@@ -73,6 +80,7 @@ export function defaultGuestRunDeps(config: Extract<LiveRunConfig, { available: 
   return {
     ...defaultLiveRunDeps(config, GUEST_MARKET),
     buyerHasGas: () => buyerGasReader(runtime),
+    hasCode: async (address) => ((await runtime().publicClient.getCode({ address })) ?? "0x") !== "0x",
     prepareGuest: (guest, sent, onSent) => seatGuest(runtime(), guest, sent, onSent),
   };
 }
@@ -126,7 +134,7 @@ let gasReader: (() => Promise<boolean>) | undefined;
 function buyerGasReader(runtime: () => ReturnType<typeof operatorRuntime>): Promise<boolean> {
   gasReader ??= cachedFor(20_000, async () => {
     const { publicClient, address } = runtime();
-    return (await publicClient.getBalance({ address })) >= BUYER_MIN_WEI;
+    return (await publicClient.getBalance({ address })) >= BUYER_READY_WEI;
   });
   return gasReader();
 }

@@ -11,13 +11,15 @@
     "tripwireOn": "0x69744207b92a84effbff9493900686911de6fa806a281160a79b47b5746a6fc3",
     "bindAllowance": "0xadf2467880606170e6b5f17f3bd7e5ba09011e7981d23ae14254c58a8de80ee0",
     "approveHostedSeller1": "0x78cdf8e897f3fd76c138f88835d62bde037f98ff50228874268ac6e502b0da51",
-    "approveHostedSeller2": "0xed9cfa5452ca64def4b808694f6db3f17104c991621bdd6f7fa0fcef95b4f0a2"
+    "approveHostedSeller2": "0xed9cfa5452ca64def4b808694f6db3f17104c991621bdd6f7fa0fcef95b4f0a2",
+    "updateCaps": "0x88709d1838b93b74b237e30834fc11c7670ab17579b8e0ae3472a071501289f7",
+    "tripwireOff": "0xbd10fd23d14f00fa504a2956b28029e9b25f0167ff2b50b1427ce322ff7a1e21"
   },
   "rfq": "0x337c2C18108630f3bd5cDA90cDdD7884DD61242C",
   "rfqDeployBlock": 150093811,
   "allowanceId": "19",
   "allowance": {
-    "perTxCap": "5.00",
+    "perTxCap": "2.00",
     "periodCap": "120.00",
     "maxPaymentsPerPeriod": 60,
     "periodSeconds": 86400,

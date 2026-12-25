@@ -115,6 +115,8 @@ export interface LiveRunMarket {
   readonly rfqAddress: Address;
   readonly providers: readonly HostedProviderConfig[];
   readonly biddingSeconds: number;
+  /** Friends auctions only: people on phones, who may be reading a chat when it opens. */
+  readonly friendsBiddingSeconds?: number;
   readonly perClientDailyLimit: number;
   readonly orderPrefix: string;
   specText(runId: string): string;
@@ -122,6 +124,8 @@ export interface LiveRunMarket {
 
 /** `providerId` of the visitor's own seat in a guest auction (never called as a provider). */
 export const GUEST_SELLER_ID = "guest";
+/** Seats of a friends auction are "guest-1", "guest-2", …: each is another visitor's throwaway wallet. */
+export const isGuestSeat = (providerId: string) => providerId === GUEST_SELLER_ID || providerId.startsWith(`${GUEST_SELLER_ID}-`);
 /** A guest run still being prepared, untouched for this long (longer than the lease), was left by its visitor. */
 export const GUEST_ABANDONED_MS = 90_000;
 
@@ -131,8 +135,12 @@ export interface GuestSeatTxs {
   readonly fundTx: Hex | null;
 }
 const MAX_PREPARE_ATTEMPTS = 3;
+/** The RFQ contract's MAX_SELLERS. */
+export const MAX_FRIENDS = 3;
 /** After preparing the guest, the RFQ is opened in the same advance only if this much of the step is left. */
 const OPEN_AFTER_PREPARE_MS = 12_000;
+/** A friend's seat is prepared in this advance only if this much of the step is left: each waits up to 25 s for receipts. */
+const NEXT_SEAT_MS = 25_000;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Public record
@@ -156,6 +164,8 @@ export const TERMINAL_PHASES: ReadonlySet<LiveRunPhase> = new Set(["done", "fail
 export type LiveRunOutcome =
   | "delivered"
   | "no_payout"
+  /** Friends auctions: settled, and there is no hosted supplier to deliver anything. */
+  | "settled"
   | "delivery_incomplete"
   | "insufficient_quotes"
   | "settle_refused"
@@ -245,6 +255,11 @@ export interface LiveRunGuest {
   prepareAttempts: number;
 }
 
+/** One seat of a friends auction. */
+export interface LiveRunFriend extends LiveRunGuest {
+  seated: boolean;
+}
+
 export interface LiveRun {
   readonly version: 1;
   readonly id: string;
@@ -292,6 +307,8 @@ export interface LiveRun {
   gasAttempts?: number;
   /** Set only for guest auctions. */
   readonly guest?: LiveRunGuest;
+  /** Set only for friends auctions: every seller is a visitor, no hosted supplier takes part and no bid is published. */
+  readonly friends?: LiveRunFriend[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -523,21 +540,25 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function newRun(market: LiveRunMarket, id: string, nowMs: number, bidKeyFingerprint: string | null, guest: Address | null): LiveRun {
+function newRun(market: LiveRunMarket, id: string, nowMs: number, bidKeyFingerprint: string | null, guest: Address | null, friends: readonly Address[] | null): LiveRun {
   const specText = market.specText(id);
-  const hosted = market.providers.map((p) => ({
+  const hosted = (friends ? [] : market.providers).map((p) => ({
     providerId: p.id,
     providerName: hostedProfile(p.id)?.name ?? p.id,
     seller: p.sellerAddress,
   }));
   // The guest is listed first: on equal bids the contract picks the earlier seller.
-  const sellers = guest ? [{ providerId: GUEST_SELLER_ID, providerName: "You (guest seller)", seller: guest }, ...hosted] : hosted;
+  const sellers = friends
+    ? friends.map((seller, i) => ({ providerId: `${GUEST_SELLER_ID}-${i + 1}`, providerName: `Seller ${i + 1}`, seller }))
+    : guest
+      ? [{ providerId: GUEST_SELLER_ID, providerName: "You (guest seller)", seller: guest }, ...hosted]
+      : hosted;
   return {
     version: 1,
     id,
     createdAt: iso(nowMs),
     updatedAt: iso(nowMs),
-    phase: guest ? "preparing" : "opening",
+    phase: guest || friends ? "preparing" : "opening",
     outcome: null,
     cancelReason: null,
     chainId: CHAIN_ID,
@@ -567,6 +588,7 @@ function newRun(market: LiveRunMarket, id: string, nowMs: number, bidKeyFingerpr
     gas: null,
     gasAttempts: 0,
     ...(guest ? { guest: { seller: guest, approveTx: null, fundTx: null, prepareAttempts: 0 } } : {}),
+    ...(friends ? { friends: friends.map((seller) => ({ seller, approveTx: null, fundTx: null, prepareAttempts: 0, seated: false })) } : {}),
   };
 }
 
@@ -721,9 +743,15 @@ export function createLiveRunService(deps: LiveRunDeps) {
     }
   }
 
-  /** `guest`: the visitor's throwaway wallet, for a guest auction (then the market must support it). */
-  async function start(client: string, guest: Address | null = null): Promise<StartResult> {
-    if (guest && !deps.prepareGuest) throw new Error("this market has no guest seat");
+  /**
+   * `seat`: the visitor's throwaway wallet, for a guest auction, or two or three of them for a friends auction, where they
+   * bid only against each other (the market must support it).
+   */
+  async function start(client: string, seat: Address | readonly Address[] | null = null): Promise<StartResult> {
+    if (seat && !deps.prepareGuest) throw new Error("this market has no guest seat");
+    const friends = typeof seat === "string" || seat === null ? null : seat;
+    const guest = typeof seat === "string" ? seat : null;
+    if (friends && (friends.length < 2 || friends.length > MAX_FRIENDS)) throw new Error("a friends auction has two or three sellers");
     let token: string | null = null;
     const tries = deps.startLockRetries ?? 8;
     for (let i = 0; i < tries && !token; i++) {
@@ -750,7 +778,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       } catch {
         fingerprint = null;
       }
-      const run = newRun(market, deps.newRunId(), nowMs, fingerprint, guest);
+      const run = newRun(market, deps.newRunId(), nowMs, fingerprint, guest, friends);
       // All writes only while we still hold the start lock: a start that outlived it cannot replace a newer run.
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.charge(run.id), client, QUOTA_TTL_SECONDS))) return { kind: "busy" };
       if (!(await kv.setIfHolder(KEYS.startLock, token, KEYS.run(run.id), JSON.stringify(run), LIVE_RUN_TTL_SECONDS))) return { kind: "busy" };
@@ -935,7 +963,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
         return { refused: `${kind}_reverted` };
       }
       // An RPC node that has not seen the guest's approval yet: nothing was sent, and the send attempts bound the retries.
-      const approvalLag = !sent && kind === "open" && Boolean(run.guest) && e instanceof ContractRevertError && e.errorName === "SellerNotApproved";
+      const approvalLag = !sent && kind === "open" && Boolean(run.guest ?? run.friends) && e instanceof ContractRevertError && e.errorName === "SellerNotApproved";
       if (approvalLag) run.pendingTx = null;
       if (!sent && !approvalLag && isDefinitive(e)) {
         // Refused before broadcast (simulation revert or SDK pre-check): nothing was sent.
@@ -951,21 +979,30 @@ export function createLiveRunService(deps: LiveRunDeps) {
   }
 
   async function stepPrepare(run: LiveRun, save: () => Promise<void>): Promise<boolean> {
-    const guest = run.guest;
-    if (!guest || !deps.prepareGuest) return fail(run, "prepare_failed");
-    if (guest.prepareAttempts >= MAX_PREPARE_ATTEMPTS) return fail(run, run.error?.code === "buyer_out_of_gas" ? "buyer_out_of_gas" : "prepare_failed");
-    guest.prepareAttempts += 1;
-    await save(); // counted before anything is sent, so a killed function cannot retry without limit
-    // Throws on a transient failure: the next advance retries.
-    await deps.prepareGuest(guest.seller, { approveTx: guest.approveTx, fundTx: guest.fundTx }, async (txs) => {
-      guest.approveTx = txs.approveTx;
-      guest.fundTx = txs.fundTx;
-      await save();
-    });
+    const elapsed = () => deps.now() - (stepStartedAt.get(run) ?? deps.now());
+    const seats: (LiveRunGuest & { seated?: boolean })[] = run.friends ?? (run.guest ? [run.guest] : []);
+    if (seats.length === 0 || !deps.prepareGuest) return fail(run, "prepare_failed");
+    for (const seat of seats) {
+      if (seat.seated) continue;
+      if (elapsed() > NEXT_SEAT_MS) return true; // the next advance goes on with this seat
+      if (seat.prepareAttempts >= MAX_PREPARE_ATTEMPTS) return fail(run, run.error?.code === "buyer_out_of_gas" ? "buyer_out_of_gas" : "prepare_failed");
+      seat.prepareAttempts += 1;
+      await save(); // counted before anything is sent, so a killed function cannot retry without limit
+      // Throws on a transient failure: the next advance retries.
+      await deps.prepareGuest(seat.seller, { approveTx: seat.approveTx, fundTx: seat.fundTx }, async (txs) => {
+        seat.approveTx = txs.approveTx;
+        seat.fundTx = txs.fundTx;
+        await save();
+      });
+      if (run.friends) {
+        seat.seated = true;
+        await chargeQuota(run); // paid for a seat: it counts, whether or not the auction opens
+      }
+    }
     run.error = null;
     run.phase = "opening";
     // Open at once when time allows, so the visitor does not wait for another poll.
-    if (deps.now() - (stepStartedAt.get(run) ?? deps.now()) > OPEN_AFTER_PREPARE_MS) return true;
+    if (elapsed() > OPEN_AFTER_PREPARE_MS) return true;
     await save();
     return stepOpen(run, save);
   }
@@ -983,7 +1020,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       },
       (hooks) => {
         const nowSec = Math.floor(deps.now() / 1000);
-        const deadline = nowSec + market.biddingSeconds;
+        const deadline = nowSec + ((run.friends && market.friendsBiddingSeconds) || market.biddingSeconds);
         run.deadline = deadline;
         run.settleBy = deadline + LIVE_RUN_SETTLE_WINDOW_SECONDS;
         return op.openRfq(
@@ -1060,7 +1097,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
       run.phase = "waiting";
       return true;
     }
-    const hosted = run.quotes.filter((q) => q.providerId !== GUEST_SELLER_ID); // the guest bids from its own browser
+    const hosted = run.quotes.filter((q) => !isGuestSeat(q.providerId)); // guests bid from their own browsers
     const todo = hosted.filter(
       (q) =>
         q.status === "pending" ||
@@ -1145,7 +1182,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
   async function stepWait(run: LiveRun): Promise<boolean> {
     const chainNow = await deps.chain.blockTimestamp();
     run.chainTime = chainNow;
-    if (chainNow < (run.deadline ?? 0)) return false; // bidding still open: nothing to do (not persisted)
+    if (chainNow < (run.deadline ?? 0)) return run.friends ? noteFriendBids(run) : false; // bidding still open (not persisted)
     const rfq = await deps.operator().getRfq(BigInt(run.rfqId!));
     reconcileQuotes(run, rfq);
     await fillQuoteTxs(run);
@@ -1157,8 +1194,29 @@ export function createLiveRunService(deps: LiveRunDeps) {
     return true;
   }
 
-  /** The RFQ is settled on chain (confirmed): move to delivery and publish the providers' bids. */
+  /** While bidding is open, marks the friends whose bid is already on chain, so each page can show it. True when one is new. */
+  async function noteFriendBids(run: LiveRun): Promise<boolean> {
+    const rfq = await deps.operator().getRfq(BigInt(run.rfqId!)).catch(() => null); // only for show: the next poll asks again
+    let news = false;
+    if (!rfq) return false;
+    for (const q of run.quotes) {
+      if (q.status === "submitted" || !rfq.sellerStates.some((s) => s.quoted && isAddressEqual(s.seller, q.seller))) continue;
+      q.status = "submitted";
+      news = true;
+    }
+    return news;
+  }
+
+  /**
+   * The RFQ is settled on chain (confirmed): move to delivery and publish the providers' bids. A friends auction ends
+   * here: nobody delivers, and the server neither has nor publishes any bid.
+   */
   function enterDelivering(run: LiveRun): void {
+    if (run.friends) {
+      run.phase = "done";
+      run.outcome = "settled";
+      return;
+    }
     run.phase = "delivering";
     revealBids(run);
   }

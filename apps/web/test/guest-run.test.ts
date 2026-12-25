@@ -12,7 +12,7 @@ import type { RfqPublicRecord } from "@stipend-protocol/sdk";
 vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
-import { GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "@/lib/rfq/live-run-limits";
+import { FRIENDS_BIDDING_SECONDS, FRIENDS_MAX_PRICE, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "@/lib/rfq/live-run-limits";
 import { guestVerdict, newGuestSession, parseGuestSession, sessionToStart } from "@/lib/rfq/guest-session";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
 import { createMemoryProviderJournal } from "@/lib/server/provider-journal";
@@ -21,11 +21,14 @@ import { GUEST_ABANDONED_MS, GUEST_SELLER_ID, LiveRunStepError, START_ATTEMPTS_P
 import type { GuestSeatTxs, LiveRun, LiveRunOperator, ProviderCallResult } from "@/lib/server/live-run";
 import { GUEST_MARKET, GUEST_RIVALS, guestAddress, guestRunConfig, seatGuest } from "@/lib/server/guest-run";
 import type { GuestRunDeps, SeatClients } from "@/lib/server/guest-run";
-import { guestRunAdvanceResponse, guestRunStartResponse, guestRunStatusResponse } from "@/lib/server/guest-run-routes";
+import { ROOM_HOST_MS, ROOM_PRESENT_MS, ROOM_REPLACE_MS } from "@/lib/server/guest-room";
+import type { RoomView } from "@/lib/server/guest-room";
+import { guestRoomResponse, guestRunAdvanceResponse, guestRunStartResponse, guestRunStatusResponse } from "@/lib/server/guest-run-routes";
 
 const T0 = Date.UTC(2026, 11, 23, 9, 0, 0);
 const GUEST: Address = "0x1111111111111111111111111111111111111111";
 const OTHER: Address = "0x2222222222222222222222222222222222222222";
+const CONTRACT: Address = "0x5555555555555555555555555555555555555555";
 const hash = (l: string): Hex => keccak256(toBytes(l));
 const deployed = JSON.parse(readFileSync(new URL("../../../contracts/deployments/97-guest.json", import.meta.url), "utf8")) as {
   rfq: string;
@@ -116,6 +119,7 @@ function harness(o: Options = {}) {
     clientSalt: "s".repeat(64),
     startLockRetries: 1,
     buyerHasGas: async () => o.buyerHasGas ?? true,
+    hasCode: async (a) => a === CONTRACT,
     prepareGuest: async (g, sent, onSent) => {
       calls.prepare.push(g);
       return o.prepare ? o.prepare(g, sent, onSent) : onSent({ approveTx: hash("approve"), fundTx: hash("fund") });
@@ -431,5 +435,290 @@ describe("guest session (browser)", () => {
     expect(guestVerdict({ ...base, rivals: [], rivalPaid: true })).toBe("lost");
     expect(guestVerdict({ ...base, rivals: [] })).toBe("unexplained");
     expect(guestVerdict({ ...base, quoted: false, rivals: [1n] })).toBe("no_bid");
+  });
+});
+
+const THIRD: Address = "0x3333333333333333333333333333333333333333";
+const FOURTH: Address = "0x4444444444444444444444444444444444444444";
+
+describe("friends auction", () => {
+  it("seats only the friends, calls no supplier and publishes no bid", async () => {
+    const h = harness();
+    const out = await h.svc.start("a", [GUEST, OTHER, THIRD]);
+    if (out.kind !== "started") throw new Error(out.kind);
+    let r = await h.adv(out.run.id);
+    expect(r.phase).toBe("quoting");
+    expect(h.calls.prepare).toEqual([GUEST, OTHER, THIRD]);
+    expect(h.c.sellers).toEqual([GUEST, OTHER, THIRD]);
+    expect(r.guest).toBeUndefined();
+    expect(r.deadline! - Math.floor(T0 / 1000)).toBe(FRIENDS_BIDDING_SECONDS);
+
+    r = await h.adv(r.id);
+    expect(r.phase).toBe("waiting");
+    h.c.quoted.add(OTHER.toLowerCase());
+    r = await h.adv(r.id); // bidding still open: the page can already show who has bid
+    expect(r.quotes.map((q) => q.status)).toEqual(["pending", "submitted", "pending"]);
+    h.c.quoted.add(GUEST.toLowerCase());
+    h.pass(FRIENDS_BIDDING_SECONDS + 1);
+    for (let i = 0; i < 6 && r.phase !== "done"; i++) r = await h.adv(r.id);
+    expect(r).toMatchObject({ phase: "done", outcome: "settled", sealedBids: null, deliveries: [] });
+    expect(r.quotes.map((q) => q.status)).toEqual(["submitted", "submitted", "error"]);
+    expect(h.calls.provider).toEqual([]);
+  });
+
+  it("cancels when fewer than two friends bid", async () => {
+    const h = harness();
+    const out = await h.svc.start("a", [GUEST, OTHER]);
+    if (out.kind !== "started") throw new Error(out.kind);
+    let r = await h.adv(out.run.id);
+    r = await h.adv(r.id);
+    h.c.quoted.add(GUEST.toLowerCase());
+    h.pass(FRIENDS_BIDDING_SECONDS + 1);
+    for (let i = 0; i < 6 && r.phase !== "cancelled"; i++) r = await h.adv(r.id);
+    expect(r).toMatchObject({ phase: "cancelled", outcome: "insufficient_quotes" });
+    expect(h.calls.settle).toBe(0);
+  });
+
+  it("goes on with the seat that failed, without paying for the others again", async () => {
+    let fail = true;
+    const h = harness({
+      prepare: async (g, _sent, onSent) => {
+        if (g === OTHER && fail) throw new Error("rpc");
+        await onSent({ approveTx: hash(`approve-${g}`), fundTx: hash(`fund-${g}`) });
+      },
+    });
+    const out = await h.svc.start("a", [GUEST, OTHER, THIRD]);
+    if (out.kind !== "started") throw new Error(out.kind);
+    expect((await h.adv(out.run.id)).phase).toBe("preparing");
+    fail = false;
+    expect((await h.adv(out.run.id)).phase).toBe("quoting");
+    expect(h.calls.prepare).toEqual([GUEST, OTHER, OTHER, THIRD]);
+  });
+
+  it("does not begin another seat late in a step, so the function cannot be killed while sending", async () => {
+    const h = harness({ prepare: async () => { h.pass(26); } });
+    const out = await h.svc.start("a", [GUEST, OTHER]);
+    if (out.kind !== "started") throw new Error(out.kind);
+    expect((await h.adv(out.run.id)).phase).toBe("preparing");
+    expect(h.calls.prepare).toEqual([GUEST]);
+    expect((await h.adv(out.run.id)).phase).toBe("opening");
+    expect((await h.adv(out.run.id)).phase).toBe("quoting");
+    expect(h.calls.prepare).toEqual([GUEST, OTHER]);
+  });
+
+  it("the highest price the page allows fits the allowance", () => {
+    const usdc = (s: string) => BigInt(Math.round(Number(s) * 1e6));
+    expect(FRIENDS_MAX_PRICE <= usdc(deployed.allowance.perTxCap)).toBe(true);
+    expect(FRIENDS_MAX_PRICE * BigInt(2 * GUEST_RUN_DAILY_LIMIT) <= usdc(deployed.allowance.periodCap)).toBe(true);
+  });
+});
+
+describe("waiting room", () => {
+  let visitors = 0;
+  const at = (h: ReturnType<typeof harness>) => {
+    let n = 0;
+    const home = `198.51.100.${++visitors}`; // the rate limiter is shared by all tests
+    return async (body: Record<string, unknown>, ip = home) => {
+      const res = await guestRoomResponse(post("/room", body, ip), { deps: h.deps, newRoomId: () => `room${String(++n).padStart(5, "0")}` });
+      return { status: res.status, data: (await res.json()) as { room?: RoomView; run?: LiveRun | null; behind?: LiveRun | null; error?: string } };
+    };
+  };
+  const seats = (r: { data: { room?: RoomView } }) => r.data.room!.seats.map((s) => `${s.you ? "you" : "other"}:${s.present}`);
+
+  it("starts by itself when the third person is there, and gives everyone the same run", async () => {
+    const h = harness();
+    const room = at(h);
+    const made = await room({ address: GUEST }, "203.0.113.51");
+    const roomId = made.data.room!.id;
+    expect(made.data.room).toMatchObject({ host: true, capacity: 3, runId: null });
+    expect(JSON.stringify(made.data)).not.toContain(GUEST); // addresses are not shown before they are public on chain
+    const second = await room({ address: OTHER, roomId }, "203.0.113.52");
+    expect(second.data).toMatchObject({ room: { host: false, runId: null }, run: null });
+    expect(seats(second)).toEqual(["other:true", "you:true"]);
+    const third = await room({ address: THIRD, roomId, price: "1234567" }, "203.0.113.53"); // a price would be ignored
+    expect(third.data.run?.friends?.map((f) => f.seller)).toEqual([GUEST, OTHER, THIRD]);
+    const host = await room({ address: GUEST, roomId }, "203.0.113.51");
+    expect(host.data.run?.id).toBe(third.data.run!.id);
+    expect(await room({ address: FOURTH, roomId }, "203.0.113.54")).toMatchObject({ status: 409, data: { error: "room_started" } });
+    expect(h.writes.join()).not.toContain("1234567");
+  });
+
+  it("waits for people who are away, and starts when they are back", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    h.pass(ROOM_PRESENT_MS / 1000 + 1);
+    const third = await room({ address: THIRD, roomId });
+    expect(seats(third)).toEqual(["other:false", "other:false", "you:true"]);
+    expect(third.data.run).toBeNull();
+    await room({ address: OTHER, roomId });
+    expect((await room({ address: GUEST, roomId })).data.run?.phase).toBe("preparing");
+  });
+
+  it("only the host can start with two", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    expect((await room({ address: GUEST, roomId, start: true })).data.run).toBeNull(); // alone
+    expect((await room({ address: OTHER, roomId, start: true })).data.run).toBeNull();
+    expect((await room({ address: GUEST, roomId, start: true })).data.run?.friends).toHaveLength(2);
+  });
+
+  it("gives an abandoned seat to the next arrival, but never the host's", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    h.pass(ROOM_PRESENT_MS / 1000 + 1); // the others are away, so the full room does not start
+    await room({ address: THIRD, roomId });
+    expect(await room({ address: FOURTH, roomId })).toMatchObject({ status: 409, data: { error: "room_full" } });
+    h.pass((ROOM_REPLACE_MS - ROOM_PRESENT_MS) / 1000);
+    const fourth = await room({ address: FOURTH, roomId });
+    expect(seats(fourth)).toEqual(["other:false", "other:true", "you:true"]);
+    expect((await room({ address: GUEST, roomId })).data.run?.friends?.map((f) => f.seller)).toEqual([GUEST, THIRD, FOURTH]);
+  });
+
+  it("a dead seat does not block the host from starting with whoever is there", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId }); // opened inside a chat app, then again in the browser
+    h.pass(ROOM_PRESENT_MS / 1000 + 1);
+    await room({ address: THIRD, roomId });
+    expect((await room({ address: GUEST, roomId })).data.run).toBeNull();
+    expect((await room({ address: GUEST, roomId, start: true })).data.run?.friends?.map((f) => f.seller)).toEqual([GUEST, THIRD]);
+    expect(await room({ address: OTHER, roomId })).toMatchObject({ status: 409, data: { error: "room_started" } });
+  });
+
+  it("a host who is gone for minutes loses the room to the next person", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    h.pass(ROOM_HOST_MS / 1000 + 1);
+    expect((await room({ address: OTHER, roomId })).data.room).toMatchObject({ host: true, seats: [{ you: true, present: true }] });
+    await room({ address: THIRD, roomId });
+    expect((await room({ address: GUEST, roomId })).data.run?.friends?.map((f) => f.seller)).toEqual([OTHER, THIRD, GUEST]);
+  });
+
+  it("does not start when the buyer ran out of gas while people waited", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    h.deps.buyerHasGas = async () => false;
+    expect(await room({ address: THIRD, roomId })).toMatchObject({ status: 503, data: { error: "guest_run_unavailable" } });
+    expect(await h.svc.currentRun()).toBeNull();
+  });
+
+  it("tells each person whose daily limit is used up", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    for (let i = 0; i < GUEST_PER_CLIENT_DAILY_LIMIT; i++) await h.deps.kv.incr(`stipend:guest:quota:v1:2026-12-23:${JSON.parse(h.writes.findLast((w) => w.includes('"client"'))!).client}`, 999);
+    const friend = await room({ address: THIRD, roomId });
+    expect(friend).toMatchObject({ status: 429, data: { message: expect.stringMatching(/^The host of this room/) } });
+    expect((await room({ address: GUEST, roomId })).data).toMatchObject({ message: "You have used your guest auctions for today." });
+  });
+
+  it("a request still under way when somebody leaves does not seat them again", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId, leave: true }); // overtook the first request
+    expect((await room({ address: OTHER, roomId })).data).toEqual({ left: true });
+    expect(seats(await room({ address: GUEST, roomId }))).toEqual(["you:true"]);
+    expect((await room({ address: THIRD, roomId })).status).toBe(200); // the same person, with a new wallet
+  });
+
+  it("refuses a contract before anybody's seat is paid, and counts every room that was paid for", async () => {
+    const h = harness({ prepare: async (g) => { if (g === THIRD) throw new Error("code appeared later"); } });
+    const room = at(h);
+    expect((await room({ address: CONTRACT })).status).toBe(400);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    expect((await room({ address: CONTRACT, roomId })).status).toBe(400);
+    await room({ address: OTHER, roomId });
+    let r = (await room({ address: THIRD, roomId })).data.run!;
+    for (let i = 0; i < 5 && r.phase !== "failed"; i++) r = await h.adv(r.id);
+    expect(r).toMatchObject({ phase: "failed", error: { code: "prepare_failed" } });
+    expect((await h.svc.quota("nobody")).usedToday).toBe(1); // once, although no auction opened
+  });
+
+  it("waits behind another visitor's auction, then starts", async () => {
+    const h = harness();
+    const solo = await h.start(FOURTH, "someone");
+    await h.adv(solo.id);
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    const waiting = await room({ address: THIRD, roomId });
+    expect(waiting.data).toMatchObject({ run: null, behind: { id: solo.id }, room: { runId: null } });
+    let r = await h.adv(solo.id);
+    h.pass(GUEST_MARKET.biddingSeconds + 1);
+    for (let i = 0; i < 6 && r.phase !== "done"; i++) r = await h.adv(solo.id);
+    for (const address of [GUEST, OTHER]) await room({ address, roomId });
+    expect((await room({ address: THIRD, roomId })).data.run?.friends).toHaveLength(3);
+  });
+
+  it("starts once although all three ask at the same moment", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    const all = await Promise.all([THIRD, GUEST, OTHER].map((address) => room({ address, roomId })));
+    expect(new Set(all.map((r) => r.data.run?.id).filter(Boolean)).size).toBe(1);
+    expect(h.writes.filter((k) => k.startsWith("stipend:guest:charge"))).toHaveLength(1);
+  });
+
+  it("finds its run again when the room could not be saved after the start", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    const setIfHolder = h.deps.kv.setIfHolder;
+    let lost = false;
+    h.deps.kv.setIfHolder = async (l, t, k, v, ttl) => {
+      if (!lost && k.includes(":room:") && !v.includes('"runId":null')) return !(lost = true);
+      return setIfHolder(l, t, k, v, ttl);
+    };
+    expect((await room({ address: THIRD, roomId })).data.error).toBe("busy");
+    expect((await room({ address: THIRD, roomId })).data).toMatchObject({ run: { id: "guest00001" }, room: { runId: "guest00001" } });
+  });
+
+  it("closes with its host, frees a leaver's seat, and refuses bad input", async () => {
+    const h = harness();
+    const room = at(h);
+    const roomId = (await room({ address: GUEST })).data.room!.id;
+    await room({ address: OTHER, roomId });
+    await room({ address: OTHER, roomId, leave: true });
+    expect(seats(await room({ address: GUEST, roomId }))).toEqual(["you:true"]);
+    await room({ address: GUEST, roomId, leave: true });
+    expect(await room({ address: OTHER, roomId })).toMatchObject({ status: 404, data: { error: "room_not_found" } });
+    expect((await room({ address: OTHER, roomId: "nope" })).status).toBe(404);
+    expect((await room({ address: OTHER, roomId: 7 })).status).toBe(400);
+    expect((await room({ address: GUEST_RIVALS[0]!.sellerAddress })).status).toBe(400);
+  });
+
+  it("counts against the host's daily limit, and limits rooms that never start", async () => {
+    const h = harness();
+    const room = at(h);
+    for (let i = 0; i < START_ATTEMPTS_PER_RUN * GUEST_PER_CLIENT_DAILY_LIMIT; i++) expect((await room({ address: GUEST }, "203.0.113.60")).status).toBe(200);
+    expect(await room({ address: GUEST }, "203.0.113.60")).toMatchObject({ status: 429, data: { error: "quota_exhausted", scope: "starts" } });
+    for (let i = 0; i < GUEST_PER_CLIENT_DAILY_LIMIT; i++) {
+      const roomId = (await room({ address: GUEST }, "203.0.113.61")).data.room!.id;
+      await room({ address: OTHER, roomId }, "203.0.113.62");
+      let r = (await room({ address: GUEST, roomId, start: true }, "203.0.113.61")).data.run!;
+      h.c.holder = 0n;
+      for (let k = 0; k < 9 && r.phase !== "cancelled"; k++) {
+        r = await h.adv(r.id);
+        if (r.phase === "waiting") h.pass(FRIENDS_BIDDING_SECONDS + 1);
+      }
+      expect(r.phase).toBe("cancelled");
+      h.c.quoted.clear();
+    }
+    expect(await room({ address: GUEST }, "203.0.113.61")).toMatchObject({ status: 429, data: { error: "quota_exhausted", scope: "client" } });
+    expect((await room({ address: OTHER }, "203.0.113.62")).status).toBe(200); // the friend's own limit is untouched
   });
 });

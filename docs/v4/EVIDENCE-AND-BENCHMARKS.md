@@ -208,5 +208,14 @@ the two transactions that approve and fund the guest wallet.
 | Quote · Meridian | [`0x82ef5389…`](https://testnet.bscscan.com/tx/0x82ef53898746811de12880489d6da6a04a53ec6189480bc6a6bf8f1f8bbce076) | 150111471 | 361,631 |
 | Settle | [`0x2da365f9…`](https://testnet.bscscan.com/tx/0x2da365f914925f76655ac2bfca8e728dfe98130a5da6205ab0269c312290bc2b) | 150111633 | 2,407,760 |
 
-The first attempt that day stopped before any transaction: the guest contract's address was configured with a wrong
+**Guest RFQ #23: a friends auction, no demo supplier.** Run on 25 Dec 2026 from a local build against chain 97, before release.
+One script drove three separate browser profiles (one as a phone), so this shows that the flow works, not that three people
+used it. They typed 1.50, 1.30 and 1.40. The second decrypted a payout of 1.30, the other two 0. The run record contains no bid,
+and no request to the server contained a price. The page's ACL reads: each seller can open 2 of the 8 ciphertexts, the buyer 2
+(what it paid and who bid lowest), an outsider none. 3 min 17 s from the first invitation accepted to the last payout. Opened in
+[`0x2ec5e1f9…`](https://testnet.bscscan.com/tx/0x2ec5e1f9199c4347272c712c3077fee85b77e85ac92666b3b9c18c1d7fb93c41), settled in
+[`0xf64d9915…`](https://testnet.bscscan.com/tx/0xf64d9915e9448074c285c228f90beb03b152562e7acc86164f6ba887971f202a); open, three
+quotes and settlement used 3,933,662 gas.
+
+The first attempt on 23 Dec stopped before any transaction: the guest contract's address was configured with a wrong
 checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.
