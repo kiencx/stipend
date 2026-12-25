@@ -28,6 +28,19 @@ an encrypted zero.
 Live auctions have a daily limit. When it is used up, the
 [recorded auction](https://stipend-theta.vercel.app/procurement#sealed-auction) still works.
 
+**Tried by people outside the team** (24–25 December 2026). Three acquaintances we invited each ran one full auction on
+their own device, following a short written guide:
+
+| Auction | Device | Result | Settlement |
+|---|---|---|---|
+| #15 | Windows laptop | Lost. We leave the price out: the chain holds only ciphertext and our server never received it | [`0x4b4c754e…`](https://testnet.bscscan.com/tx/0x4b4c754ecdac1e02a08a93d2eecff27a474b10911ddaaf01f127006969a32eeb) |
+| #18 | iPhone SE | Won, paid 1.22 cUSDCMock | [`0x25d5dfe6…`](https://testnet.bscscan.com/tx/0x25d5dfe66f7ebf365cdd73aff8affc3ca70c5af8e640b9e14110abd746b4e82b) |
+| #19 | Samsung Galaxy A71 | Won, paid 1.21 cUSDCMock | [`0x1654fe61…`](https://testnet.bscscan.com/tx/0x1654fe6140ab94807a8e22d1c31b73a879efb47cf394544f028e7fd9ad9f2447) |
+
+During the first run Zama's testnet decryption stalled and our page looked frozen for over five minutes. The page now
+explains the wait and keeps retrying ([`2cabac8`](https://github.com/kiencx/stipend/commit/2cabac8)). The chain proves the
+auctions; who ran them is our own statement.
+
 ## Who can decrypt what
 
 | Data | Owner | AI agent / operator | Winning seller | Losing seller | Public |
