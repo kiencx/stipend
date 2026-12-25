@@ -217,5 +217,11 @@ and no request to the server contained a price. The page's ACL reads: each selle
 [`0xf64d9915…`](https://testnet.bscscan.com/tx/0xf64d9915e9448074c285c228f90beb03b152562e7acc86164f6ba887971f202a); open, three
 quotes and settlement used 3,933,662 gas.
 
+**Guest RFQs #24 and #25: the same, on the production site, and by one person in two windows.** Also driven by us, the same day. #24
+ran on the live site with three browser profiles (1.50, 1.30, 1.40): the 1.30 bidder decrypted 1.30, the others 0
+([settle](https://testnet.bscscan.com/tx/0x41c00fd1c3e64b8d3b9d276fe427a0d83611184a980ac14c7e0e3c77d8acccb5)). #25 ran from a local server
+with two windows of one browser (1.50, 1.30), as somebody alone would try it: 0 and 1.30
+([settle](https://testnet.bscscan.com/tx/0xe6fddefd5c32ec732bcd48878c37117edba2b1e4548d3cbb368b14b4d1ce5bde)). No request contained a price.
+
 The first attempt on 23 Dec stopped before any transaction: the guest contract's address was configured with a wrong
 checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.

@@ -16,10 +16,10 @@ import { guestAddressOf, loadGuestSession, saveGuestSession, sessionToStart } fr
 import type { GuestSession } from "@/lib/rfq/guest-session";
 import { useMounted, useTicker } from "../client-ui";
 import { useFheState } from "../fhe-status";
-import { Button, Card, Eyebrow, cx } from "../ui";
+import { Button, Card, Eyebrow } from "../ui";
 import { Auction } from "./guest-auction-card";
 import { PriceField, usePriceInput } from "./guest-price-field";
-import { FriendSeat, invitedRoom } from "./guest-room";
+import { FRIENDS_URL, FriendSeat, opensRooms } from "./guest-room";
 import { WhoSees } from "./guest-who-sees";
 
 const POLL_MS = 4_000;
@@ -31,38 +31,47 @@ export function GuestAuction() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 md:py-14">
       <Eyebrow>Live on BNB Smart Chain testnet · no wallet needed</Eyebrow>
       <h1 className="text-balance mt-3 max-w-3xl font-display text-4xl font-medium tracking-tight sm:text-5xl">Take a seat. Bid a price your rivals can&apos;t read.</h1>
-      <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-ink-2">
-        A scripted buyer wants one market report. Bid against two demo suppliers, or against your friends. Your price is encrypted in this browser; the
-        contract picks the lowest bid without decrypting any of them.
-      </p>
-      {mounted ? <Rivals /> : <div className="mt-8 min-h-[420px]" />}
+      {mounted ? (
+        <Rivals />
+      ) : (
+        <>
+          <Intro friends={false} />
+          <div className="mt-8 min-h-[420px]" />
+        </>
+      )}
     </div>
   );
 }
 
-/** Who the visitor bids against: the demo suppliers, or friends in a room (also when opened from an invite link). */
+function Intro({ friends }: { friends: boolean }) {
+  return (
+    <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-ink-2">
+      A scripted buyer wants one market report. {friends ? "You and the people you invite are the only sellers." : "Two demo suppliers are bidding, and the third seat is yours."}{" "}
+      Your price is encrypted in this browser; the contract picks the lowest bid without decrypting any of them.
+    </p>
+  );
+}
+
+/**
+ * Who the visitor bids against: the demo suppliers, or friends in a room. Most visitors are alone, so the page never asks:
+ * the room is offered after a result, and opened directly by /try?friends or an invite link.
+ */
 function Rivals() {
-  const [friends, setFriends] = useState(() => Boolean(invitedRoom() ?? loadGuestSession()?.roomId));
-  const option = (label: string, value: boolean) => (
-    <button
-      type="button"
-      aria-pressed={friends === value}
-      onClick={() => setFriends(value)}
-      className={cx("min-h-10 flex-1 rounded-full px-4 text-[14px] font-medium transition-colors", friends === value ? "bg-ink text-paper" : "text-ink-2 hover:text-ink")}
-    >
-      {label}
-    </button>
+  const [friends, setFriends] = useState(() => opensRooms() || Boolean(loadGuestSession()?.roomId));
+  const change = (to: boolean) => {
+    window.history.replaceState(null, "", to ? FRIENDS_URL : "/try");
+    window.scrollTo(0, 0);
+    setFriends(to);
+  };
+  return (
+    <>
+      <Intro friends={friends} />
+      {friends ? <FriendSeat onSolo={() => change(false)} /> : <Seat onFriends={() => change(true)} />}
+    </>
   );
-  const modeSwitch = (
-    <div role="group" aria-label="Bid against" className="mb-6 flex max-w-sm gap-1 rounded-full border border-line-2 p-1">
-      {option("Demo suppliers", false)}
-      {option("Friends", true)}
-    </div>
-  );
-  return friends ? <FriendSeat modeSwitch={modeSwitch} /> : <Seat modeSwitch={modeSwitch} />;
 }
 
-function Seat({ modeSwitch }: { modeSwitch: ReactNode }) {
+function Seat({ onFriends }: { onFriends: () => void }) {
   const [session, setSession] = useState<GuestSession | null>(() => {
     const s = loadGuestSession();
     return s?.roomId ? null : s;
@@ -240,10 +249,9 @@ function Seat({ modeSwitch }: { modeSwitch: ReactNode }) {
   return (
     <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.15fr_0.85fr]">
       {inAuction && session ? (
-        <Auction key={session.runId} session={session} run={run?.id === session.runId ? run : null} skew={clockSkew} takeFocus={submitted} update={update} onReset={reset} />
+        <Auction key={session.runId} session={session} run={run?.id === session.runId ? run : null} skew={clockSkew} takeFocus={submitted} update={update} onReset={reset} onFriends={onFriends} />
       ) : (
         <BidForm
-          modeSwitch={wanted || starting || queuedBehind !== null ? null : modeSwitch}
           status={status}
           busy={wanted || starting || queuedBehind !== null}
           keys={!wanted ? null : keys === "error" ? "failed" : "loading"}
@@ -270,7 +278,6 @@ function Seat({ modeSwitch }: { modeSwitch: ReactNode }) {
 }
 
 function BidForm({
-  modeSwitch,
   status,
   busy,
   keys,
@@ -281,7 +288,6 @@ function BidForm({
   onBid,
   onCancel,
 }: {
-  modeSwitch: ReactNode;
   status: ApiView | null;
   busy: boolean;
   /** Set while the start waits for the encryption keys. */
@@ -302,7 +308,6 @@ function BidForm({
   const closing = queuedBehind !== null && ((biddingLeft !== null && biddingLeft <= 0) || SETTLED.has(queuedBehind.phase) || TERMINAL.has(queuedBehind.phase));
   return (
     <Card className="p-6 sm:p-8" data-testid="guest-bid-form">
-      {modeSwitch}
       <h2 className="font-display text-2xl font-medium">Your sealed bid</h2>
       <form
         className="mt-5"

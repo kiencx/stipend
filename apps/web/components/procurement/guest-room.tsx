@@ -5,7 +5,6 @@
  * page. No demo supplier takes part, and no price ever leaves the browser that typed it.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import type { LiveRun } from "@/lib/server/live-run";
 import type { RoomView } from "@/lib/server/guest-room";
 import { formatToken } from "@/lib/format";
@@ -29,7 +28,10 @@ export function invitedRoom(): string | null {
   const id = new URLSearchParams(window.location.search).get(PARAM);
   return id && ROOM_ID.test(id) ? id : null;
 }
-const showRoomInUrl = (id: string | null) => window.history.replaceState(null, "", id ? `/try?${PARAM}=${id}` : "/try");
+/** Opens the form for a new room. */
+export const FRIENDS_URL = "/try?friends";
+export const opensRooms = () => invitedRoom() !== null || new URLSearchParams(window.location.search).has("friends");
+const showRoomInUrl = (id: string | null) => window.history.replaceState(null, "", id ? `/try?${PARAM}=${id}` : FRIENDS_URL);
 const inviteLink = (id: string) => `${window.location.origin}/try?${PARAM}=${id}`;
 
 /** Friends often share one network, whose requests are limited together: the more of them, the less often each asks. */
@@ -80,7 +82,7 @@ function useReturns(): number {
   return n;
 }
 
-export function FriendSeat({ modeSwitch }: { modeSwitch: ReactNode }) {
+export function FriendSeat({ onSolo }: { onSolo: () => void }) {
   /** An invite link wins over whatever this tab did before; a reload finds its own room again. */
   const [link, setLink] = useState(invitedRoom);
   const [session, setSession] = useState<GuestSession | null>(() => {
@@ -251,13 +253,13 @@ export function FriendSeat({ modeSwitch }: { modeSwitch: ReactNode }) {
         <JoinForm
           key={link ? "join" : "open"}
           invited={link !== null}
-          modeSwitch={link || session ? null : modeSwitch}
           initialPrice={session?.price ?? null}
           busy={session !== null}
           keys={keys === "ready" || !session ? null : keys === "error" ? "failed" : "loading"}
           notice={notice}
           onCancel={leave}
           onOwnRoom={toNewRoom}
+          onSolo={onSolo}
           onSubmit={(price) => {
             const s = { ...newGuestSession(price), roomId: link };
             if (link) saveGuestSession(s); // a room to be opened is saved once it exists
@@ -276,7 +278,6 @@ export function FriendSeat({ modeSwitch }: { modeSwitch: ReactNode }) {
 
 function JoinForm({
   invited,
-  modeSwitch,
   initialPrice,
   busy,
   keys,
@@ -284,9 +285,9 @@ function JoinForm({
   onSubmit,
   onCancel,
   onOwnRoom,
+  onSolo,
 }: {
   invited: boolean;
-  modeSwitch: ReactNode;
   initialPrice: string | null;
   busy: boolean;
   /** Set while the seat waits for the encryption keys. */
@@ -295,11 +296,11 @@ function JoinForm({
   onSubmit: (price: bigint) => void;
   onCancel: () => void;
   onOwnRoom: () => void;
+  onSolo: () => void;
 }) {
   const price = usePriceInput(initialPrice, FRIENDS_MAX_PRICE);
   return (
     <Card className="p-6 sm:p-8" data-testid="room-form">
-      {modeSwitch}
       <h2 className="font-display text-2xl font-medium">{invited ? "You are invited to bid" : "Bid against your friends"}</h2>
       <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">
         {invited
@@ -323,11 +324,9 @@ function JoinForm({
               Cancel
             </Button>
           ) : (
-            invited && (
-              <Button variant="ghost" onClick={onOwnRoom}>
-                Open my own room
-              </Button>
-            )
+            <Button variant="ghost" onClick={invited ? onOwnRoom : onSolo}>
+              {invited ? "Open my own room" : "Bid against the demo suppliers"}
+            </Button>
           )}
         </div>
       </form>
@@ -415,6 +414,11 @@ function Lobby({
             )}
             <CopyLink link={link} primary={!canShare} />
           </div>
+          {room.host && here < 2 && (
+            <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-muted">
+              Trying this alone? Paste the link into a second browser window next to this one, type another price there, then press &ldquo;Start with two&rdquo; here.
+            </p>
+          )}
         </div>
       )}
       <ol className="mt-5 divide-y divide-line" aria-live="polite" data-testid="room-seats">

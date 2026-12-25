@@ -36,6 +36,7 @@ export function Auction({
   takeFocus,
   update,
   onReset,
+  onFriends,
 }: {
   session: GuestSession;
   run: LiveRun | null;
@@ -43,6 +44,8 @@ export function Auction({
   takeFocus: boolean;
   update: (patch: Partial<GuestSession>) => void;
   onReset: () => void;
+  /** Against the demo suppliers: leaves for a room of the visitor's own. */
+  onFriends?: () => void;
 }) {
   const fhe = useFheState();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -141,7 +144,7 @@ export function Auction({
   const rivalsIn = rivals.filter((q) => q.status === "submitted").length;
   return (
     <div className="space-y-6">
-      {showResult && run && <Result session={session} run={run} missed={missed} onReset={onReset} />}
+      {showResult && run && <Result session={session} run={run} missed={missed} onReset={onReset} onFriends={onFriends} />}
       {awaitingPayout && run && <Expected price={price} run={run} />}
       {/* Wait for the suppliers' answers unless we won: until then the page does not know who was paid. */}
       {showResult && run && rfqId && (phase === "done" || (session.payout !== null && session.payout !== "0")) && <RoleView rfqId={rfqId} sellers={roleSellers(session, run, missed)} friends={friends} />}
@@ -303,7 +306,7 @@ const VERDICT = {
   no_bid: { title: "Your bid missed the deadline", tone: "border-brass/40 bg-brass-wash" },
 } as const;
 
-function Result({ session, run, missed, onReset }: { session: GuestSession; run: LiveRun; missed: boolean; onReset: () => void }) {
+function Result({ session, run, missed, onReset, onFriends }: { session: GuestSession; run: LiveRun; missed: boolean; onReset: () => void; onFriends?: (() => void) | undefined }) {
   const price = BigInt(session.price);
   const payout = BigInt(session.payout ?? "0");
   const rivalBids = run.sealedBids?.bids ?? [];
@@ -379,6 +382,14 @@ function Result({ session, run, missed, onReset }: { session: GuestSession; run:
         </Button>
         {run.txs.settle && <ExternalLink href={txUrl(run.txs.settle)}>See the settlement on BscScan</ExternalLink>}
       </div>
+      {onFriends && (
+        <p className="mt-6 border-t border-line-2/70 pt-4 text-[14px] text-ink-2">
+          Rather have rivals we don&apos;t run?{" "}
+          <Button variant="quiet" className="text-left" onClick={onFriends} data-testid="guest-friends">
+            Bid against a friend, or yourself in a second window
+          </Button>
+        </p>
+      )}
     </section>
   );
 }

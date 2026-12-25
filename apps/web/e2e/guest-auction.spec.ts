@@ -114,7 +114,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(start).toBeDisabled();
       await page.getByLabel(/Your price/).fill("1,234567"); // a decimal comma: some phone keypads have no dot key
       await start.click();
-      await expect(page.getByTestId("guest-auction")).toBeVisible();
+      await expect(page.getByTestId("guest-auction")).toBeVisible({ timeout: 60_000 }); // waits for 4.6 MB of encryption keys
       const post = calls.find((c) => c.startsWith("POST /api/procurement/guest-run {"))!;
       expect(Object.keys(JSON.parse(post.slice(post.indexOf("{"))))).toEqual(["address"]);
       expect(calls.join()).not.toMatch(/1[.,]?234567/);
@@ -134,6 +134,11 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
     test("lost", async ({ page }) => {
       await open(page, { session: { payout: "0", price: "1700000" }, run: run({}, { winner: "meridian-onchain" }) });
       await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "lost");
+      await page.getByTestId("guest-friends").click(); // the only way to a room from the page itself
+      await expect(page.getByRole("heading", { name: "Bid against your friends" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByTestId("room-form")).toBeVisible();
+      await page.getByRole("button", { name: "Bid against the demo suppliers" }).click();
       await page.getByTestId("guest-again").click();
       await expect(page.getByTestId("guest-bid-form")).toBeVisible();
     });

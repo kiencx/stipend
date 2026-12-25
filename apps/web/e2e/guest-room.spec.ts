@@ -65,8 +65,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
     });
 
     test("the host opens a room, shares its link and may start with two", async ({ page }) => {
-      const calls = await open(page, { rooms: [{ body: { room: room([you]) } }, { body: { room: room([you]) } }, { body: { room: room([you, other()]) } }], run: run() });
-      await page.getByRole("button", { name: "Friends" }).click();
+      const calls = await open(page, { url: "/try?friends", rooms: [{ body: { room: room([you]) } }, { body: { room: room([you]) } }, { body: { room: room([you, other()]) } }], run: run() });
       await page.getByLabel(/Your price/).fill("2.01");
       await expect(page.getByTestId("room-submit")).toBeDisabled(); // above what the buyer's limits can always pay
       await page.getByLabel(/Your price/).fill("1.234567");
@@ -75,6 +74,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(lobby.getByLabel("Invite link")).toHaveValue(new RegExp(`/try\\?room=${ROOM}$`), { timeout: KEYS_MS });
       await expect(page).toHaveURL(new RegExp(`room=${ROOM}`));
       await expect(page.getByTestId("room-start")).toHaveCount(0); // alone
+      await expect(lobby.getByText(/Trying this alone\?/)).toBeVisible();
       await expect(lobby.getByText("Seat 2: here, with a price")).toBeVisible({ timeout: 10_000 });
       await page.getByTestId("room-start").click();
       await expect.poll(() => calls.at(-1)!.body.start).toBe(true);
@@ -87,7 +87,6 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       const open_ = run({ phase: "waiting", outcome: null, deadline: now() + 5, txs: { open: h("b"), settle: null, cancel: null } }, [true, false, false]);
       const calls = await open(page, { url: `/try?room=${ROOM}`, rooms: [{ body: { room: room([other(), you, other(false)]) } }, { body: { room: room([other(), you, other()], { runId: "friendrun01" }), run: open_ } }], run: open_ });
       await expect(page.getByRole("heading", { name: "You are invited to bid" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Demo suppliers" })).toHaveCount(0);
       await page.getByTestId("room-submit").click();
       await expect(page.getByText("Seat 3: away")).toBeVisible({ timeout: KEYS_MS });
       await expect(page.getByTestId("room-start")).toHaveCount(0); // only the host's
@@ -114,6 +113,9 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(page.getByText("All three seats in this room are taken.")).toBeVisible({ timeout: KEYS_MS });
       await page.getByRole("button", { name: "Open my own room" }).click();
       await expect(page.getByRole("heading", { name: "Bid against your friends" })).toBeVisible();
+      await expect(page).toHaveURL(/\/try\?friends$/);
+      await page.getByRole("button", { name: "Bid against the demo suppliers" }).click();
+      await expect(page.getByTestId("guest-bid-form")).toBeVisible();
       await expect(page).toHaveURL(/\/try$/);
     });
 
