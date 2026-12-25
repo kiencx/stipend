@@ -83,7 +83,7 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 | Playwright Desktop + 390px Mobile + Multi-Context E2E (zero-tx) | `E2E_BASE_URL=http://localhost:3108 pnpm --filter @stipend/web exec playwright test e2e/v4-procurement.spec.ts e2e/v4-remediation.spec.ts` | **5 / 5 passed** (0 page errors, 0 horizontal overflow at 390px) |
 | Diff Whitespace / Hygiene | `git diff --check` | **Clean (exit 0)** |
 
-**Total Verified Automated Tests:** **839 passed, 0 failed, 0 skipped** (`803` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 25 Dec 2026: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 256 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
+**Total Verified Automated Tests:** **843 passed, 0 failed, 0 skipped** (`807` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 25 Dec 2026: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 260 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
 
 ---
 

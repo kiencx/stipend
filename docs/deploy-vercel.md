@@ -34,13 +34,14 @@ For V4 report delivery across serverless instances, configure both `KV_REST_API_
 | `STIPEND_CROSS_ORIGIN_ISOLATION` | no | no | `off` disables COOP/COEP (encryption then runs single-threaded, about 40% slower). |
 | `NEXT_PUBLIC_REPO_URL` | no (public) | no | Repository link shown in the footer. Default `https://github.com/kiencx/stipend`. |
 | `NEXT_PUBLIC_SITE_URL` | no (public) | no | Absolute base for link previews (Open Graph, Twitter card). Default `https://stipend-theta.vercel.app`. |
-| `NEXT_PUBLIC_BSC_RPC_URL` | no (public) | no | Primary chain-97 RPC for browser and server. Default `https://bsc-testnet-rpc.publicnode.com`. It is added to the CSP automatically. It must allow `eth_getLogs` over 9,000 blocks: payment-history and ledger scans use it alone. |
+| `NEXT_PUBLIC_BSC_RPC_URL` | no (public) | no | Primary chain-97 RPC for browser and server. Default `https://bsc-testnet-rpc.publicnode.com`. It is added to the CSP automatically. It must allow `eth_getLogs` over 9,000 blocks: payment-history and ledger scans ask it first. |
 | `BSC_RPC_URL` | **yes** if it carries an API key | no | Server-only primary RPC for the merchant API, the ledger and the seller bot (overrides the one above on the server; never sent to the browser). Same `eth_getLogs` requirement. |
 
 Reads and transactions fall back to two other public chain-97 RPCs when the primary fails
 (`https://data-seed-prebsc-1-s1.bnbchain.org:8545`, then `https://bsc-testnet.drpc.org`; `apps/web/lib/transport.ts`,
-viem `fallback`). Both answer CORS requests and are in the CSP; neither accepts 9,000-block `eth_getLogs`, so log scans stay
-on the primary, with retries and a plain "try again in a moment" message if it is down.
+viem `fallback`). Both answer CORS requests and are in the CSP; both refuse `eth_getLogs`, so log scans have
+another one: `https://bsc-prebsc-dataseed.bnbchain.org`, asked in pieces of 5,000 blocks when the primary refuses a range
+(on 25 Dec 2026 some of its nodes answered "pruned history unavailable" for a while).
 
 The one-click live run and the guest auctions need more variables (`STIPEND_LIVE_OPERATOR_KEY`, `STIPEND_GUEST_OWNER_KEY`,
 the provider keys and the KV store): see [`v4/GUIDES.md`](v4/GUIDES.md). Without them those two features stay off.

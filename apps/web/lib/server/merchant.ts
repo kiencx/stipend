@@ -29,7 +29,7 @@ interface MerchantRuntime {
   merchant: StipendMerchant;
   fhe: FheClient;
   publicClient: PublicClient;
-  /** eth_getLogs scans (primary RPC only). */
+  /** eth_getLogs scans (primary RPC, then the logs fallback). */
   logsClient: PublicClient;
   gates: Map<ProductSlug, PaymentGate>;
   /** Leak Lab's item. Its minimum price is the list price; the seller bot issues invoices at its own quote. */

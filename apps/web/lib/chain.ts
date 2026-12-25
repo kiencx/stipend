@@ -1,6 +1,6 @@
 // Chain reads for the browser (public data only). Uses multicall for allowance lists and chunked eth_getLogs for
 // history (the public RPC refuses ranges above 10k blocks). Reads fall back to other public RPCs (lib/transport.ts);
-// log scans stay on the primary RPC.
+// log scans have a fallback of their own.
 import { createPublicClient, parseAbiItem, parseEventLogs } from "viem";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import { bscTestnet, confidentialTokenAbi, deployment, stipendAbi, stipendFaucetAbi } from "@stipend-protocol/sdk";
@@ -14,7 +14,7 @@ export function publicClient(): PublicClient {
 }
 
 let logs: PublicClient | undefined;
-/** For eth_getLogs scans only (primary RPC, see lib/transport.ts). */
+/** For eth_getLogs scans only (see lib/transport.ts). */
 function logsClient(): PublicClient {
   logs ??= createPublicClient({ chain: bscTestnet, transport: logsTransport() }) as PublicClient;
   return logs;
@@ -252,18 +252,22 @@ export interface PaymentRow {
 
 const paymentEvent = stipendAbi.find((x) => x.type === "event" && x.name === "Payment")!;
 
+/** A week of blocks is about 150 ranges: 6 at a time take about 5 s. */
+const SCAN_PARALLEL = 6;
+
 /** Payment events of one allowance from its creation block, newest first. */
 export async function listPayments(id: bigint, fromBlock?: bigint): Promise<PaymentRow[]> {
   const c = publicClient();
-  const from = fromBlock ?? (await createdBlockOf(id));
+  // Finding the creation block needs historical state, which public nodes may have dropped: then scan from the deployment.
+  const from = fromBlock ?? (await createdBlockOf(id).catch(() => deployment.stipendDeployBlock));
   const head = await c.getBlockNumber();
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= head; a += 9_000n) ranges.push([a, a + 8_999n > head ? head : a + 8_999n]);
   const rows: PaymentRow[] = [];
   const scanner = logsClient();
-  for (let i = 0; i < ranges.length; i += 3) {
+  for (let i = 0; i < ranges.length; i += SCAN_PARALLEL) {
     const batch = await Promise.all(
-      ranges.slice(i, i + 3).map(([a, b]) =>
+      ranges.slice(i, i + SCAN_PARALLEL).map(([a, b]) =>
         scanner.getLogs({ address: deployment.stipend, event: paymentEvent as never, args: { id } as never, fromBlock: a, toBlock: b }) as Promise<Log[]>,
       ),
     ).catch((e: unknown) => {

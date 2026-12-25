@@ -5,14 +5,14 @@
 //                decodes its embedded WASM with fetch("data:...") when allowed, else a slower atob loop).
 //   script-src   'wasm-unsafe-eval' to compile the TFHE/KMS WebAssembly. No 'unsafe-eval'.
 //   worker-src   blob: (the encryption worker and the TFHE thread pool are spawned from blob URLs) and 'self'.
-import { KEY_BUCKET_URL, RELAYER_URL, RPC_FALLBACK_URLS, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
+import { KEY_BUCKET_URL, LOGS_FALLBACK_URL, RELAYER_URL, RPC_FALLBACK_URLS, RPC_URL, SEPOLIA_RPC_URL } from "./endpoints";
 
 function origin(url: string): string {
   return new URL(url).origin;
 }
 
 export function buildCsp(nonce: string, opts: { dev?: boolean } = {}): string {
-  const connect = ["'self'", "data:", ...new Set([RPC_URL, ...RPC_FALLBACK_URLS, RELAYER_URL, KEY_BUCKET_URL, SEPOLIA_RPC_URL].map(origin))];
+  const connect = ["'self'", "data:", ...new Set([RPC_URL, ...RPC_FALLBACK_URLS, LOGS_FALLBACK_URL, RELAYER_URL, KEY_BUCKET_URL, SEPOLIA_RPC_URL].map(origin))];
   if (opts.dev) connect.push("ws:"); // Next.js dev server HMR
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],

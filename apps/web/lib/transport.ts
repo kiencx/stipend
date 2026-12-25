@@ -1,8 +1,8 @@
 // Chain-97 transports. Reads and sends go to RPC_URL first and fall back to other public RPCs when it fails (viem
-// `fallback`); eth_getLogs scans use `logsTransport`, RPC_URL only, because the fallbacks refuse 9,000-block ranges.
-import { fallback, http, keccak256 } from "viem";
+// `fallback`); eth_getLogs scans use `logsTransport`, which has a fallback of its own.
+import { fallback, hexToBigInt, http, keccak256, numberToHex } from "viem";
 import type { Hex, Transport } from "viem";
-import { RPC_FALLBACK_URLS, RPC_URL } from "./endpoints";
+import { LOGS_FALLBACK_URL, RPC_FALLBACK_URLS, RPC_URL } from "./endpoints";
 
 const opts = { retryCount: 2, timeout: 30_000 } as const;
 
@@ -58,7 +58,34 @@ export function chainTransport(primary: string = RPC_URL): Transport {
   );
 }
 
-/** For eth_getLogs over wide block ranges: RPC_URL only, with retries. */
-export function logsTransport(primary: string = RPC_URL): Transport {
-  return http(primary, { retryCount: 3, retryDelay: 400, timeout: 30_000 });
+/** The fallback for logs refuses ranges above 5,000 blocks. */
+const LOGS_FALLBACK_RANGE = 5_000n;
+
+/** Splits an eth_getLogs over a wide block range into calls of at most `max` blocks and joins the answers in order. */
+export function splitLogRanges(inner: Transport, max: bigint): Transport {
+  return ((config: Parameters<Transport>[0]) => {
+    const t = inner(config);
+    return {
+      ...t,
+      async request(args: { method: string; params?: unknown }) {
+        const filter = (args.params as readonly { fromBlock?: Hex; toBlock?: Hex }[] | undefined)?.[0];
+        const numeric = [filter?.fromBlock, filter?.toBlock].every((b) => b?.startsWith("0x"));
+        if (args.method !== "eth_getLogs" || !numeric) return t.request(args as never);
+        const to = hexToBigInt(filter!.toBlock!);
+        const logs: unknown[] = [];
+        for (let a = hexToBigInt(filter!.fromBlock!); a <= to; a += max) {
+          const b = a + max - 1n < to ? a + max - 1n : to;
+          logs.push(...((await t.request({ method: args.method, params: [{ ...filter, fromBlock: numberToHex(a), toBlock: numberToHex(b) }] } as never)) as unknown[]));
+        }
+        return logs;
+      },
+    };
+  }) as Transport;
+}
+
+/** For eth_getLogs over ranges of up to 9,000 blocks: `primary`, then the logs fallback in smaller pieces, then `primary` once
+ *  more (it is a pool: another of its nodes may still have the range, and viem does not retry "pruned history" itself). */
+export function logsTransport(primary: string = RPC_URL, backup: string = LOGS_FALLBACK_URL): Transport {
+  const retry = { retryCount: 2, retryDelay: 400, timeout: 30_000 } as const;
+  return fallback([http(primary, retry), splitLogRanges(http(backup, retry), LOGS_FALLBACK_RANGE), http(primary, retry)], { rank: false, retryCount: 0, shouldThrow: () => false });
 }
