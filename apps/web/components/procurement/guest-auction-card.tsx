@@ -9,7 +9,7 @@ import type { LiveRun } from "@/lib/server/live-run";
 import { TOKEN_SYMBOL, txUrl } from "@/lib/config";
 import { errorMessage, formatToken } from "@/lib/format";
 import { SETTLED, TERMINAL, seconds, shortName } from "@/lib/rfq/guest-api";
-import { guestAddressOf, guestSeller, guestVerdict } from "@/lib/rfq/guest-session";
+import { assertPaidAsBid, guestAddressOf, guestSeller, guestVerdict } from "@/lib/rfq/guest-session";
 import type { GuestSession } from "@/lib/rfq/guest-session";
 import { cancelExplanation } from "@/lib/rfq/live-run-copy";
 import type { RoleSeller } from "@/lib/rfq/role-view";
@@ -17,6 +17,7 @@ import { SealedValue, StepRow, useTicker } from "../client-ui";
 import type { RowStatus } from "../client-ui";
 import { useFheState } from "../fhe-status";
 import { AddressLink, Badge, Button, Card, ExternalLink, Spinner, cx } from "../ui";
+import { PastAuction } from "./past-auction";
 import { RoleView } from "./role-view";
 
 const GUEST = "guest";
@@ -77,6 +78,7 @@ export function Auction({
     setBid({ phase: "encrypting" });
     try {
       const seller = await guestSeller(session);
+      await assertPaidAsBid(seller, BigInt(rfqId));
       const res = await seller.submitQuote(BigInt(rfqId), price, {
         onSubmitted: (hash) => {
           update({ quoteTx: hash });
@@ -246,6 +248,7 @@ export function Auction({
         </ol>
         {run?.error && !over && <p className="mt-3 text-[13px] text-muted">{run.error.message}</p>}
       </Card>
+      {run && !showResult && phase !== "failed" && phase !== "cancelled" && <PastAuction waiting />}
     </div>
   );
 }

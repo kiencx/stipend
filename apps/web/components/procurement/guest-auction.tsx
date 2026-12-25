@@ -21,6 +21,7 @@ import { Auction } from "./guest-auction-card";
 import { PriceField, usePriceInput } from "./guest-price-field";
 import { FRIENDS_URL, FriendSeat, opensRooms } from "./guest-room";
 import { WhoSees } from "./guest-who-sees";
+import { PastAuction } from "./past-auction";
 
 const POLL_MS = 4_000;
 const MAX_PRICE = 100_000_000n; // 100.00
@@ -251,27 +252,30 @@ function Seat({ onFriends }: { onFriends: () => void }) {
       {inAuction && session ? (
         <Auction key={session.runId} session={session} run={run?.id === session.runId ? run : null} skew={clockSkew} takeFocus={submitted} update={update} onReset={reset} onFriends={onFriends} />
       ) : (
-        <BidForm
-          status={status}
-          busy={wanted || starting || queuedBehind !== null}
-          keys={!wanted ? null : keys === "error" ? "failed" : "loading"}
-          queuedBehind={queuedBehind}
-          skew={clockSkew}
-          notice={notice}
-          onCancel={reset}
-          onFriends={onFriends}
-          initialPrice={session?.price ?? null}
-          onBid={(price) => {
-            generation.current += 1;
-            const s = sessionToStart(session, price);
-            setSubmitted(true);
-            setNotice(null);
-            saveGuestSession(s);
-            setSession(s);
-            setWanted(true);
-            loadKeys(); // already loaded or loading: does nothing
-          }}
-        />
+        <div className="space-y-6">
+          <BidForm
+            status={status}
+            busy={wanted || starting || queuedBehind !== null}
+            keys={!wanted ? null : keys === "error" ? "failed" : "loading"}
+            queuedBehind={queuedBehind}
+            skew={clockSkew}
+            notice={notice}
+            onCancel={reset}
+            onFriends={onFriends}
+            initialPrice={session?.price ?? null}
+            onBid={(price) => {
+              generation.current += 1;
+              const s = sessionToStart(session, price);
+              setSubmitted(true);
+              setNotice(null);
+              saveGuestSession(s);
+              setSession(s);
+              setWanted(true);
+              loadKeys(); // already loaded or loading: does nothing
+            }}
+          />
+          <PastAuction />
+        </div>
       )}
       <WhoSees />
     </div>

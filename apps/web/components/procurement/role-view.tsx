@@ -1,10 +1,10 @@
 "use client";
 /**
- * Shown on /try once the visitor's auction has settled: the same on-chain record as the buyer, the winner, a losing seller
+ * Shown on /try once the visitor's auction has settled (until then for a past one, see past-auction.tsx): the same on-chain record as the buyer, the winner, a losing seller
  * and an outsider can read it. Permissions come from Zama's ACL contract (lib/rfq/role-view.ts).
  */
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import type { Address } from "viem";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { publicClient } from "@/lib/chain";
@@ -39,7 +39,24 @@ function summary(role: Role, paid: boolean): string {
 
 type Loaded = { readonly handles: RfqHandles; readonly allowed: ReadonlySet<string> };
 
-export function RoleView({ rfqId, sellers, friends = false }: { rfqId: string; sellers: readonly RoleSeller[]; friends?: boolean }) {
+export function RoleView({
+  rfqId,
+  sellers,
+  friends = false,
+  title = "See this auction as someone else",
+  intro = "The same record on chain, read by different wallets.",
+  amounts = friends
+    ? "it shows an amount only where your own price and payout already tell it."
+    : "the amounts shown for them are the bids the demo suppliers published after settlement and the resulting payments.",
+}: {
+  rfqId: string;
+  sellers: readonly RoleSeller[];
+  friends?: boolean;
+  title?: string;
+  intro?: ReactNode;
+  /** Where the amounts of the other wallets come from; ends the sentence about their keys. */
+  amounts?: string;
+}) {
   // A wallet nobody has seen before, made for this view only: its key is dropped at once.
   const [outsider] = useState<Address>(() => privateKeyToAddress(generatePrivateKey()));
   const [data, setData] = useState<Loaded | null>(null);
@@ -82,8 +99,8 @@ export function RoleView({ rfqId, sellers, friends = false }: { rfqId: string; s
 
   return (
     <Card className="p-6 sm:p-8" data-testid="role-view">
-      <h2 className="font-display text-2xl font-medium">See this auction as someone else</h2>
-      <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">The same record on chain, read by different wallets.</p>
+      <h2 className="font-display text-2xl font-medium">{title}</h2>
+      <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">{intro}</p>
       <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Read the auction as">
         {roles.map((r, i) => (
           <button
@@ -146,10 +163,7 @@ export function RoleView({ rfqId, sellers, friends = false }: { rfqId: string; s
               );
             })}
             <p className="mt-5 border-t border-line pt-4 text-[13px] leading-relaxed text-muted">
-              Who can decrypt what is read live from Zama&apos;s <AddressLink address={ADDRESSES.acl} label="access contract" />. This page does not hold the other wallets&apos; keys:{" "}
-              {friends
-                ? "it shows an amount only where your own price and payout already tell it."
-                : "the amounts shown for them are the bids the demo suppliers published after settlement and the resulting payments."}
+              Who can decrypt what is read live from Zama&apos;s <AddressLink address={ADDRESSES.acl} label="access contract" />. This page does not hold the other wallets&apos; keys: {amounts}
             </p>
           </>
         ) : failed ? (

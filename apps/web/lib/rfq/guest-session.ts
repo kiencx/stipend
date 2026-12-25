@@ -92,6 +92,14 @@ export async function guestSeller(s: GuestSession): Promise<StipendRfqSeller> {
   return createStipendRfqSeller({ publicClient: publicClient(), walletClient, fhe, rfqAddress: ADDRESSES.guestRfq });
 }
 
+/**
+ * The page promises "the lowest bid is paid exactly what it asked". The contract also has a second-price mode, which its
+ * owner may choose, so read the auction's own mode (fixed when it opened) before a bid is sent.
+ */
+export async function assertPaidAsBid(seller: Pick<StipendRfqSeller, "getRfq">, rfqId: bigint): Promise<void> {
+  if ((await seller.getRfq(rfqId)).pricing !== "first_price") throw new Error("This auction would not pay the winner its own price, so your bid was not sent.");
+}
+
 export interface GuestBid {
   readonly name: string;
   readonly price: bigint;

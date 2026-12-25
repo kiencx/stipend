@@ -314,7 +314,7 @@ function JoinForm({
           if (price.units !== undefined && !busy) onSubmit(price.units);
         }}
       >
-        <PriceField price={price} disabled={busy} hint={`Any price up to ${formatToken(FRIENDS_MAX_PRICE)}. The lowest bid wins and is paid exactly what it asked.`} />
+        <PriceField price={price} disabled={busy} hint={`The lowest bid wins and is paid exactly what it asked. To keep the test budget small, rooms take prices up to ${formatToken(FRIENDS_MAX_PRICE)}.`} />
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Button type="submit" variant="seal" size="lg" busy={busy && keys !== "failed"} disabled={busy || price.units === undefined} data-testid="room-submit">
             {keys === "loading" ? "Preparing encryption…" : busy && !keys ? (invited ? "Taking a seat…" : "Opening the room…") : invited ? "Take my seat" : "Open a room"}

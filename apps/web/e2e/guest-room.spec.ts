@@ -66,6 +66,7 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
 
     test("the host opens a room, shares its link and may start with two", async ({ page }) => {
       const calls = await open(page, { url: "/try?friends", rooms: [{ body: { room: room([you]) } }, { body: { room: room([you]) } }, { body: { room: room([you, other()]) } }], run: run() });
+      await expect(page.getByTestId("room-form")).toContainText("rooms take prices up to 2.00"); // a rule of the page, not of the buyer
       await page.getByLabel(/Your price/).fill("2.01");
       await expect(page.getByTestId("room-submit")).toBeDisabled(); // above what the buyer's limits can always pay
       await page.getByLabel(/Your price/).fill("1.234567");

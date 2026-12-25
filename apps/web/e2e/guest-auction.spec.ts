@@ -42,11 +42,13 @@ const rfqAbi = parseAbi([
   "function persistAllowed(bytes32 handle, address account) view returns (bool)",
 ]);
 const SELLERS = [GUEST, ALPHA.seller, MERIDIAN.seller] as Hex[];
+/** Auction #32 (lib/rfq/past-auction.ts). */
+const PAST_SELLERS = ["0x6c2f888D0c6E8191D0EecA1f96bFD9d50dE5D401", ALPHA.seller, MERIDIAN.seller] as Hex[];
 const LIMITS = ["b", "c"];
 const HANDLES = { quotes: ["1", "2", "3"], received: "4", isWinner: ["5", "6", "7"], payouts: ["8", "9", "a"] };
 const RPCS = /bsc-testnet-rpc\.publicnode\.com|data-seed-prebsc|bsc-testnet\.drpc\.org/;
 /** Answers the page's chain reads for auction #9 with the grants StipendRFQ makes. `down()` true: every RPC refuses. */
-async function mockChain(page: Page, down: () => boolean = () => false) {
+async function mockChain(page: Page, down: () => boolean = () => false, sellers = SELLERS) {
   const answer = (data: Hex): Hex => {
     let call;
     try {
@@ -59,7 +61,7 @@ async function mockChain(page: Page, down: () => boolean = () => false) {
       const results = args[0].map((c) => ({ success: true, returnData: answer(c.callData) }));
       return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: results });
     }
-    if (functionName === "getRfq") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [2, 1, 1, 3, h("1") as Hex, SELLERS] });
+    if (functionName === "getRfq") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [2, 1, 1, 3, h("1") as Hex, sellers] });
     if (functionName === "getEncryptedRfq") {
       const all = (x: string[]) => x.map((c) => h(c) as Hex);
       return encodeFunctionResult({ abi: rfqAbi, functionName, result: [all(HANDLES.quotes), h(HANDLES.received) as Hex, all(HANDLES.isWinner), all(HANDLES.payouts)] });
@@ -68,7 +70,7 @@ async function mockChain(page: Page, down: () => boolean = () => false) {
     if (functionName === "getEncryptedState") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [h(LIMITS[0]!) as Hex, h(LIMITS[1]!) as Hex, h("d") as Hex, h("e") as Hex] });
     if (functionName !== "persistAllowed") throw new Error(`unexpected call ${functionName}`);
     const [handle, account] = args;
-    const who = SELLERS.findIndex((s) => s.toLowerCase() === account.toLowerCase());
+    const who = sellers.findIndex((s) => s.toLowerCase() === account.toLowerCase());
     const mine = who >= 0 && [HANDLES.quotes[who], HANDLES.payouts[who]].some((c) => h(c!) === handle);
     const buyers = account === BUYER && [...LIMITS, HANDLES.received, ...HANDLES.isWinner].some((c) => h(c) === handle);
     return encodeFunctionResult({ abi: rfqAbi, functionName, result: mine || buyers });
@@ -139,15 +141,30 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await expect(room).toHaveCount(0);
     });
 
+    test("before a bid: a finished auction by role, without calling it the visitor's", async ({ page }) => {
+      await mockChain(page, () => false, PAST_SELLERS);
+      await open(page, {});
+      const past = page.getByTestId("past-auction");
+      await expect(past.getByTestId("role-count")).toHaveText("Can decrypt 4 of 10");
+      await expect(past.getByTestId("role-row-received")).toContainText("1.25");
+      await expect(past).not.toContainText(/1\.37|1\.52/); // the buyer never learns a losing price
+      await expect(past.getByRole("tab")).toHaveText(["Buyer", "Winner", "Losing seller", "Outsider"]);
+      await past.getByRole("tab", { name: "Losing seller" }).click();
+      expect(await readableRows(page)).toEqual(["bid-1", "payout-1"]);
+      await expect(past.getByTestId("role-row-bid-1")).toContainText("1.52");
+    });
+
     test("bidding open", async ({ page }) => {
       await open(page, { session: {}, run: run({ phase: "waiting", outcome: null, deadline: now() + 70, txs: { open: h("b"), settle: null, cancel: null }, sealedBids: null }) });
       await expect(page.getByText(/Bidding closes in/)).toBeVisible();
       await expect(page.getByText("Your bid is on chain, encrypted")).toBeVisible();
+      await expect(page.getByTestId("past-auction").getByRole("heading")).toHaveText(["While you wait: a finished auction", "The buyer's spending limits", "Bids", "Payouts", "Settlement"]);
     });
 
     test("won", async ({ page }) => {
       await open(page, { session: { payout: "1290000" }, run: run() });
       await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "won");
+      await expect(page.getByTestId("past-auction")).toHaveCount(0); // the visitor's own auction takes its place
     });
 
     test("lost", async ({ page }) => {

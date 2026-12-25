@@ -13,7 +13,7 @@ vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
 import { FRIENDS_BIDDING_SECONDS, FRIENDS_MAX_PRICE, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "@/lib/rfq/live-run-limits";
-import { guestVerdict, newGuestSession, parseGuestSession, sessionToStart } from "@/lib/rfq/guest-session";
+import { assertPaidAsBid, guestVerdict, newGuestSession, parseGuestSession, sessionToStart } from "@/lib/rfq/guest-session";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
 import { createMemoryProviderJournal } from "@/lib/server/provider-journal";
 import { SEALED_BID_MAX, SEALED_BID_MIN } from "@/lib/server/provider-prices";
@@ -404,9 +404,12 @@ describe("guest market constants", () => {
     expect(Number(SEALED_BID_MAX)).toBeLessThan(Number(deployed.allowance.perTxCap) * 1e6);
   });
 
-  it("the price range the page tells visitors is the suppliers' real one", () => {
+  it("the page keeps its word: the suppliers' real price range, and no bid to an auction that would not pay it as asked", async () => {
     const page = readFileSync(new URL("../components/procurement/guest-auction.tsx", import.meta.url), "utf8");
     expect(page).toContain(`between ${Number(SEALED_BID_MIN) / 1e6 === 1.2 ? "1.20" : "?"} and ${(Number(SEALED_BID_MAX) / 1e6).toFixed(2)}`);
+    const seller = (pricing: RfqPublicRecord["pricing"]) => ({ getRfq: async (rfqId: bigint) => ({ rfqId, pricing }) as unknown as RfqPublicRecord });
+    await expect(assertPaidAsBid(seller("first_price"), 9n)).resolves.toBeUndefined();
+    await expect(assertPaidAsBid(seller("second_price"), 9n)).rejects.toThrow("your bid was not sent");
   });
 });
 
