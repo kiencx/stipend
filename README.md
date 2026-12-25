@@ -38,7 +38,12 @@ their own device, following a short written guide:
 | #18 | iPhone SE | Won, paid 1.22 cUSDCMock | [`0x25d5dfe6…`](https://testnet.bscscan.com/tx/0x25d5dfe66f7ebf365cdd73aff8affc3ca70c5af8e640b9e14110abd746b4e82b) |
 | #19 | Samsung Galaxy A71 | Won, paid 1.21 cUSDCMock | [`0x1654fe61…`](https://testnet.bscscan.com/tx/0x1654fe6140ab94807a8e22d1c31b73a879efb47cf394544f028e7fd9ad9f2447) |
 
-During the first run Zama's testnet decryption stalled and our page looked frozen for over five minutes. The page now
+**Three people, no demo supplier.** In auction #26 (25 December 2026) two acquaintances, on an iPhone and a Samsung phone, and
+one of us on a Mac bid only against each other. The Samsung was paid the price it had typed; the other two decrypted 0.00
+([settlement](https://testnet.bscscan.com/tx/0x9f3d080785abc02203f92d448dcb49e59397f332d6cac4ffa17fdba3d235d114)). We leave the
+prices out: the chain holds only ciphertext, and our server, as the buyer, could read only the winning one.
+
+During the first run (#15) Zama's testnet decryption stalled and our page looked frozen for over five minutes. The page now
 explains the wait and keeps retrying ([`2cabac8`](https://github.com/kiencx/stipend/commit/2cabac8)). The chain proves the
 auctions; who ran them is our own statement.
 

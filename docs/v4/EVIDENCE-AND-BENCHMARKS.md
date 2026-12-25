@@ -223,5 +223,13 @@ ran on the live site with three browser profiles (1.50, 1.30, 1.40): the 1.30 bi
 with two windows of one browser (1.50, 1.30), as somebody alone would try it: 0 and 1.30
 ([settle](https://testnet.bscscan.com/tx/0xe6fddefd5c32ec732bcd48878c37117edba2b1e4548d3cbb368b14b4d1ce5bde)). No request contained a price.
 
+**Guest RFQ #26: three people, three devices, no demo supplier.** 25 Dec 2026, on the live site. One of us opened the room on a Mac;
+two invited acquaintances joined from an iPhone and a Samsung phone. We compared the screenshots they sent with the chain: the
+six ciphertexts shown match the contract, and its only sellers are the three throwaway wallets. The Samsung decrypted the price
+it had typed, the other two 0.00. Opened 06:54:16 UTC, all three bids in by 06:54:57, settled 06:56:53; open, three quotes and
+settlement used 3,852,875 gas ([open](https://testnet.bscscan.com/tx/0x99421d732c56525e39f17b03908d633b4afdd28c603aa271393b54091fb00cde),
+[settle](https://testnet.bscscan.com/tx/0x9f3d080785abc02203f92d448dcb49e59397f332d6cac4ffa17fdba3d235d114)). Who held the devices is
+our own statement; the chain cannot show it.
+
 The first attempt on 23 Dec stopped before any transaction: the guest contract's address was configured with a wrong
 checksum, which viem refuses. It is fixed, and a unit test now checks every configured address.
