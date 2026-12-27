@@ -48,7 +48,11 @@ function Intro({ friends }: { friends: boolean }) {
   return (
     <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-ink-2">
       A scripted buyer wants one market report. {friends ? "You and the people you invite are the only sellers." : "Two demo suppliers are bidding, and the third seat is yours."}{" "}
-      Your price is encrypted in this browser; the contract picks the lowest bid without decrypting any of them.
+      Your price is encrypted in this browser; the contract picks the lowest bid without decrypting any of them.{" "}
+      <Link href="/#claude" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
+        See Claude as the buyer
+      </Link>
+      .
     </p>
   );
 }

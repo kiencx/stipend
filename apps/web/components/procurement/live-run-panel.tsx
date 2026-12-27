@@ -6,9 +6,10 @@
  * After settlement it shows the providers' bids (published by the providers only then), checks the FHE winner against the
  * lowest bid, verifies the seller's EIP-712 signature in the browser and shows the run's total gas.
  */
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { LiveRun, LiveRunPhase, LiveRunReport } from "@/lib/server/live-run";
-import { REPO_URL, SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
+import { SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
 import { formatDate, formatToken, shortHex } from "@/lib/format";
 import { verifyReportSignature } from "@/lib/rfq/verify-attestation";
@@ -301,7 +302,10 @@ export function LiveRunPanel() {
         <p className="mt-2 max-w-3xl text-[14px] leading-relaxed text-ink-2">
           A script on this site&apos;s server plays the buying agent here, and our team runs the three suppliers. For an AI model making the
           same purchase, see{" "}
-          <ExternalLink href={`${REPO_URL}/blob/main/docs/qa/stipend-v4-codex-live/live.json`}>the record of Claude running auction #5</ExternalLink>.
+          <Link href="/#claude" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
+            how Claude ran auction #5
+          </Link>
+          .
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">

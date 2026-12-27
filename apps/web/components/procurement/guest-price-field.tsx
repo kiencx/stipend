@@ -13,8 +13,11 @@ export interface PriceInput {
   readonly error: string | undefined;
 }
 
+/** Low enough in the suppliers' 1.20 to 1.87 range that a visitor who keeps it usually wins (about 5 times in 6). */
+const DEFAULT_PRICE = "1.25";
+
 export function usePriceInput(initial: string | null, max: bigint): PriceInput {
-  const [text, setText] = useState(() => (initial ? formatUnits(BigInt(initial), 6) : "1.40"));
+  const [text, setText] = useState(() => (initial ? formatUnits(BigInt(initial), 6) : DEFAULT_PRICE));
   const parsed = parseTokenInput(text);
   const error = tokenInputError(text) ?? (parsed !== undefined && parsed > max ? `At most ${formatToken(max)}.` : undefined);
   return { text, setText, units: error ? undefined : parsed, error };

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuctionSlip, ContractList, SealedPurchaseTable } from "@/components/content";
+import { AgentRun } from "@/components/procurement/agent-run";
 import { Card, Eyebrow, ExternalLink } from "@/components/ui";
 import { REPO_URL } from "@/lib/config";
 import { formatToken } from "@/lib/format";
+import { AGENT_RUN, AGENT_STEPS } from "@/lib/rfq/agent-run";
 import { outcome } from "@/lib/leak-lab/rules";
 import { RECORDED_RUN } from "@/lib/leak-lab/recorded-run";
 
@@ -44,7 +46,11 @@ export default function Landing() {
               Watch a live purchase
             </Link>
           </div>
-          <p className="mt-4 text-[14px] text-muted">Both run on the real testnet contracts, with a scripted buyer. No wallet needed.</p>
+          <p className="mt-4 text-[14px] text-muted">Both run on the real testnet contracts, with a scripted buyer. No wallet needed.{" "}
+            <a href="#claude" className={TEXT_LINK} data-testid="cta-claude">
+              See Claude as the buyer
+            </a>
+          </p>
         </div>
         <AuctionSlip />
       </section>
@@ -63,6 +69,17 @@ export default function Landing() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section id="claude" className="mx-auto max-w-6xl scroll-mt-20 px-4 pt-16 sm:px-6">
+        <H2>Claude bought a report without seeing a single price</H2>
+        <p className="mt-4 max-w-3xl text-[16px] leading-relaxed text-ink-2">
+          On 20 December 2026 we gave {AGENT_RUN.model} one order and only the Stipend MCP tools. It ran auction #{AGENT_RUN.rfqId} on BNB Smart
+          Chain testnet in about two minutes, without ever holding a key. These are its {AGENT_STEPS.length} calls.
+        </p>
+        <div className="mt-8">
+          <AgentRun />
         </div>
       </section>
 
@@ -122,11 +139,6 @@ export default function Landing() {
             </li>
             <li className="py-4">
               Settling takes the same amount of encrypted computation whether the winner is paid, the price is over the limit or the budget is locked.
-            </li>
-            <li className="py-4">
-              A Claude model{" "}
-              <ExternalLink href="https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb">bought a report by itself</ExternalLink>{" "}
-              through the Stipend MCP server, without ever holding a key or reading its limits.
             </li>
           </ul>
           <p className="mt-5 text-[14px]">

@@ -10,6 +10,16 @@ an encrypted zero.
 
 **[Bid in a live auction](https://stipend-theta.vercel.app/try)** · **[Watch the video (2:21)](https://youtu.be/jG6-1u_jFx8)** · [Watch a live purchase](https://stipend-theta.vercel.app/procurement) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [All documents](docs/README.md)
 
+## The five judging criteria
+
+| Criterion | What to look at |
+|---|---|
+| Use case | A seller bot that could read the budget charged 45.00 for a 4.00 item in the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). [Claude bought a report](https://stipend-theta.vercel.app/#claude) without seeing a price |
+| Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
+| Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
+| User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in 2 to 3 minutes, without a wallet. People outside the team did it on a laptop and two phones |
+| Mainnet readiness | 843 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
+
 ## Try it, no wallet needed
 
 1. **[Take a supplier's seat](https://stipend-theta.vercel.app/try)** (3 minutes). Type a price. Your browser makes a
@@ -20,7 +30,7 @@ an encrypted zero.
    [open a room](https://stipend-theta.vercel.app/try?friends) for a friend, or for yourself in a second window.
 2. **[Watch a live purchase](https://stipend-theta.vercel.app/procurement)** (3 minutes). One click opens a real auction
    between three demo suppliers, with a server script as the buying agent
-   ([record of Claude doing it](docs/qa/stipend-v4-codex-live/live.json)). The winner delivers a signed report; the others
+   ([how Claude did it](https://stipend-theta.vercel.app/#claude)). The winner delivers a signed report; the others
    refuse, because their own payout decrypts to zero. Bid prices are drawn per auction from a server secret and published
    by the suppliers afterwards, so you can check them against who was paid.
 3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: the same seller bot
