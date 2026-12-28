@@ -16,7 +16,7 @@ test("recorded Leak Lab without a wallet", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
 
   await page.goto("/");
-  await expect(page.getByTestId("hero-sentence")).toContainText("price up to it");
+  await expect(page.getByTestId("hero-proof")).toContainText("45.00");
   await page.getByTestId("cta-leak-lab").click();
   await expect(page).toHaveURL(/\/leak-lab$/);
 

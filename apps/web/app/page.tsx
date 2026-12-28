@@ -38,6 +38,13 @@ export default function Landing() {
             Your agent asks competing suppliers for a price. Stipend picks the lowest bid and pays it within your limits,{" "}
             <strong>while the bids and the limits stay encrypted on chain</strong>.
           </p>
+          {RECORDED_RUN && leak && (
+            <p className="mt-5 max-w-xl border-l-2 border-seal pl-4 text-[16px] leading-relaxed text-ink-2" data-testid="hero-proof">
+              Our scripted seller bot charged <strong className="tabular text-seal-ink">{formatToken(leak.publicPaid)}</strong> for a{" "}
+              {formatToken(BigInt(RECORDED_RUN.item.listPrice))} item when it could read the budget, and{" "}
+              <strong className="tabular text-moss">{formatToken(leak.stipendPaid)}</strong> when it could not.
+            </p>
+          )}
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link href="/try" className={PRIMARY} data-testid="cta-try">
               Bid in a live auction

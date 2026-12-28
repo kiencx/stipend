@@ -144,7 +144,7 @@ export function BuyerProcurementDashboard({
       {/* Header & Role navigation */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
         <div className="max-w-3xl">
-          <Eyebrow>Stipend V4 · Confidential AI Procurement</Eyebrow>
+          <Eyebrow>Confidential AI procurement</Eyebrow>
           <h1 className="mt-2 font-display text-3xl font-medium tracking-tight text-ink sm:text-4xl">
             Sealed quotes in. Best valid offer paid. Budget stays encrypted.
           </h1>
@@ -249,7 +249,7 @@ export function BuyerProcurementDashboard({
       ) : chainId !== CHAIN_ID ? (
         <Card className="mt-6 flex flex-col items-start gap-4 p-8">
           <h2 className="font-display text-2xl">Switch to BNB Smart Chain testnet (chain 97)</h2>
-          <p className="max-w-xl text-sm text-ink-2">Stipend V4 runs on BSC Testnet (chain 97) only. Never use mainnet keys or real assets.</p>
+          <p className="max-w-xl text-sm text-ink-2">Stipend runs on BSC Testnet (chain 97) only. Never use mainnet keys or real assets.</p>
           <ConnectButton size="md" />
         </Card>
       ) : !walletClient ? (

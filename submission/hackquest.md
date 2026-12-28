@@ -16,7 +16,7 @@ AI agents buy through sealed bids without showing sellers their budget. Zama FHE
 
 ### If a seller can read an AI agent's budget, it can price right up to it
 
-We tested this with our own seller bot. When the agent's spending limit was public, the bot charged 45.00 for a 4.00 item. When the limit was encrypted, it charged 4.00. [See it in Leak Lab](https://stipend-theta.vercel.app/leak-lab).
+We tested this with our own seller bot, scripted to quote 90% of any budget it can read. When the agent's spending limit was public, the bot charged 45.00 for a 4.00 item. When the limit was encrypted, it charged 4.00. [See it in Leak Lab](https://stipend-theta.vercel.app/leak-lab).
 
 Stipend keeps the budget secret while the agent shops. The owner sets encrypted spending limits, and suppliers send encrypted bids. One transaction finds the lowest bid, checks it against the limits and pays, without decrypting anything. If that bid is over a limit, every seller receives an encrypted zero.
 

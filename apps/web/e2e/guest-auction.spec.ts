@@ -165,6 +165,13 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await open(page, { session: { payout: "1290000" }, run: run() });
       await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "won");
       await expect(page.getByTestId("past-auction")).toHaveCount(0); // the visitor's own auction takes its place
+      await expect(page.getByTestId("guest-result")).not.toContainText("the same price");
+    });
+
+    test("won on equal bids", async ({ page }) => {
+      await open(page, { session: { payout: "1330000", price: "1330000" }, run: run() });
+      await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "won");
+      await expect(page.getByTestId("guest-result")).toContainText("bid the same price: equal bids go to the earlier seat");
     });
 
     test("lost", async ({ page }) => {

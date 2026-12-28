@@ -14,7 +14,7 @@ an encrypted zero.
 
 | Criterion | What to look at |
 |---|---|
-| Use case | A seller bot that could read the budget charged 45.00 for a 4.00 item in the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). [Claude bought a report](https://stipend-theta.vercel.app/#claude) without seeing a price |
+| Use case | A seller bot scripted to quote 90% of any budget it can read charged 45.00 for a 4.00 item in the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). [Claude bought a report](https://stipend-theta.vercel.app/#claude) without seeing a price |
 | Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
 | Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
 | User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in 2 to 3 minutes, without a wallet. People outside the team did it on a laptop and two phones |
@@ -33,8 +33,8 @@ an encrypted zero.
    ([how Claude did it](https://stipend-theta.vercel.app/#claude)). The winner delivers a signed report; the others
    refuse, because their own payout decrypts to zero. Bid prices are drawn per auction from a server secret and published
    by the suppliers afterwards, so you can check them against who was paid.
-3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: the same seller bot
-   charged 45.00 for a 4.00 item when it could read the agent's allowance, and 4.00 when the allowance was encrypted.
+3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: a seller bot
+   scripted to quote 90% of any allowance it can read charged 45.00 for a 4.00 item, and 4.00 when the allowance was encrypted.
 
 Live auctions have a daily limit. When it is used up, the
 [recorded auction](https://stipend-theta.vercel.app/procurement#sealed-auction) still works.

@@ -321,6 +321,7 @@ function Result({ session, run, missed, onReset, onFriends }: { session: GuestSe
     ...rivalBids.map((b) => ({ id: b.providerId, name: shortName(b.providerName), price: BigInt(b.price) })),
   ].sort((a, b) => (a.price < b.price ? -1 : a.price > b.price ? 1 : a.id === GUEST ? -1 : 1));
   const v = VERDICT[verdict];
+  const tied = friends ? undefined : bids.find((b) => b.id !== GUEST && b.price === price);
   return (
     <section className={cx("rounded-[var(--radius-card)] border p-6 sm:p-8", v.tone)} data-testid="guest-result" data-verdict={verdict} aria-live="polite">
       <h2 className="font-display text-3xl font-medium">{v.title}</h2>
@@ -329,6 +330,7 @@ function Result({ session, run, missed, onReset, onFriends }: { session: GuestSe
           <>
             Your wallet received <strong className="tabular text-ink">{formatToken(payout)}</strong> {TOKEN_SYMBOL}. The buyer can read that amount
             too, because it paid it. On chain, {friends ? "the others" : "your rivals"} can decrypt only their own zero.
+            {tied && <> {tied.name} bid the same price: equal bids go to the earlier seat, and yours is the first.</>}
           </>
         )}
         {verdict === "lost" && friends && (
