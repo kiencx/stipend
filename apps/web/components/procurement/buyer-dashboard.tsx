@@ -239,7 +239,7 @@ export function BuyerProcurementDashboard({
               <Badge tone="ink" className="shrink-0">2</Badge> Create and bind a dedicated Stipend allowance (<code className="font-mono text-[12px]">agent = rfqAddress</code>) with encrypted caps.
             </li>
             <li className="flex items-start gap-2.5">
-              <Badge tone="ink" className="shrink-0">3</Badge> Approve 2–3 supplier wallets, open a sealed RFQ, let suppliers quote in the Seller Portal, settle via FHE, and decrypt your authorized result.
+              <Badge tone="ink" className="shrink-0">3</Badge> Approve 2–3 supplier wallets, open a sealed auction (RFQ), let suppliers quote in the Seller Portal, settle via FHE, and decrypt your authorized result.
             </li>
             <li className="text-[12.5px] text-muted">
               Need testnet gas? <ExternalLink href={TBNB_FAUCET_URL}>BNB Chain testnet faucet</ExternalLink>.
@@ -277,7 +277,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
               Dec 20, 2026 BSC Testnet Validation Summary
             </h2>
             <p className="mt-1.5 max-w-3xl text-[14px] leading-relaxed text-ink-2">
-              Executed against <AddressLink address={VERIFIED_EVIDENCE.addresses.rfq} /> bound to Stipend V3 allowance{" "}
+              Executed against <AddressLink address={VERIFIED_EVIDENCE.addresses.rfq} /> bound to Stipend allowance{" "}
               <code className="font-mono text-[12.5px]">#{VERIFIED_EVIDENCE.allowanceId}</code> (encrypted caps: 5.00/tx, 20.00/period,
               tripwire enabled; revoked at cleanup <TxLink hash={VERIFIED_EVIDENCE.allowanceRevokedTx} label="tx" />). Plaintext test values
               below were intentionally disclosed from the authorized test wallets for audit verification; off-chain HTTP service delivery was
@@ -300,7 +300,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
                 <th className="px-3.5 py-2.5">1. Winner flag</th>
                 <th className="px-3.5 py-2.5">2. Escrow funded</th>
                 <th className="px-3.5 py-2.5">3. Seller paid (S0/S1/S2)</th>
-                <th className="px-3.5 py-2.5">HCU / Settle Tx</th>
+                <th className="px-3.5 py-2.5">Computation (HCU) / settle tx</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line bg-card">
@@ -308,7 +308,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
                 <tr key={sc.id}>
                   <td className="px-3.5 py-3">
                     <p className="font-semibold text-ink">
-                      {sc.id} (RFQ #{sc.rfqId})
+                      {sc.id} (auction #{sc.rfqId})
                     </p>
                     <p className="text-[12px] text-muted">{sc.auditTitle}</p>
                   </td>
@@ -1688,7 +1688,7 @@ function LiveBuyerWorkspace({
                     <SealGlyph className="mr-1 inline size-3" /> Encrypted Allowance Binding
                   </p>
                   <p className="mt-1 text-[12.5px] text-ink-2">
-                    Creates a Stipend V3 allowance with <code className="font-mono">agent = {shortHex(selectedRfq)}</code> and binds it.
+                    Creates a Stipend allowance with <code className="font-mono">agent = {shortHex(selectedRfq)}</code> and binds it.
                   </p>
                   <div className="mt-3 grid grid-cols-2 gap-2.5">
                     <Field label={`Per-tx cap (${TOKEN_SYMBOL})`} htmlFor="rfq-pertx">
@@ -2044,7 +2044,7 @@ function LiveBuyerWorkspace({
       {contractState && (isOwner || isOperator) && (
         <Card className="p-6">
           <Eyebrow>2. New Confidential Procurement Request</Eyebrow>
-          <h2 className="mt-1 font-display text-2xl font-medium">Open a sealed RFQ</h2>
+          <h2 className="mt-1 font-display text-2xl font-medium">Open a sealed auction (RFQ)</h2>
           <p className="mt-1 text-[13.5px] text-ink-2">
             Only the hash of your service description (<code className="font-mono text-[12px]">specHash</code>) and idempotency key (
             <code className="font-mono text-[12px]">orderRef</code>) go on chain. Your spending caps and all seller quotes remain encrypted.

@@ -15,7 +15,7 @@ an encrypted zero.
 | Criterion | What to look at |
 |---|---|
 | Use case | A seller bot scripted to quote 90% of any budget it can read charged 45.00 for a 4.00 item in the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). [Claude bought a report](https://stipend-theta.vercel.app/#claude) without seeing a price |
-| Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
+| Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused by the on-chain access list ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
 | Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
 | User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in 2 to 3 minutes, without a wallet. People outside the team did it on a laptop and two phones |
 | Mainnet readiness | 843 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
@@ -89,7 +89,7 @@ The allowance also works without auctions, for agents that pay fixed prices over
 ## Verified on chain 97
 
 - 29 settlement-run transactions, 4 auction scenarios, 43/43 authorized decryptions matched and 6/6 unauthorized ones
-  refused ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)).
+  refused by the on-chain access list ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)).
 - The FHE cost of settling does not depend on the outcome: paid, over the limit or locked, three sellers cost 4.73M HCU in
   first-price mode and 5.16M in second-price mode (24% and 26% of the per-transaction limit).
 - Two guest auctions from a browser without a wallet: a bid of 1.29 won and decrypted 1.29; a bid of 1.85 lost and

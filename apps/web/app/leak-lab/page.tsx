@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BudgetTry } from "@/components/leak-lab/budget-try";
 import { LeakLab } from "@/components/leak-lab/leak-lab";
 import { ProbeLab } from "@/components/leak-lab/probe-lab";
 import { Eyebrow } from "@/components/ui";
@@ -21,6 +22,10 @@ export default function LeakLabPage() {
         seller bot reads each from the chain and quotes for the same 4.00 item. The agent pays any quote within its budget.
       </p>
       <div className="mt-8">
+        <BudgetTry />
+      </div>
+      <h2 className="mt-12 font-display text-2xl font-medium tracking-tight">The same thing, bought twice on chain</h2>
+      <div className="mt-5">
         <LeakLab recorded={RECORDED_RUN} />
       </div>
       <div className="mt-16 border-t border-line pt-12">

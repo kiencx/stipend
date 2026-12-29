@@ -20,6 +20,22 @@ test("recorded Leak Lab without a wallet", async ({ page }) => {
   await page.getByTestId("cta-leak-lab").click();
   await expect(page).toHaveURL(/\/leak-lab$/);
 
+  // The visitor's own budget: the bot's rule, calculated in the browser.
+  const budget = page.getByLabel("Give your agent a budget");
+  await expect(page.getByTestId("try-read")).toHaveText("45.00");
+  await expect(page.getByTestId("try-sealed")).toHaveText("4.00");
+  await budget.fill("200");
+  await expect(page.getByTestId("try-read")).toHaveText("180.00");
+  await expect(page.getByTestId("try-verdict")).toContainText("176.00 more");
+  await budget.fill("4,2");
+  await expect(page.getByTestId("try-verdict")).toContainText("gains the seller nothing");
+  await budget.fill("3");
+  await expect(page.getByTestId("try-verdict")).toContainText("buys nothing");
+  await budget.fill("abc");
+  await expect(page.getByTestId("try-read")).toHaveText("…");
+  await budget.fill("100000");
+  await expect(page.getByTestId("try-read")).toHaveText("90,000.00");
+
   await expect(page.getByTestId("recorded-label")).toContainText("recorded");
   await expect(page.getByTestId("public-paid")).toHaveText("45.00");
   await expect(page.getByTestId("stipend-paid")).toHaveText("4.00");

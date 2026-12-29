@@ -1,6 +1,6 @@
 # HackQuest submission text
 
-What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 23 Dec 2026, followed by the links,
+What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 28 Dec 2026, followed by the links,
 contracts and test evidence behind it. Technical detail: [README](../README.md), [encrypted allowances](../docs/allowances.md),
 [lessons about FHEVM](../docs/fhevm-lessons.md).
 
@@ -103,7 +103,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 550 tests (SDK 151, web app 222, MCP server 52, live-run scripts 125). 805 in all.
+- **TypeScript and scripts:** 588 tests (SDK 151, web app 260, MCP server 52, live-run scripts 125). 843 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

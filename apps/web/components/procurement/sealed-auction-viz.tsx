@@ -150,7 +150,7 @@ export function SealedAuctionViz() {
               )}
             >
               <span className="font-mono text-[11px] uppercase tracking-[0.1em] opacity-80">
-                Scenario {sc.id} · RFQ #{sc.rfqId}
+                Scenario {sc.id} · Auction #{sc.rfqId}
               </span>
               <span className="block font-medium">{isAudit ? sc.auditTitle : sc.publicTitle}</span>
             </button>
@@ -439,7 +439,7 @@ export function SealedAuctionViz() {
           <div className="mt-4 space-y-2.5 border-t border-night-line pt-3.5 text-[11.5px]">
             <div>
               <div className="flex flex-wrap justify-between gap-1 font-mono text-night-muted">
-                <span>Live metered HCU (cap 20M)</span>
+                <span>Encrypted computation, live (HCU, limit 20M)</span>
                 <span className="text-night-text tabular">
                   {(scenario.settleHcu / 1_000_000).toFixed(2)}M ({hcuPct}%)
                 </span>
@@ -450,7 +450,7 @@ export function SealedAuctionViz() {
             </div>
             <div>
               <div className="flex flex-wrap justify-between gap-1 font-mono text-night-muted">
-                <span>FHE depth (fork bench, cap 5M)</span>
+                <span>Longest encrypted chain (fork test, limit 5M)</span>
                 <span className="text-night-text tabular">
                   {(depthValue / 1_000_000).toFixed(2)}M ({depthPct}%)
                 </span>
@@ -476,7 +476,7 @@ export function SealedAuctionViz() {
             {/* Owner Encrypted Allowance Card */}
             <div className="rounded-xl border border-line bg-paper/60 p-3.5 text-[12.5px]">
               <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-seal">
-                Stipend V3 Allowance #{VERIFIED_EVIDENCE.allowanceId} (Revoked post-run)
+                Encrypted allowance #{VERIFIED_EVIDENCE.allowanceId} (revoked after the run)
               </p>
               <dl className="mt-2 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">

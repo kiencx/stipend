@@ -115,7 +115,7 @@ export default function Landing() {
                 agent and the item are the same; only the allowance is encrypted.
               </p>
               <Link href="/leak-lab" className={`mt-6 ${SECONDARY}`} data-testid="cta-leak-lab">
-                See it in the Leak Lab
+                Try it with your own budget
               </Link>
             </div>
             <dl className="grid grid-cols-2 gap-4">
@@ -142,7 +142,7 @@ export default function Landing() {
           <ul className="mt-6 divide-y divide-line border-y border-line text-[15px] leading-relaxed text-ink-2">
             <li className="py-4">
               <strong className="text-ink">43 of 43</strong> permitted decryptions matched, and <strong className="text-ink">6 of 6</strong> attempts by the
-              wrong party were refused.
+              wrong party were refused, because the on-chain access list did not allow them.
             </li>
             <li className="py-4">
               Settling takes the same amount of encrypted computation whether the winner is paid, the price is over the limit or the budget is locked.
