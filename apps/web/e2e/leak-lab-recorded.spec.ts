@@ -17,6 +17,15 @@ test("recorded Leak Lab without a wallet", async ({ page }) => {
 
   await page.goto("/");
   await expect(page.getByTestId("hero-proof")).toContainText("45.00");
+  // The home page's own budget box: a typed budget, one below the list price, and a wrong one.
+  const heroBudget = page.getByLabel("Give your agent a budget");
+  await heroBudget.fill("200");
+  await expect(page.getByTestId("hero-proof")).toContainText("180.00");
+  await expect(page.getByTestId("hero-proof")).toContainText("4.00");
+  await heroBudget.fill("3");
+  await expect(page.getByTestId("hero-budget")).toContainText("the agent buys nothing");
+  await heroBudget.fill("abc");
+  await expect(page.getByTestId("hero-budget")).toContainText("A positive amount");
   await page.getByTestId("cta-leak-lab").click();
   await expect(page).toHaveURL(/\/leak-lab$/);
 

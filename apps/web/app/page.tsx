@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuctionSlip, ContractList, SealedPurchaseTable } from "@/components/content";
+import { HeroBudget } from "@/components/leak-lab/budget-try";
 import { AgentRun } from "@/components/procurement/agent-run";
 import { Card, Eyebrow, ExternalLink } from "@/components/ui";
 import { REPO_URL } from "@/lib/config";
@@ -28,24 +29,18 @@ export default function Landing() {
   const leak = RECORDED_RUN ? outcome(RECORDED_RUN) : null;
   return (
     <>
-      <section className="mx-auto grid max-w-6xl items-center gap-12 overflow-x-clip px-4 pb-16 pt-12 sm:px-6 md:pt-20 lg:grid-cols-[1.1fr_0.9fr]">
+      <section className="mx-auto grid max-w-6xl items-center gap-12 overflow-x-clip px-4 pb-16 pt-8 sm:px-6 md:pt-10 lg:grid-cols-[1.1fr_0.9fr]">
         <div>
           <Eyebrow>Zama FHE · BNB Smart Chain testnet</Eyebrow>
           <h1 className="mt-4 text-balance font-display text-[44px] font-medium leading-[1.02] tracking-tight text-ink sm:text-[60px]">
             Sealed bids for AI agents. <span className="text-seal">No supplier sees the budget.</span>
           </h1>
-          <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-ink" data-testid="hero-sentence">
+          <p className="mt-4 max-w-xl text-[18px] leading-relaxed text-ink" data-testid="hero-sentence">
             Your agent asks competing suppliers for a price. Stipend picks the lowest bid and pays it within your limits,{" "}
             <strong>while the bids and the limits stay encrypted on chain</strong>.
           </p>
-          {RECORDED_RUN && leak && (
-            <p className="mt-5 max-w-xl border-l-2 border-seal pl-4 text-[16px] leading-relaxed text-ink-2" data-testid="hero-proof">
-              Our scripted seller bot charged <strong className="tabular text-seal-ink">{formatToken(leak.publicPaid)}</strong> for a{" "}
-              {formatToken(BigInt(RECORDED_RUN.item.listPrice))} item when it could read the budget, and{" "}
-              <strong className="tabular text-moss">{formatToken(leak.stipendPaid)}</strong> when it could not.
-            </p>
-          )}
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <HeroBudget />
+          <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link href="/try" className={PRIMARY} data-testid="cta-try">
               Bid in a live auction
             </Link>
