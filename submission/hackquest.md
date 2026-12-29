@@ -1,6 +1,6 @@
 # HackQuest submission text
 
-What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 28 Dec 2026, followed by the links,
+What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 29 Dec 2026, followed by the links,
 contracts and test evidence behind it. Technical detail: [README](../README.md), [encrypted allowances](../docs/allowances.md),
 [lessons about FHEVM](../docs/fhevm-lessons.md).
 
@@ -38,7 +38,7 @@ In the live auctions, a script on our server plays the agent and we run the demo
 ### Evidence for each judging criterion
 
 - **Use case:** sealed-bid buying for AI agents. A public budget would defeat the purpose.
-- **Confidentiality design:** all 43 permitted decryptions worked and all 6 forbidden ones were refused. [Full access table](https://github.com/kiencx/stipend/blob/main/docs/v4/ARCHITECTURE.md#3-complete-acl-matrix-3-contexts--8-roles)
+- **Confidentiality design:** all 43 permitted decryptions worked, and the on-chain access list refused all 6 forbidden ones. [Full access table](https://github.com/kiencx/stipend/blob/main/docs/v4/ARCHITECTURE.md#3-complete-acl-matrix-3-contexts--8-roles)
 - **Functionality:** auctions, payment and delivery run on BSC testnet. [Transactions and costs](https://github.com/kiencx/stipend/blob/main/docs/v4/EVIDENCE-AND-BENCHMARKS.md)
 - **User experience:** a visitor can place a real encrypted bid without a wallet.
 - **Mainnet readiness:** 843 automated tests, verified source code, a [threat model](https://github.com/kiencx/stipend/blob/main/docs/threat-model.md) and a [path to mainnet](https://github.com/kiencx/stipend/blob/main/docs/MAINNET.md).
