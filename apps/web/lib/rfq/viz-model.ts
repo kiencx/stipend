@@ -60,7 +60,7 @@ export const AUCTION_STAGES: readonly AuctionStageDefinition[] = [
     kindBadge: "Observed on-chain tx",
     onChainEvent: "RfqOpened(rfqId, allowanceId, orderRef, pricing, deadline, settleBy, specHash, sellers[3])",
     summary:
-      "The AI operator calls StipendRFQ.openRfq() using only its operator key. Public metadata (supplier addresses, deadlines, specHash, pricing rule) is logged; the owner's spending caps remain encrypted inside Stipend V3.",
+      "The AI operator calls StipendRFQ.openRfq() using only its operator key. Public metadata (supplier addresses, deadlines, specHash, pricing rule) is logged; the owner's spending caps remain encrypted inside Stipend.",
   },
   {
     index: 1,
@@ -101,7 +101,7 @@ export const AUCTION_STAGES: readonly AuctionStageDefinition[] = [
     index: 4,
     id: "allowance_check",
     shortLabel: "5. Policy & tripwire",
-    title: "Stipend V3 enforces encrypted caps and tripwire into escrow",
+    title: "Stipend enforces encrypted caps and tripwire into escrow",
     kind: "observed_on_chain",
     kindBadge: "Observed on-chain event (inside settle tx)",
     onChainEvent: "Stipend.Payment(allowanceId, merchant = StipendRFQ, invoiceId, transferred, paymentIndex)",
