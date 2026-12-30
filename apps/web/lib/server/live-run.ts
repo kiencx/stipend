@@ -56,7 +56,7 @@ import { providerPostResponse } from "./provider-routes";
 
 /** Longer than the advance route's maxDuration (60 s): the platform stops a function before its lease can expire. */
 export const LIVE_RUN_LEASE_MS = 65_000;
-/** Seconds between opening and the end of bidding: room for a cold quote step plus one retry after a killed function. */
+/** Seconds between opening and the end of bidding: room for three quotes in turn on a cold function, plus a retry. */
 export const LIVE_RUN_BIDDING_SECONDS = 150;
 /**
  * Upper bound on the provider calls of one quoting or delivery step, well inside the 60 s function limit. Calls still
@@ -77,6 +77,12 @@ export const LIVE_RUN_STALE_MS = 30 * 60_000;
 /** Quote calls are retried only while this many seconds of bidding remain. */
 const QUOTE_RETRY_MIN_SECONDS_LEFT = 30;
 const MAX_QUOTE_ATTEMPTS = 2;
+/**
+ * Hosted suppliers quote one after another, and a step starts no further quote after this long. Each quote is seconds of
+ * CPU (its zero-knowledge input proof), so three at once in one function ran into the 60 s limit; the killed function
+ * then kept the suppliers' wallet leases (120 s) for most of the bidding time and the auction ended without quotes.
+ */
+const QUOTE_START_CUTOFF_MS = 10_000;
 const MAX_DELIVERY_ATTEMPTS = 3;
 const MAX_TX_SEND_ATTEMPTS = 3;
 export { MAX_GAS_ATTEMPTS };
@@ -1068,7 +1074,7 @@ export function createLiveRunService(deps: LiveRunDeps) {
   }
 
   /**
-   * Calls `fn` for each item in parallel, but returns after `budgetMs` at the latest. Results of calls that finish
+   * Calls `fn` for each item (at once; `fn` may queue them), but returns after `budgetMs` at the latest. Results of calls that finish
    * later are dropped (the item keeps its previous state and is retried; provider journals make that idempotent).
    */
   async function withinBudget<I>(items: readonly I[], fn: (item: I) => Promise<(() => void) | void>): Promise<void> {
@@ -1103,8 +1109,13 @@ export function createLiveRunService(deps: LiveRunDeps) {
         q.status === "pending" ||
         (q.status === "error" && q.attempts < MAX_QUOTE_ATTEMPTS && secondsLeft > QUOTE_RETRY_MIN_SECONDS_LEFT && isRetryableStatus(q.httpStatus)),
     );
-    for (const q of todo) q.attempts += 1;
-    await withinBudget(todo, async (q) => {
+    todo.sort((a, b) => a.attempts - b.attempts); // a supplier that hangs cannot keep the others from their turn
+    const startedAt = deps.now();
+    let over = false;
+    let turn: Promise<unknown> = Promise.resolve();
+    const quote = async (q: (typeof todo)[number]): Promise<(() => void) | void> => {
+      if (over || deps.now() - startedAt > QUOTE_START_CUTOFF_MS) return; // still open: the next advance asks it
+      q.attempts += 1;
       let res: ProviderCallResult;
       try {
         res = await deps.callProvider(q.providerId, "/quote", {
@@ -1139,7 +1150,13 @@ export function createLiveRunService(deps: LiveRunDeps) {
           if (isHash(body.txHash)) q.txHash = body.txHash;
         }
       };
+    };
+    await withinBudget(todo, (q) => {
+      const mine = turn.then(() => quote(q));
+      turn = mine.catch(() => undefined);
+      return mine;
     });
+    over = true;
     const leftAfter = (run.deadline ?? 0) - Math.floor(deps.now() / 1000);
     const moreToTry = hosted.some(
       (q) =>

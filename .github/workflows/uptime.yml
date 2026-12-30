@@ -1,5 +1,5 @@
 # Daily check that the public demo stays usable through the hackathon judging period.
-# Read-only: HTTP GETs and eth_getBalance calls. No secrets, no checkout, no third-party actions.
+# Read-only: HTTP GETs, eth_getBalance and eth_call. No secrets, no checkout, no third-party actions.
 # A failed run makes GitHub email the repository owner. It stops checking after 28 Feb 2027.
 name: Uptime
 
@@ -71,4 +71,38 @@ jobs:
               low |= bal < minimum
               print(f"{flag:3} {bal:.6f} tBNB  {name} {addr}")
           sys.exit(1 if low else 0)
+          PY
+
+      - name: Demo buyers still allow Stipend to move their cUSDCMock
+        # Without this approval every settlement reverts. A new setOperator REPLACES the expiry, even with an earlier one
+        # (that broke /procurement on 26 Dec 2026). The token does not expose the date, so this can only say yes or no.
+        # Fix: cUSDCMock.setOperator(Stipend v3, 1 March 2027) from the wallet named below.
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270228 ]; then exit 0; fi
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          rpcs = ["https://bsc-testnet-rpc.publicnode.com", "https://data-seed-prebsc-1-s1.bnbchain.org:8545"]
+          token = "0xbD875FBC6048461f703691793049Da082CeF9e78"
+          stipend = "0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA"
+          owners = [
+              ("/procurement buyer", "0x358aC78450594066376737E1bad32a22e772aB5B"),
+              ("/try buyer", "0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2"),
+          ]
+          def approved(owner):
+              # isOperator(address holder, address spender)
+              data = "0xb6363cf2" + owner[2:].lower().rjust(64, "0") + stipend[2:].lower().rjust(64, "0")
+              body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": token, "data": data}, "latest"]}).encode()
+              for rpc in rpcs:
+                  try:
+                      req = urllib.request.Request(rpc, data=body, headers={"content-type": "application/json", "user-agent": "stipend-uptime"})
+                      return int(json.load(urllib.request.urlopen(req, timeout=20))["result"], 16) == 1
+                  except Exception as exc:
+                      print(f"  {rpc} failed: {exc}")
+              raise SystemExit("all RPC endpoints failed")
+          missing = False
+          for name, owner in owners:
+              ok = approved(owner)
+              missing |= not ok
+              print(f"{'ok' if ok else 'MISSING'}  {name} {owner}")
+          sys.exit(1 if missing else 0)
           PY

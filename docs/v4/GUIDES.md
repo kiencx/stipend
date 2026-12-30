@@ -123,7 +123,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
    and cUSDCMock (`--execute --add-cusdc=600`) together: with no token balance left, every payout is 0.
-   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days).
+   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days), and that both demo
+   buyers still let Stipend move their cUSDCMock. Any later `setOperator` replaces the expiry: authorizing for 3 days from /app with the `/procurement` buyer cuts a longer approval short.
 
 #### Friends: two or three visitors bid only against each other
 1. `/try?friends` opens the form (also linked under the bid form and after a result against the suppliers). The host types a price and opens a room;

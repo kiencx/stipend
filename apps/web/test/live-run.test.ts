@@ -788,6 +788,9 @@ describe("live run: review regressions", () => {
     expect(r.phase).toBe("quoting");
     expect(r.quotes.map((q) => q.status)).toEqual(["submitted", "pending", "pending"]);
     expect((await h.svc.loadRun(run.id))?.quotes[0]?.status).toBe("submitted"); // persisted
+    expect(r.quotes.map((q) => q.attempts)).toEqual([1, 1, 0]); // Keystone never got its turn…
+    r = await adv(h, run.id);
+    expect(r.quotes.map((q) => q.attempts)).toEqual([1, 1, 1]); // …so it goes first now, before Meridian is asked again
 
     h.passTime(151); // past the deadline before anyone polls again
     r = await adv(h, run.id);
@@ -797,6 +800,36 @@ describe("live run: review regressions", () => {
     expect(r.quotes.map((q) => q.status)).toEqual(["submitted", "submitted", "submitted"]); // from chain
     expect(r.onChainQuoteCount).toBe(3);
     expect(r.phase).toBe("settling");
+  });
+
+  it("suppliers quote one at a time, and a slow quote ends the step", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const asked: string[] = [];
+    const slow = (id: string, seconds: number) => async (seller: Address) => {
+      asked.push(id);
+      most = Math.max(most, ++inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      h.passTime(seconds);
+      h.c.rfq.quoted.add(seller);
+      inFlight -= 1;
+      return { status: 200, body: { submitted: true, txHash: hash(`quote-${id}`) } };
+    };
+    // 16 s is a cold function's proof; the last two are quick, so they share a step.
+    const h = harness({
+      quoteImpl: { "alphaflow-research": slow("a", 16), "meridian-onchain": slow("m", 3), "keystone-liquidity": slow("k", 3) },
+    });
+    const run = await startRun(h);
+    await adv(h, run.id);
+    let r = await adv(h, run.id);
+    expect(asked).toEqual(["a"]);
+    expect(r.phase).toBe("quoting");
+    expect(r.quotes.map((q) => q.status)).toEqual(["submitted", "pending", "pending"]);
+    r = await adv(h, run.id);
+    expect(asked).toEqual(["a", "m", "k"]);
+    expect(most).toBe(1);
+    expect(r.phase).toBe("waiting");
+    expect(r.quotes.map((q) => [q.status, q.attempts])).toEqual([["submitted", 1], ["submitted", 1], ["submitted", 1]]);
   });
 
   it("a quote step killed before saving anything: statuses come from chain and settle proceeds with ≥2 quotes", async () => {
