@@ -234,10 +234,10 @@ settlement used 3,852,875 gas ([open](https://testnet.bscscan.com/tx/0x99421d732
 [settle](https://testnet.bscscan.com/tx/0x9f3d080785abc02203f92d448dcb49e59397f332d6cac4ffa17fdba3d235d114)). Who held the devices is
 our own statement; the chain cannot show it.
 
-**Guest RFQ #32: the auction in the demo video.** Recorded on 25 Dec 2026 on the live site for https://youtu.be/jG6-1u_jFx8 (from
-0:39; waiting time sped up, as labelled on screen). The guest typed 1.25 and decrypted a payout of 1.25. The suppliers published
+**Guest RFQ #32: the auction in the demo video.** Recorded on 25 Dec 2026 on the live site for https://youtu.be/ILqhMLYYEn8 (from
+0:52; waiting time sped up, as labelled on screen). The guest typed 1.25 and decrypted a payout of 1.25. The suppliers published
 1.37 (Meridian) and 1.52 (AlphaFlow). No request to the site contained the price. 2 min 1 s from click to decrypted payout. From
-1:02 the video opens the page's role view for this auction: the buyer can decrypt 4 of the 10 ciphertexts (its two limits, what it
+1:22 the video opens the page's role view for this auction: the buyer can decrypt 4 of the 10 ciphertexts (its two limits, what it
 paid, who bid lowest), each seller 2, an outsider none. The table leaves out the two transactions that approve and fund the guest wallet.
 
 | Step | Transaction | Block | Gas |
