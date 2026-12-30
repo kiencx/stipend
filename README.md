@@ -8,7 +8,7 @@ encrypted bids. On BNB Smart Chain testnet (97), the contract finds the lowest b
 owner's encrypted spending limits and pays, in one transaction and without decrypting anything. Losing suppliers receive
 an encrypted zero.
 
-**[Bid in a live auction](https://stipend-theta.vercel.app/try)** · **[Watch the video (2:56)](https://youtu.be/ILqhMLYYEn8)** · [Watch a live purchase](https://stipend-theta.vercel.app/procurement) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [All documents](docs/README.md)
+**[Bid in a live auction](https://stipend-theta.vercel.app/try)** · **[Watch the video (2:50)](https://youtu.be/754OhzNF5e8)** · [Watch a live purchase](https://stipend-theta.vercel.app/procurement) · [Architecture](docs/v4/ARCHITECTURE.md) · [Evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md) · [All documents](docs/README.md)
 
 ## The five judging criteria
 
