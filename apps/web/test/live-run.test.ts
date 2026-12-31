@@ -11,6 +11,7 @@ import type { OpenRfqParams, RfqPublicRecord } from "@stipend-protocol/sdk";
 vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
+import { AUCTIONS_PER_DAY } from "@/lib/rfq/live-run-limits";
 import { buildFulfillTypedData, canonicalizeDeliveryReport } from "@/lib/rfq/delivery-protocol";
 import { verifyReportSignature } from "@/lib/rfq/verify-attestation";
 import { privateKeyToAccount } from "viem/accounts";
@@ -19,6 +20,7 @@ import type { StoredDeliveryRecord } from "@/lib/rfq/delivery-protocol";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
 import {
   LIVE_RUN_STALE_MS,
+  MAIN_MARKET,
   START_ATTEMPTS_PER_RUN,
   nextUtcMidnight,
   LiveRunLeaseLostError,
@@ -242,6 +244,7 @@ function harness(o: Options = {}) {
         : null,
     now: () => c.now,
     newRunId: () => `run${String(++n).padStart(6, "0")}`,
+    market: { ...MAIN_MARKET, perClientDailyLimit: 2 }, // low enough to reach in a test
     dailyLimit: o.dailyLimit ?? 6,
     clientSalt: SALT,
     stepBudgetMs: o.stepBudgetMs ?? 5_000,
@@ -656,6 +659,21 @@ describe("live run routes", () => {
     expect(byId.status).toBe(404);
   });
 
+  it("pauses, instead of opening an auction it cannot settle, when the operator is out of gas", async () => {
+    const h = harness();
+    const at = async (operatorHasGas: () => Promise<boolean>) => {
+      const deps = { ...h.deps, operatorHasGas };
+      const status = await (await liveRunStatusResponse(req("GET", "/api/procurement/live-run"), { deps })).json();
+      return { status, start: await liveRunStartResponse(req("POST", "/api/procurement/live-run"), { deps }) };
+    };
+    const dry = await at(async () => false);
+    expect(dry.status).toMatchObject({ available: false, reason: "operator_out_of_gas" });
+    expect(dry.start.status).toBe(503);
+    const unknown = await at(async () => Promise.reject(new Error("rpc down"))); // a failed read stops nobody
+    expect(unknown.status).toMatchObject({ available: true });
+    expect(unknown.start.status).toBe(201);
+  });
+
   it("returns 429 quota_exhausted with the reset time", async () => {
     const h = harness({ dailyLimit: 0 });
     const res = await liveRunStartResponse(req("POST", "/api/procurement/live-run"), { deps: h.deps });
@@ -703,6 +721,8 @@ describe("live run routes", () => {
     const ok = liveRunConfig({ providersReady: () => true });
     expect(ok.available).toBe(true);
     expect(ok.available && ok.dailyLimit).toBe(3);
+    vi.stubEnv("STIPEND_LIVE_RUN_DAILY_LIMIT", ""); // unset: no visitor meets a limit
+    expect(liveRunConfig({ providersReady: () => true })).toMatchObject({ dailyLimit: AUCTIONS_PER_DAY });
     // The response never carries the configuration values.
     expect(JSON.stringify(await (await liveRunStartResponse(req("POST", "/x"), { config: { available: false, reason: "operator_not_configured" } })).json())).not.toContain("11111111");
   });

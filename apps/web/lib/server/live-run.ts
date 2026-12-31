@@ -41,7 +41,7 @@ import type { OpenRfqParams, OpenRfqResult, RfqPublicRecord, RfqTxResult, Settle
 import { ADDRESSES, CHAIN_ID, RPC_URL } from "../config";
 import { canonicalizeDeliveryReport } from "../rfq/delivery-protocol";
 import type { LiveRunAttestation } from "../rfq/verify-attestation";
-import { MAX_GAS_ATTEMPTS } from "../rfq/live-run-limits";
+import { AUCTIONS_PER_DAY, MAX_GAS_ATTEMPTS } from "../rfq/live-run-limits";
 import type { StoredDeliveryRecord } from "../rfq/delivery-protocol";
 import { RECORD_TTL_SECONDS, getDeliveryStore } from "./delivery-store";
 import type { HostedProviderConfig } from "./demo-providers";
@@ -68,8 +68,8 @@ export const LIVE_RUN_STEP_BUDGET_MS = 40_000;
 export const LIVE_RUN_SETTLE_WINDOW_SECONDS = 3_600;
 /** Runs keep as long as the delivery archive. */
 export const LIVE_RUN_TTL_SECONDS = RECORD_TTL_SECONDS;
-export const DEFAULT_LIVE_RUN_DAILY_LIMIT = 6;
-export const LIVE_RUN_PER_CLIENT_DAILY_LIMIT = 2;
+/** Below this no run is started: the operator could not pay for open and settle (about 0.00034 tBNB) with room to spare. */
+export const OPERATOR_READY_WEI = 1_000_000_000_000_000n;
 /** How long a sent transaction may stay unconfirmed before the run gives up on it (it is never re-sent). */
 export const LIVE_RUN_TX_WAIT_MS = 180_000;
 /** A run that is not finished after this long is marked failed so it no longer blocks new runs. */
@@ -392,6 +392,8 @@ export interface LiveRunDeps {
   readonly dailyLimit: number;
   /** Salt for hashing client IPs (derived from an existing server secret; never stored or returned). */
   readonly clientSalt: string;
+  /** Whether the operator wallet can pay for another run. Without it, runs are never paused for gas. */
+  operatorHasGas?(): Promise<boolean>;
   /** Test seam: overrides LIVE_RUN_STEP_BUDGET_MS. */
   readonly stepBudgetMs?: number;
   /** Test seam: how many times `start` tries the start lock (250 ms apart). Default 8. */
@@ -537,7 +539,7 @@ export const MAIN_MARKET: LiveRunMarket = {
   rfqAddress: ADDRESSES.rfq,
   providers: HOSTED_PROVIDERS,
   biddingSeconds: LIVE_RUN_BIDDING_SECONDS,
-  perClientDailyLimit: LIVE_RUN_PER_CLIENT_DAILY_LIMIT,
+  perClientDailyLimit: AUCTIONS_PER_DAY,
   orderPrefix: "live-",
   specText: liveRunSpecText,
 };
@@ -1625,9 +1627,11 @@ export function testKeyFromEnv(name: "STIPEND_LIVE_OPERATOR_KEY" | "STIPEND_GUES
   return /^0x[0-9a-fA-F]{64}$/.test(key) ? (key as Hex) : null;
 }
 
+/** STIPEND_LIVE_RUN_DAILY_LIMIT is an emergency brake: unset, nobody meets a limit. */
 export function liveRunDailyLimit(): number {
-  const raw = Number(process.env.STIPEND_LIVE_RUN_DAILY_LIMIT);
-  return Number.isInteger(raw) && raw >= 0 && raw <= 100 ? raw : DEFAULT_LIVE_RUN_DAILY_LIMIT;
+  const set = process.env.STIPEND_LIVE_RUN_DAILY_LIMIT?.trim();
+  const raw = Number(set);
+  return set && Number.isInteger(raw) && raw >= 0 && raw <= AUCTIONS_PER_DAY ? raw : AUCTIONS_PER_DAY;
 }
 
 /**
@@ -1810,6 +1814,8 @@ export function cachedFor<T>(ms: number, fn: () => Promise<T>, now: () => number
   };
 }
 
+let operatorGasReader: (() => Promise<boolean>) | undefined;
+
 export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: true }>, market: LiveRunMarket = MAIN_MARKET): LiveRunDeps {
   const runtime = () => operatorRuntime(config.operatorKey, market.rfqAddress);
   return {
@@ -1829,6 +1835,13 @@ export function defaultLiveRunDeps(config: Extract<LiveRunConfig, { available: t
     // The same derivation the hosted providers quote with (same key source: STIPEND_PROVIDER_PRICE_SECRET, else the token).
     bidPrices: (rfq) => hostedBidPrices(rfq, config.authToken),
     bidKeyFingerprint: () => hostedBidKeyFingerprint(config.authToken),
+    // The guest market reads its own buyer wallet (guest-run.ts). Memoized for 20 s per instance: every page load asks.
+    ...(market === MAIN_MARKET && {
+      operatorHasGas: () => {
+        operatorGasReader ??= cachedFor(20_000, async () => (await runtime().publicClient.getBalance({ address: runtime().address })) >= OPERATOR_READY_WEI);
+        return operatorGasReader();
+      },
+    }),
     now: () => Date.now(),
     newRunId: () => randomBytes(9).toString("base64url"),
     keepAlive: (work) => {

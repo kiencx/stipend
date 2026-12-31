@@ -63,11 +63,9 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    in the delivery archive); the others answer HTTP 402 `zero_payout`. If the owner's encrypted limit is used up, every
    payout is 0 and the run ends `done` with outcome `no_payout`.
    Prices: each supplier's bid is a secret per RFQ, derived with HMAC-SHA256 from a server secret over (chainId,
-   rfqAddress, rfqId, supplier) and mapped to 1.20–1.87 cUSDCMock in 0.01 steps, pairwise distinct (range chosen so the contract's
-   8 payments per period × 1.87 = 14.96 stays within allowance #17's 15.00 period cap, whatever the daily run limit and
-   however the period, which starts at the allowance's creation time, lines up with UTC days, for periods holding only
-   secret-price payments; the period current at deployment already holds three 2.40 payments (RFQs #7–#9, 21 Dec 2026),
-   so that one period can still hit the cap or tripwire, and runs then end `no_payout` until it rolls over). A retried
+   rfqAddress, rfqId, supplier) and mapped to 1.20–1.87 cUSDCMock in 0.01 steps, pairwise distinct (range chosen so that
+   1,000 payments per period × 1.87 = 1,870.00 stays within the allowance's 2,000.00 period cap, however the period, which starts at
+   the allowance's creation time, lines up with UTC days). A retried
    quote submits the same amount. Each run stores a non-secret fingerprint of the price key; if the key changed before
    the reveal, no bids are published (`bidsWithheld`) rather than wrong ones.
    Once the settle transaction is confirmed, the run record publishes the bids of the suppliers whose quote is on chain
@@ -88,18 +86,21 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    cancels the RFQ; the run records why (`cancelReason`) and the page explains that reason. Run records are public:
    anyone with the link sees which supplier delivered and that the others' payout was 0. `GET /api/procurement/live-run/<runId>` returns a run as
    public JSON; the page link is `/procurement?run=<runId>`.
-3. Limits: one active run at a time (a second start returns the active run), `STIPEND_LIVE_RUN_DAILY_LIMIT` runs per UTC
-   day in total (default 6) and 2 per client per UTC day, keyed by a salted hash of the client's IPv4 address or IPv6 /64
-   (the raw IP is never stored). A run counts once its RFQ is open on chain; one that fails earlier is free, up to three
-   starts per allowed run. Runs are kept 120 days.
+3. Limits: one active run at a time (a second start returns the active run). No visitor meets a daily limit: the 6 runs per day
+   and 2 per client were removed on 31 Dec 2026 for the judging. `STIPEND_LIVE_RUN_DAILY_LIMIT` can set one again (unset in
+   production). Runs are still counted per UTC day and per client, keyed by a salted hash of the client's IPv4 address or IPv6 /64
+   (the raw IP is never stored); the counters stop at 1,000, more than fit in a day. Runs are kept 120 days.
 4. Server environment (never `NEXT_PUBLIC_*`): `STIPEND_LIVE_OPERATOR_KEY` (0x-prefixed 32-byte key of the RFQ's on-chain
    operator wallet; the SDK refuses to send unless it matches), `STIPEND_PROVIDER_AUTH_TOKEN` and all three provider seller
    keys, each deriving to its supplier's address (as for the hosted providers; with any one missing the feature stays off,
    so no RFQ is opened that a supplier cannot quote), `KV_REST_API_URL` + `KV_REST_API_TOKEN` (required in production), optional
    `STIPEND_LIVE_RUN_DAILY_LIMIT`, optional `STIPEND_PROVIDER_PRICE_SECRET` (≥32 characters; key of the secret prices,
    default derived from `STIPEND_PROVIDER_AUTH_TOKEN`; a shorter value turns the feature off rather than using a default). With any of these missing in production the API answers 503 `live_run_unavailable` and
-   the page shows only the replay. The operator wallet needs a little tBNB; the bound allowance must have room for the
-   winning price, which is why runs are capped per day.
+   the page shows only the replay. The operator wallet pays about 0.00034 tBNB per run;
+   below 0.001 tBNB the page says that live runs are paused. The allowance (#22: 5.00 per payment, 2,000.00 and 1,000 payments per
+   day, tripwire on) replaced #17 (15.00 and 8 payments) on 31 Dec 2026: `scripts/live-allowance-setup.mjs`, record in
+   `contracts/deployments/97-live.json`. A larger payment count gives a probing seller more tries at an encrypted cap, so a real
+   buyer should keep it near its real number of purchases; here the three suppliers are ours.
 
 ### Guest auctions: a visitor bids as the third supplier (`/try`)
 1. The visitor types a price. Their browser makes a throwaway wallet (kept in `sessionStorage`), and
@@ -108,8 +109,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    encrypts and submits the bid, and decrypts its own payout after settlement.
 2. It runs on a second `StipendRFQ` (`0x337c2C18108630f3bd5cDA90cDdD7884DD61242C`, same contract code, different owner) because only an RFQ
    contract's owner may approve sellers, and every visitor is a new seller. Its owner is a dedicated demo buyer
-   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #19 (2.00 per payment, 120.00
-   and 60 payments per day; it replaced the smaller #18 on 23 Dec 2026; until 25 Dec it allowed 5.00 per payment and had the tripwire on). The main RFQ contract, its operator and allowance #17 are not involved.
+   (`0x2b3C0dFe036eeCDBCD36A6f3ebD010de340484F2`), which acts as operator too, with its own allowance #23 (2.00 per payment, 2,000.00
+   and 1,000 payments per day, no tripwire; it replaced #19, with 120.00 and 60 payments, on 31 Dec 2026). The main RFQ contract, its operator and its allowance are not involved.
 3. What the server can read: it plays the buyer and runs both rivals, so it knows the rivals' bids, and the visitor's price
    if the visitor wins (that is what the buyer paid). A losing price stays readable by the visitor alone. After settlement
    the run record publishes the rivals' bids and who was paid.
@@ -118,12 +119,12 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    It holds no other wallet's key: the amounts come from the visitor's own price and payout and the published bids
    (`apps/web/lib/rfq/role-view.ts`). The buyer's encrypted limits per payment and per day (`Stipend.getEncryptedState`) are
    listed too: only the buyer can open them.
-4. Limits: one auction at a time, 30 per UTC day in total and 5 per client, counted once the RFQ is open (for friends, once the first seat is paid). A visitor who leaves before the RFQ opens is
+4. Limits: one auction at a time, and no daily limit (30 in total and 5 per client until 31 Dec 2026). A visitor who leaves before the RFQ opens is
    dropped after 90 seconds. The page shows guest bidding as paused when the demo buyer holds under 0.0011 tBNB.
 5. Server environment: `STIPEND_GUEST_OWNER_KEY` (key of the demo buyer) plus the live run's provider and KV variables.
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
    and cUSDCMock (`--execute --add-cusdc=600`) together: with no token balance left, every payout is 0.
-   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions (three full days), and that both demo
+   `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions, and that both demo
    buyers still let Stipend move their cUSDCMock. Any later `setOperator` replaces the expiry: authorizing for 3 days from /app with the `/procurement` buyer cuts a longer approval short.
 
 #### Friends: two or three visitors bid only against each other
@@ -136,7 +137,7 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    full room, a seat silent for 45 seconds goes to the next arrival; a host silent for 5 minutes loses the room to the next person in it.
 3. All sellers are visitors: no hosted supplier bids or delivers, and the run record holds no bid (`outcome: settled`). The server
    learns the winning price, because it plays the buyer. A losing price stays readable by its author alone.
-4. The page accepts prices up to 2.00, so 60 payments still fit allowance #19. Only the allowance can enforce this, because bids are
+4. The page accepts prices up to 2.00, so 1,000 payments still fit the allowance. Only the allowance can enforce this, because bids are
    encrypted: if everybody in a room bids more, by calling the contract directly, the payment is refused and everyone gets 0.
    The allowance has no tripwire, so that such a refusal does not lock later auctions. Otherwise a payout of 0 means that
    somebody bid lower, or the same from an earlier seat.

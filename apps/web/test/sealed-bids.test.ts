@@ -2,6 +2,7 @@
  * Secret per-RFQ provider prices: deterministic, in 1.20–1.87 in 0.01 steps, pairwise distinct, keyed by a server secret
  * (or a label-derived key from the provider token), and wired into the hosted providers' quotes.
  */
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Address } from "viem";
 
@@ -25,6 +26,9 @@ import { providerPostResponse } from "@/lib/server/provider-routes";
 import { defaultLiveRunDeps } from "@/lib/server/live-run";
 import { createMemoryProviderJournal } from "@/lib/server/provider-journal";
 
+const deployed = JSON.parse(readFileSync(new URL("../../../contracts/deployments/97-live.json", import.meta.url), "utf8")) as {
+  allowance: { perTxCap: string; periodCap: string; maxPaymentsPerPeriod: number };
+};
 const TOKEN = "t".repeat(40);
 const SECRET = "price-secret-".padEnd(48, "x");
 const IDS = HOSTED_PROVIDERS.map((p) => p.id);
@@ -102,12 +106,12 @@ describe("secret per-RFQ provider prices", () => {
     }
   });
 
-  it("stay within the allowance's period cap for the contract's maximum payments per period (8 × max ≤ 15.00)", () => {
-    // Independent of the daily run quota and of how the allowance period (aligned to its creation time) meets UTC days.
-    expect(LIVE_ALLOWANCE_MAX_PAYMENTS_PER_PERIOD).toBe(8n);
-    expect(LIVE_ALLOWANCE_PERIOD_CAP).toBe(15_000_000n);
-    expect(8n * SEALED_BID_MAX).toBeLessThanOrEqual(15_000_000n);
-    expect(SEALED_BID_MAX).toBeLessThanOrEqual(5_000_000n); // per-transaction cap
+  it("stay within the allowance's period cap for the contract's maximum payments per period (1,000 × max ≤ 2,000.00)", () => {
+    // Independent of how the allowance period (aligned to its creation time) meets UTC days.
+    expect(LIVE_ALLOWANCE_MAX_PAYMENTS_PER_PERIOD).toBe(BigInt(deployed.allowance.maxPaymentsPerPeriod));
+    expect(LIVE_ALLOWANCE_PERIOD_CAP).toBe(BigInt(Number(deployed.allowance.periodCap) * 1e6));
+    expect(LIVE_ALLOWANCE_MAX_PAYMENTS_PER_PERIOD * SEALED_BID_MAX).toBeLessThanOrEqual(LIVE_ALLOWANCE_PERIOD_CAP);
+    expect(Number(SEALED_BID_MAX)).toBeLessThanOrEqual(Number(deployed.allowance.perTxCap) * 1e6); // per-transaction cap
     expect(SEALED_BID_MIN).toBe(1_200_000n);
     expect((SEALED_BID_MAX - SEALED_BID_MIN) / SEALED_BID_STEP + 1n).toBe(68n);
   });

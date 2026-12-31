@@ -7,7 +7,6 @@
 import "server-only";
 import { readBoundedJsonBody } from "./delivery-service";
 import {
-  LIVE_RUN_PER_CLIENT_DAILY_LIMIT,
   LiveRunStorageError,
   MAIN_MARKET,
   RUN_ID_PATTERN,
@@ -37,6 +36,10 @@ const UNAVAILABLE = {
   error: "live_run_unavailable",
   message: "Live runs are not enabled on this deployment. The verified replay below shows a recorded chain-97 run.",
 } as const;
+
+const OUT_OF_GAS = "operator_out_of_gas";
+/** A failed balance read does not stop a run. */
+const hasGas = (deps: LiveRunDeps) => deps.operatorHasGas?.().catch(() => true) ?? Promise.resolve(true);
 
 function resolve(opts: LiveRunRouteOptions): { deps: LiveRunDeps } | { unavailable: string } {
   if (opts.deps) return { deps: opts.deps };
@@ -68,12 +71,13 @@ export async function liveRunStatusResponse(request: Request, opts: LiveRunRoute
   if (limited) return limited;
   const r = resolve(opts);
   if ("unavailable" in r) {
-    return json(200, { available: false, reason: r.unavailable, quota: null, perClientDailyLimit: LIVE_RUN_PER_CLIENT_DAILY_LIMIT, ...view(null) });
+    return json(200, { available: false, reason: r.unavailable, quota: null, perClientDailyLimit: MAIN_MARKET.perClientDailyLimit, ...view(null) });
   }
   try {
     const svc = createLiveRunService(r.deps);
     const perClientDailyLimit = (r.deps.market ?? MAIN_MARKET).perClientDailyLimit;
-    const [quota, run] = await Promise.all([svc.quota(clientKey(request, r.deps.clientSalt)), svc.currentRun()]);
+    const [quota, run, gas] = await Promise.all([svc.quota(clientKey(request, r.deps.clientSalt)), svc.currentRun(), hasGas(r.deps)]);
+    if (!gas) return json(200, { available: false, reason: OUT_OF_GAS, quota, perClientDailyLimit, ...view(run) });
     return json(200, { available: true, quota, perClientDailyLimit, ...view(run) });
   } catch (e) {
     return failure(e);
@@ -87,6 +91,7 @@ export async function liveRunStartResponse(request: Request, opts: LiveRunRouteO
   const r = resolve(opts);
   if ("unavailable" in r) return json(503, UNAVAILABLE);
   try {
+    if (!(await hasGas(r.deps))) return json(503, { ...UNAVAILABLE, reason: OUT_OF_GAS, message: "Live runs are paused: the demo wallet is out of test gas. The verified replay below still works." });
     const svc = createLiveRunService(r.deps);
     const out = await svc.start(clientKey(request, r.deps.clientSalt));
     switch (out.kind) {

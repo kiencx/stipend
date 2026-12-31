@@ -4,11 +4,12 @@
 export const MAX_GAS_ATTEMPTS = 3;
 
 /**
- * Guest auctions. Allowance #19 allows 60 payments and 120.00 cUSDC per period; its period is not aligned with the UTC day
- * that quotas count, so one period can hold two days' quota: 2 × 30 = 60 payments of at most 1.87 = 112.20.
+ * No visitor meets a daily limit (removed on 31 Dec 2026, for the judging). A market runs one auction at a time and each
+ * takes at least 90 s of bidding, so at most 960 fit in 24 hours. The counters stop at 1,000 only to match the allowances
+ * that pay: 1,000 payments and 2,000.00 cUSDC per 24 hours, at prices of at most 2.00. What really ends the auctions is
+ * the demo wallets' test gas; both pages then say that live auctions are paused.
  */
-export const GUEST_RUN_DAILY_LIMIT = 30;
-export const GUEST_PER_CLIENT_DAILY_LIMIT = 5;
+export const AUCTIONS_PER_DAY = 1_000;
 /**
  * Bidding time. The contract settles only after the deadline, so everybody waits for it. The keys are loaded before the
  * auction opens: a browser then needs 15 to 20 s to encrypt and send, a cold supplier up to 46 s.
@@ -16,8 +17,8 @@ export const GUEST_PER_CLIENT_DAILY_LIMIT = 5;
 export const GUEST_BIDDING_SECONDS = 90;
 
 /**
- * Friends auctions: two or three visitors bid only against each other, and count against the same daily limits. The page
- * allows prices up to 2.00, so that 60 payments still fit allowance #19 (60 × 2.00 = 120.00). Nothing but the allowance can
+ * Friends auctions: two or three visitors bid only against each other, through the same market. The page
+ * allows prices up to 2.00, so that 1,000 payments still fit the allowance (1,000 × 2.00 = 2,000.00). Nothing but the allowance can
  * enforce that: a bid is encrypted, and a round without a hosted supplier can end above it. So the allowance itself caps
  * a payment at 2.00 and has no tripwire: one refused payment must not stop the auctions after it.
  */

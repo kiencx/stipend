@@ -39,6 +39,7 @@ interface Quota {
 
 interface StatusBody {
   readonly available: boolean;
+  readonly reason?: string;
   readonly quota: Quota | null;
   readonly run: LiveRun | null;
   readonly serverTime: number;
@@ -269,7 +270,7 @@ export function LiveRunPanel() {
       <Card className="p-5" data-testid="live-run-panel">
         <Eyebrow>Live run</Eyebrow>
         <p className="mt-1.5 text-[14px] text-ink-2">
-          Live runs are not enabled on this deployment.{" "}
+          {status.reason === "operator_out_of_gas" ? "Live runs are paused: the demo wallet is out of test gas." : "Live runs are not enabled on this deployment."}{" "}
           <a href="#sealed-auction" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
             The verified replay below
           </a>{" "}
@@ -312,11 +313,6 @@ export function LiveRunPanel() {
           <Button variant="seal" size="lg" onClick={start} disabled={!canStart} busy={starting}>
             {starting ? "Starting…" : inProgress ? "Run in progress" : run ? "Run another live auction" : "Run a live sealed auction"}
           </Button>
-          {quota && (
-            <p className="text-[12.5px] text-muted">
-              {quota.usedToday} of {quota.dailyLimit} runs used today · {quota.yourRemaining} left for you · resets 00:00 UTC
-            </p>
-          )}
         </div>
         {startError && (
           <p role="alert" className="mt-3 rounded-lg border border-seal/30 bg-seal-wash px-3 py-2 text-[13px] text-seal-ink">

@@ -6,17 +6,11 @@
  * prices (a retried or recovered quote submits the same amount, and the live run can publish the bids after settlement so
  * anyone can check them against who was paid; the bids are self-reported by the demo providers).
  *
- * Range 1.20–1.87 cUSDC in 0.01 steps (68 slots). Why that range: the live-run allowance (#17) has an encrypted
- * per-transaction cap of 5.00, a period cap of 15.00, at most 8 payments per period (maxPaymentsPerPeriod), and a
- * tripwire that locks the period if a payment would exceed a cap. The period is aligned to the allowance's creation
- * time, not to UTC midnight, so the live run's daily quota windows do not line up with it. The bound therefore rests on
- * the contract alone: 8 payments per period × 1.87 = 14.96 ≤ 15.00, whatever the quota windows and whatever
- * STIPEND_LIVE_RUN_DAILY_LIMIT is set to, for every period that holds only secret-price payments. Raise the range only
- * together with that allowance.
- *
- * Transitional period: allowance #17's period current at deployment already holds three 2.40 payments (RFQs #7, #8, #9 on
- * 21 Dec 2026). That one period can still reach the cap or the tripwire; runs then complete with payout 0 (outcome
- * `no_payout`) until the period rolls over.
+ * Range 1.20–1.87 cUSDC in 0.01 steps (68 slots). Why that range: the live-run allowance has an encrypted
+ * per-transaction cap of 5.00, a period cap of 2,000.00, at most 1,000 payments per period (maxPaymentsPerPeriod), and a
+ * tripwire that locks the period if a payment would exceed a cap. The bound rests on the contract alone: 1,000 payments
+ * per period × 1.87 = 1,870.00 ≤ 2,000.00, however the period (aligned to the allowance's creation time) meets UTC days.
+ * Raise the range only together with that allowance. It replaced #17 (8 payments, 15.00) on 31 Dec 2026.
  *
  * The secret and the prices are never logged and never returned before settlement.
  */
@@ -26,11 +20,11 @@ import type { Address } from "viem";
 
 /** 1.20 cUSDC (6 decimals). */
 export const SEALED_BID_MIN = 1_200_000n;
-/** 1.87 cUSDC (6 decimals). Must keep 8 payments × max ≤ the 15.00 period cap: see the module comment. */
+/** 1.87 cUSDC (6 decimals). Must keep 1,000 payments × max ≤ the 2,000.00 period cap: see the module comment. */
 export const SEALED_BID_MAX = 1_870_000n;
-/** The allowance's maxPaymentsPerPeriod and period cap that bound SEALED_BID_MAX (allowance #17). */
-export const LIVE_ALLOWANCE_MAX_PAYMENTS_PER_PERIOD = 8n;
-export const LIVE_ALLOWANCE_PERIOD_CAP = 15_000_000n;
+/** The allowance's maxPaymentsPerPeriod and period cap that bound SEALED_BID_MAX (contracts/deployments/97-live.json). */
+export const LIVE_ALLOWANCE_MAX_PAYMENTS_PER_PERIOD = 1_000n;
+export const LIVE_ALLOWANCE_PERIOD_CAP = 2_000_000_000n;
 /** 0.01 cUSDC. */
 export const SEALED_BID_STEP = 10_000n;
 const SLOTS = (SEALED_BID_MAX - SEALED_BID_MIN) / SEALED_BID_STEP + 1n; // 68

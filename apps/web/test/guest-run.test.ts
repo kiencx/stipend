@@ -12,7 +12,7 @@ import type { RfqPublicRecord } from "@stipend-protocol/sdk";
 vi.mock("server-only", () => ({}));
 
 import { ADDRESSES } from "@/lib/config";
-import { FRIENDS_BIDDING_SECONDS, FRIENDS_MAX_PRICE, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "@/lib/rfq/live-run-limits";
+import { AUCTIONS_PER_DAY, FRIENDS_BIDDING_SECONDS, FRIENDS_MAX_PRICE } from "@/lib/rfq/live-run-limits";
 import { AGENT_RUN, AGENT_STEPS, sinceStart } from "@/lib/rfq/agent-run";
 import { assertPaidAsBid, guestVerdict, newGuestSession, parseGuestSession, sessionToStart } from "@/lib/rfq/guest-session";
 import { HOSTED_PROVIDERS } from "@/lib/server/demo-providers";
@@ -34,7 +34,7 @@ const hash = (l: string): Hex => keccak256(toBytes(l));
 const deployed = JSON.parse(readFileSync(new URL("../../../contracts/deployments/97-guest.json", import.meta.url), "utf8")) as {
   rfq: string;
   owner: string;
-  allowance: { perTxCap: string; periodCap: string; maxPaymentsPerPeriod: number };
+  allowance: { perTxCap: string; periodCap: string; maxPaymentsPerPeriod: number; periodSeconds: number };
 };
 
 interface Options {
@@ -46,6 +46,9 @@ interface Options {
   /** Which provider wins; null = none of them (the guest, or nobody). */
   winner?: string | null;
 }
+
+/** Low enough to reach in a test: production's limits are out of any visitor's reach (live-run-limits.ts). */
+const PER_CLIENT = 5;
 
 function harness(o: Options = {}) {
   const c = { now: T0, holder: 0n, nonce: 1, status: "none" as RfqPublicRecord["status"], deadline: 0, settleBy: 0, specHash: zeroHash as Hex, sellers: [] as Address[], quoted: new Set<string>() };
@@ -88,7 +91,7 @@ function harness(o: Options = {}) {
   };
   let n = 0;
   const deps: GuestRunDeps = {
-    market: GUEST_MARKET,
+    market: { ...GUEST_MARKET, perClientDailyLimit: PER_CLIENT },
     kv: {
       ...base,
       async setIfHolder(l, t, k, v, ttl) {
@@ -116,7 +119,7 @@ function harness(o: Options = {}) {
     bidKeyFingerprint: () => "fp",
     now: () => c.now,
     newRunId: () => `guest${String(++n).padStart(5, "0")}`,
-    dailyLimit: GUEST_RUN_DAILY_LIMIT,
+    dailyLimit: 30,
     clientSalt: "s".repeat(64),
     startLockRetries: 1,
     buyerHasGas: async () => o.buyerHasGas ?? true,
@@ -364,7 +367,7 @@ describe("guest routes", () => {
     expect(other.status).toBe(409);
     expect(await other.json()).toMatchObject({ error: "seat_taken", run: { id: first.run.id } });
     // Leaving before the auction opens costs no quota, but the seat cannot be held that way all day.
-    for (let i = 1; i < START_ATTEMPTS_PER_RUN * GUEST_PER_CLIENT_DAILY_LIMIT; i++) {
+    for (let i = 1; i < START_ATTEMPTS_PER_RUN * PER_CLIENT; i++) {
       h.pass(GUEST_ABANDONED_MS / 1000 + 1);
       expect((await guestRunStartResponse(post("", { address: GUEST }, ip), { deps: h.deps })).status).toBe(201);
     }
@@ -376,7 +379,7 @@ describe("guest routes", () => {
 
   it("reports the guest limits, and pauses when the demo buyer is out of gas", async () => {
     const get = () => new Request("https://x.test/api/procurement/guest-run", { headers: { "x-forwarded-for": "203.0.113.12" } });
-    expect(await (await guestRunStatusResponse(get(), { deps: harness().deps })).json()).toMatchObject({ available: true, perClientDailyLimit: GUEST_PER_CLIENT_DAILY_LIMIT });
+    expect(await (await guestRunStatusResponse(get(), { deps: harness().deps })).json()).toMatchObject({ available: true, perClientDailyLimit: PER_CLIENT });
     const dry = harness({ buyerHasGas: false });
     expect(await (await guestRunStatusResponse(get(), { deps: dry.deps })).json()).toMatchObject({ available: false, reason: "buyer_out_of_gas" });
     expect((await guestRunStartResponse(post("", { address: GUEST }, "203.0.113.13"), { deps: dry.deps })).status).toBe(503);
@@ -396,12 +399,14 @@ describe("guest market constants", () => {
     for (const [name, address] of Object.entries(ADDRESSES)) expect(isAddress(address, { strict: true }), name).toBe(true);
   });
 
-  it("match the deployment record and stay inside the allowance even across a period boundary", () => {
+  it("match the deployment record and no visitor can reach a daily limit: more auctions are paid for than fit in a day", () => {
     expect(ADDRESSES.guestRfq.toLowerCase()).toBe(deployed.rfq.toLowerCase());
     expect(ADDRESSES.guestRfqOwner.toLowerCase()).toBe(deployed.owner.toLowerCase());
-    expect(2 * GUEST_RUN_DAILY_LIMIT).toBeLessThanOrEqual(deployed.allowance.maxPaymentsPerPeriod);
+    expect(GUEST_MARKET.perClientDailyLimit).toBe(AUCTIONS_PER_DAY);
+    expect(AUCTIONS_PER_DAY).toBeLessThanOrEqual(deployed.allowance.maxPaymentsPerPeriod);
+    expect(AUCTIONS_PER_DAY * GUEST_MARKET.biddingSeconds).toBeGreaterThan(deployed.allowance.periodSeconds); // one at a time
     // A payment is the lowest of at least two bids, so at most a hosted supplier's highest bid.
-    expect(2 * GUEST_RUN_DAILY_LIMIT * Number(SEALED_BID_MAX)).toBeLessThanOrEqual(Number(deployed.allowance.periodCap) * 1e6);
+    expect(AUCTIONS_PER_DAY * Number(SEALED_BID_MAX)).toBeLessThanOrEqual(Number(deployed.allowance.periodCap) * 1e6);
     expect(Number(SEALED_BID_MAX)).toBeLessThan(Number(deployed.allowance.perTxCap) * 1e6);
   });
 
@@ -532,7 +537,7 @@ describe("friends auction", () => {
   it("the highest price the page allows fits the allowance", () => {
     const usdc = (s: string) => BigInt(Math.round(Number(s) * 1e6));
     expect(FRIENDS_MAX_PRICE <= usdc(deployed.allowance.perTxCap)).toBe(true);
-    expect(FRIENDS_MAX_PRICE * BigInt(2 * GUEST_RUN_DAILY_LIMIT) <= usdc(deployed.allowance.periodCap)).toBe(true);
+    expect(FRIENDS_MAX_PRICE * BigInt(AUCTIONS_PER_DAY) <= usdc(deployed.allowance.periodCap)).toBe(true);
   });
 });
 
@@ -640,7 +645,7 @@ describe("waiting room", () => {
     const room = at(h);
     const roomId = (await room({ address: GUEST })).data.room!.id;
     await room({ address: OTHER, roomId });
-    for (let i = 0; i < GUEST_PER_CLIENT_DAILY_LIMIT; i++) await h.deps.kv.incr(`stipend:guest:quota:v1:2026-12-23:${JSON.parse(h.writes.findLast((w) => w.includes('"client"'))!).client}`, 999);
+    for (let i = 0; i < PER_CLIENT; i++) await h.deps.kv.incr(`stipend:guest:quota:v1:2026-12-23:${JSON.parse(h.writes.findLast((w) => w.includes('"client"'))!).client}`, 999);
     const friend = await room({ address: THIRD, roomId });
     expect(friend).toMatchObject({ status: 429, data: { message: expect.stringMatching(/^The host of this room/) } });
     expect((await room({ address: GUEST, roomId })).data).toMatchObject({ message: "You have used your guest auctions for today." });
@@ -727,9 +732,9 @@ describe("waiting room", () => {
   it("counts against the host's daily limit, and limits rooms that never start", async () => {
     const h = harness();
     const room = at(h);
-    for (let i = 0; i < START_ATTEMPTS_PER_RUN * GUEST_PER_CLIENT_DAILY_LIMIT; i++) expect((await room({ address: GUEST }, "203.0.113.60")).status).toBe(200);
+    for (let i = 0; i < START_ATTEMPTS_PER_RUN * PER_CLIENT; i++) expect((await room({ address: GUEST }, "203.0.113.60")).status).toBe(200);
     expect(await room({ address: GUEST }, "203.0.113.60")).toMatchObject({ status: 429, data: { error: "quota_exhausted", scope: "starts" } });
-    for (let i = 0; i < GUEST_PER_CLIENT_DAILY_LIMIT; i++) {
+    for (let i = 0; i < PER_CLIENT; i++) {
       const roomId = (await room({ address: GUEST }, "203.0.113.61")).data.room!.id;
       await room({ address: OTHER, roomId }, "203.0.113.62");
       let r = (await room({ address: GUEST, roomId, start: true }, "203.0.113.61")).data.run!;

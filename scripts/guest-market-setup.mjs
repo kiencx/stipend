@@ -26,11 +26,12 @@ const EXECUTE = process.argv.includes("--execute");
 
 const GAS_FLOAT = parseEther("0.028"); // what the demo buyer holds after setup
 const EXPIRES_AT = Math.floor(Date.UTC(2027, 2, 1) / 1000);
-/** Caps in cUSDC base units. One period can hold two days of 30 auctions, each paying at most 2.00 (the hosted providers bid
- *  up to 1.87, friends among themselves up to 2.00): 60 payments, 120.00. A changed cap is updated on the bound allowance; a
- *  changed payment count needs a new one. The tripwire stays off: friends can bid above the cap (their bids are encrypted),
- *  and that must only cost them their own auction, not lock the rest of the period. */
-const CAPS = { perTxCap: 2_000_000n, periodCap: 120_000_000n, maxPaymentsPerPeriod: 60 };
+/** Caps in cUSDC base units: 1,000 payments of at most 2.00 (the hosted providers bid up to 1.87, friends among themselves up
+ *  to 2.00). Auctions run one at a time with 90 s of bidding, so fewer than 1,000 fit in a period: visitors meet no limit.
+ *  A changed cap is updated on the bound allowance; a changed payment count needs a new one. The tripwire stays off:
+ *  friends can bid above the cap (their bids are encrypted), and that must only cost them their own auction, not lock the
+ *  rest of the period. */
+const CAPS = { perTxCap: 2_000_000n, periodCap: 2_000_000_000n, maxPaymentsPerPeriod: 1_000 };
 const cusdc = (units) => Number(formatUnits(units, 6)).toFixed(2);
 const HOSTED_SELLERS = ["0x21789dc925Fb23f42998aBA55848F1a9B8b064f3", "0x6bEfDc670E25466205104d1a6397370C9241e090"];
 

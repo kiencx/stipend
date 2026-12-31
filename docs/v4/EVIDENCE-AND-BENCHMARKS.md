@@ -76,7 +76,7 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 | Runner / Safety / Journal Scripts Tests | `node --test scripts/test/*.test.mjs` | **125 / 125 passed** (0 failed) |
 | `@stipend-protocol/sdk` ABI/Bytecode Check & Tests | `pnpm --filter @stipend-protocol/sdk gen:check && pnpm --filter @stipend-protocol/sdk test` | **151 / 151 passed** (8 test files) |
 | `@stipend-protocol/mcp` Unit, Guardrail, Idempotency & Scenarios A–J | `pnpm --filter @stipend-protocol/mcp test` | **52 / 52 passed** (5 test files) |
-| `@stipend/web` Unit, Delivery API, Rebind, Scanner & 168-Cell ACL Matrix | `pnpm --filter @stipend/web test` | **261 / 261 passed** (28 test files) |
+| `@stipend/web` Unit, Delivery API, Rebind, Scanner & 168-Cell ACL Matrix | `pnpm --filter @stipend/web test` | **262 / 262 passed** (28 test files) |
 | Workspace TypeScript Check | `pnpm typecheck` | **6 / 6 packages clean** (0 errors) |
 | Web ESLint Check | `pnpm lint` | **0 errors, 0 warnings** |
 | Production Next.js Build & Bundle Secret Hygiene Scan | `pnpm --filter @stipend/web build && pnpm --filter @stipend/web scan:keys` | **Build clean; static client-bundle exposure checks passed (0 hits across 67 client static chunks); value-matching `INCONCLUSIVE` in secretless repo (strict mode & synthetic canaries verified in `test/scan-keys.test.ts`; run `scan:keys:strict` with real deployment env before production publish)** |
@@ -86,7 +86,7 @@ Sanitized trace: [`docs/qa/stipend-v4/artifacts/real-ai-e2e-trace.json`](../qa/s
 The fork suites read block 149570000 so that every run sees the same chain state. A public RPC may drop old state; if it answers
 `missing trie node` or `history has been pruned`, leave out `BSC_TESTNET_FORK_BLOCK` and the tests read the latest block.
 
-**Total Verified Automated Tests:** **844 passed, 0 failed, 0 skipped** (`808` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 31 Dec 2026: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 261 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
+**Total Verified Automated Tests:** **845 passed, 0 failed, 0 skipped** (`809` non-fork automated tests + `36` read-only chain-97 fork tests). Re-counted on 31 Dec 2026: 219 contract unit, 36 fork, 125 script, 151 SDK, 52 MCP and 262 web tests (earlier count, CI run 50761119019: 749 with 166 web tests).
 
 ---
 

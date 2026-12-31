@@ -1,0 +1,20 @@
+{
+  "chainId": 97,
+  "purpose": "live auctions on /procurement",
+  "owner": "0x358aC78450594066376737E1bad32a22e772aB5B",
+  "rfq": "0xD8505C19d13F09D05fa44D1b838557B9fc85898D",
+  "replacedAllowanceId": "17",
+  "txs": {
+    "createAllowance": "0xc57cee34c9254e5098d7bd5a740ff9291a8e644ade591e7c9f7ec7ad362ca54f",
+    "tripwireOn": "0xcf540041a27b1db1b91b2be4b70b7c89e0521ae6bb1693fe787d2f6a96b0f4fa",
+    "bindAllowance": "0xc1d0edc246afacca2b9f337f5dff8a037c9740549a737c541a5b8ef2d00abe3e"
+  },
+  "allowanceId": "22",
+  "allowance": {
+    "perTxCap": "5.00",
+    "periodCap": "2000.00",
+    "maxPaymentsPerPeriod": 1000,
+    "periodSeconds": 86400,
+    "expiresAt": 1803859200
+  }
+}

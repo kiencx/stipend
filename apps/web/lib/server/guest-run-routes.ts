@@ -119,7 +119,7 @@ export async function guestRoomResponse(request: Request, opts: GuestRunRouteOpt
     const rooms = createGuestRoomService({
       kv: deps.kv,
       keyPrefix: GUEST_MARKET.keyPrefix,
-      perClientDailyLimit: GUEST_MARKET.perClientDailyLimit,
+      perClientDailyLimit: (deps.market ?? GUEST_MARKET).perClientDailyLimit,
       runs: createLiveRunService(deps),
       isWallet: async (address) => !(await deps.hasCode(address).catch(() => false)), // seating checks again
       canPay: () => deps.buyerHasGas().catch(() => true),

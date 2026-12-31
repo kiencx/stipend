@@ -6,7 +6,7 @@
  * sends it a little test gas, opens the RFQ against two hosted demo suppliers and settles it. It never receives the
  * visitor's price: the start request carries an address and nothing else.
  *
- * The state machine and leases are those of live-run.ts, on another market: its own RFQ contract, allowance (#19), wallet
+ * The state machine and leases are those of live-run.ts, on another market: its own RFQ contract, allowance, wallet
  * and storage keys. The main market and its allowance are never touched. Open, settle and cancel use its write-ahead
  * markers; approving and funding the guest (seatGuest) records each hash as it is sent and waits for it before resending.
  * A function killed between a send and that record can repeat it: harmless for the approval, 0.00012 tBNB for the gas.
@@ -18,7 +18,7 @@ import { getAddress, isAddress, isAddressEqual, parseEther } from "viem";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import { stipendRfqAbi } from "@stipend-protocol/sdk";
 import { ADDRESSES } from "../config";
-import { FRIENDS_BIDDING_SECONDS, GUEST_BIDDING_SECONDS, GUEST_PER_CLIENT_DAILY_LIMIT, GUEST_RUN_DAILY_LIMIT } from "../rfq/live-run-limits";
+import { AUCTIONS_PER_DAY, FRIENDS_BIDDING_SECONDS, GUEST_BIDDING_SECONDS } from "../rfq/live-run-limits";
 import { HOSTED_PROVIDERS, hostedProviderReady, providerAuthToken } from "./demo-providers";
 import { LiveRunStepError, cachedFor, defaultLiveRunDeps, isProduction, kvConfigured, operatorRuntime, testKeyFromEnv } from "./live-run";
 import type { GuestSeatTxs, LiveRunConfig, LiveRunDeps, LiveRunMarket } from "./live-run";
@@ -33,7 +33,7 @@ export const GUEST_MARKET: LiveRunMarket = {
   providers: GUEST_RIVALS,
   biddingSeconds: GUEST_BIDDING_SECONDS,
   friendsBiddingSeconds: FRIENDS_BIDDING_SECONDS,
-  perClientDailyLimit: GUEST_PER_CLIENT_DAILY_LIMIT,
+  perClientDailyLimit: AUCTIONS_PER_DAY,
   orderPrefix: "guest-",
   specText: (runId) => `Stipend guest auction: synthetic market-intelligence report on BNB Chain stablecoin flows (run ${runId})`,
 };
@@ -55,7 +55,7 @@ export function guestRunConfig(opts: { readonly providersReady?: () => boolean }
   const ready = opts.providersReady ?? (() => GUEST_RIVALS.every((p) => hostedProviderReady(p)));
   if (!authToken || !providerPriceReady(authToken) || !ready()) return { available: false, reason: "providers_not_configured" };
   if (isProduction() && !kvConfigured()) return { available: false, reason: "storage_not_configured" };
-  return { available: true, operatorKey, authToken, dailyLimit: GUEST_RUN_DAILY_LIMIT };
+  return { available: true, operatorKey, authToken, dailyLimit: AUCTIONS_PER_DAY };
 }
 
 /** Addresses that already have a role or are contracts of the system: never a guest. */

@@ -18,7 +18,7 @@ an encrypted zero.
 | Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused by the on-chain access list ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
 | Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
 | User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in 2 to 3 minutes, without a wallet. People outside the team did it on a laptop and two phones |
-| Mainnet readiness | 844 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
+| Mainnet readiness | 845 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
 
 ## Try it, no wallet needed
 
@@ -36,7 +36,7 @@ an encrypted zero.
 3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: a seller bot
    scripted to quote 90% of any allowance it can read charged 45.00 for a 4.00 item, and 4.00 when the allowance was encrypted.
 
-Live auctions have a daily limit. When it is used up, the
+Live auctions run one at a time, with no daily limit. If the demo wallets run out of test gas, the
 [recorded auction](https://stipend-theta.vercel.app/procurement#sealed-auction) still works.
 
 **Tried by people outside the team** (24–25 December 2026). Three acquaintances we invited each ran one full auction on
@@ -98,7 +98,7 @@ The allowance also works without auctions, for agents that pay fixed prices over
   ([record](docs/qa/stipend-v4-codex-live/live.json),
   [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)). It never
   held a key and could not decrypt the limits.
-- 844 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
+- 845 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
   ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 | Contract (source verified) | Address |
