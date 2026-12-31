@@ -871,7 +871,7 @@ test.describe("Stipend V4 Remediation Round 1 — H-01, M-02, M-03 Automated Bro
     ]);
 
     await page.goto("/procurement", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Live Interactive/i }).click();
+    await page.getByRole("button", { name: /Use my own wallet/i }).click();
     await connectNamedWallet(page, "Owner Wallet");
 
     // 2a. Verified reference implementation unlocks setup controls.
@@ -945,7 +945,7 @@ test.describe("Stipend V4 Remediation Round 1 — H-01, M-02, M-03 Automated Bro
       }]));
     }, { acc: OWNER.address, rfqAddr: VERIFIED_RFQ });
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Live Interactive/i }).click();
+    await page.getByRole("button", { name: /Use my own wallet/i }).click();
     await expect(page.getByTestId("create-bind-allowance-btn")).toBeDisabled();
     await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toBeDisabled();
     const reconcile = page.getByRole("button", { name: "Check on chain" });
@@ -956,7 +956,7 @@ test.describe("Stipend V4 Remediation Round 1 — H-01, M-02, M-03 Automated Bro
     await expect(page.getByTestId("resume-allowance-setup-btn")).toContainText("#42");
     // Recovery must persist the actual ID parsed from the matching receipt.
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Live Interactive/i }).click();
+    await page.getByRole("button", { name: /Use my own wallet/i }).click();
     await expect(page.getByTestId("allowance-recovery-banner")).toBeVisible();
     await expect(page.getByTestId("resume-allowance-setup-btn")).toContainText("#42");
     await expect(page.getByTestId("create-bind-allowance-btn")).toBeDisabled();
@@ -1113,7 +1113,7 @@ test.describe("Stipend V4 Remediation Round 1 — H-01, M-02, M-03 Automated Bro
     await backend.attach(buyerPage);
 
     await buyerPage.goto("/procurement", { waitUntil: "domcontentloaded" });
-    await buyerPage.getByRole("button", { name: /Live Interactive/i }).click();
+    await buyerPage.getByRole("button", { name: /Use my own wallet/i }).click();
     await connectNamedWallet(buyerPage, "Owner Wallet");
 
     const rfq3Card = buyerPage.getByTestId("rfq-card-3");
@@ -1148,7 +1148,7 @@ test.describe("Stipend V4 Remediation Round 1 — H-01, M-02, M-03 Automated Bro
 
     // Browser refresh preserves legitimate delivery (re-authenticating retrieves the stored report cleanly)!
     await buyerPage.reload({ waitUntil: "domcontentloaded" });
-    await buyerPage.getByRole("button", { name: /Live Interactive/i }).click();
+    await buyerPage.getByRole("button", { name: /Use my own wallet/i }).click();
     await expect(buyerPage.getByTestId("buyer-delivered-report-3")).toHaveCount(0); // Not auto-exposed before EIP-712 auth!
     await buyerPage.getByTestId("buyer-retrieve-delivery-btn-3").click();
     await buyerPage.getByTestId("buyer-open-report-btn-3").click();

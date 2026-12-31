@@ -1,6 +1,6 @@
 # HackQuest submission text
 
-What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 29 Dec 2026, followed by the links,
+What the [live page](https://www.hackquest.io/projects/Stipend) says, last updated on 31 Dec 2026, followed by the links,
 contracts and test evidence behind it. Technical detail: [README](../README.md), [encrypted allowances](../docs/allowances.md),
 [lessons about FHEVM](../docs/fhevm-lessons.md).
 

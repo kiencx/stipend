@@ -61,7 +61,7 @@ test.describe("Stipend V4 Confidential AI Procurement & V3 Regression (zero-tx)"
     await expect(page.getByRole("main").getByText(/Install MetaMask/).first()).toBeVisible();
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // 2. Navigate to /procurement -> Verified Evidence Replay & Inside the Sealed Auction.
+    // 2. Navigate to /procurement -> Recorded auctions & Inside the Sealed Auction.
     await page.getByTestId("cta-procurement").click();
     await expect(page).toHaveURL(/\/procurement/);
     await expect(page.getByRole("link", { name: /Seller/i }).first()).toBeVisible();
@@ -123,8 +123,8 @@ test.describe("Stipend V4 Confidential AI Procurement & V3 Regression (zero-tx)"
     await expect(auditTab).toHaveAttribute("aria-selected", "true");
     await expect(viz.getByText(/Disclosed Testnet Audit Replay/i)).toBeVisible();
 
-    // Switch Buyer Dashboard to Live Interactive mode (disconnected wallet prompt, zero crash).
-    await page.getByRole("button", { name: /Live Interactive/i }).click();
+    // Switch Buyer Dashboard to the own-wallet mode (disconnected wallet prompt, zero crash).
+    await page.getByRole("button", { name: /Use my own wallet/i }).click();
     await expect(page.getByText(/Connect/i).first()).toBeVisible();
 
     // 3. Seller Portal & Verified Seller Evidence.
@@ -167,9 +167,19 @@ test.describe("Stipend V4 Confidential AI Procurement & V3 Regression (zero-tx)"
       await assertNoHorizontalOverflow(page, `390px ${route}`);
     }
 
-    // Also verify mobile /procurement Live Interactive mode & /procurement/seller Verified Evidence mode.
+    // The parts folded on a phone open, and still fit the screen.
     await page.goto("/procurement", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Live Interactive/i }).click();
+    await expect(page.getByText("Compare the prices")).toBeHidden();
+    await page.getByRole("button", { name: "Show what the contract does" }).click();
+    await expect(page.getByText("Compare the prices")).toBeVisible();
+    await expect(page.getByRole("table")).toBeHidden();
+    await page.getByRole("button", { name: "Show all four results" }).click();
+    await expect(page.getByRole("table")).toBeVisible();
+    await assertNoHorizontalOverflow(page, "390px /procurement unfolded");
+
+    // Also verify mobile /procurement own-wallet mode & /procurement/seller Verified Evidence mode.
+    await page.goto("/procurement", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Use my own wallet/i }).click();
     await assertNoHorizontalOverflow(page, "390px /procurement live");
 
     await page.goto("/procurement/seller", { waitUntil: "domcontentloaded" });

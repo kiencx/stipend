@@ -146,11 +146,11 @@ export function BuyerProcurementDashboard({
         <div className="max-w-3xl">
           <Eyebrow>Confidential AI procurement</Eyebrow>
           <h1 className="mt-2 font-display text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            Sealed quotes in. Best valid offer paid. Budget stays encrypted.
+            Sealed prices in. The lowest one paid. The budget stays encrypted.
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
-            An AI agent collects competing encrypted quotes from up to three approved suppliers, settles the auction inside Zama FHE, and pays
-            the winning supplier from the owner&apos;s encrypted Stipend allowance — without ever learning the spending caps or losing bids.
+            An AI agent asks up to three approved suppliers for encrypted prices. The contract pays the lowest one from the owner&apos;s encrypted
+            allowance, and the agent never learns the limits or the losing prices.
           </p>
           <p className="mt-3 text-[15px]">
             <Link href="/try" className="font-medium text-seal-ink underline decoration-seal/40 underline-offset-4 hover:decoration-seal">
@@ -189,7 +189,7 @@ export function BuyerProcurementDashboard({
               mode === "replay" ? "bg-seal text-white" : "bg-paper-2 text-ink-2 hover:text-ink",
             )}
           >
-            Verified Evidence Replay (No wallet)
+            No wallet
           </button>
           <button
             type="button"
@@ -200,13 +200,13 @@ export function BuyerProcurementDashboard({
               mode === "live" ? "bg-ink text-paper" : "bg-paper-2 text-ink-2 hover:text-ink",
             )}
           >
-            Live Interactive (BSC Testnet 97)
+            Use my own wallet
           </button>
         </div>
         <p className="text-[12.5px] text-muted">
           {mode === "replay"
-            ? "Replaying 29 verified BSC Testnet transactions from Dec 20, 2026 (intentionally disclosed test values)."
-            : "Real chain-97 transactions. Each StipendRFQ deployment is bound to its deploying owner wallet."}
+            ? "Run a live auction or step through a recorded one."
+            : "Real testnet transactions from your wallet, with your own auction contract."}
         </p>
       </div>
 
@@ -263,25 +263,26 @@ export function BuyerProcurementDashboard({
 
 /** Evidence Replay Summary Table & Balance Reconciliation (Zero wallet required). */
 function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () => void }) {
+  /** Folded on a phone, where the table is wider than the screen. */
+  const [open, setOpen] = useState(false);
   return (
     <div className="mt-6 space-y-6">
       <Card className="p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="moss">Verified Live Evidence · Chain 97</Badge>
-              <Badge tone="neutral">{VERIFIED_EVIDENCE.totalUniqueTxs} unique txs</Badge>
-              <Badge tone="seal">{VERIFIED_EVIDENCE.unauthorizedDecryptionsDenied} unauthorized decryptions denied</Badge>
+              <Badge tone="moss">Checked on BSC Testnet</Badge>
+              <Badge tone="neutral">{VERIFIED_EVIDENCE.totalUniqueTxs} transactions</Badge>
+              <Badge tone="seal">{VERIFIED_EVIDENCE.unauthorizedDecryptionsDenied} reading attempts refused</Badge>
             </div>
             <h2 className="mt-3 font-display text-2xl font-medium text-ink">
-              Dec 20, 2026 BSC Testnet Validation Summary
+              Four recorded auctions, Dec 20, 2026
             </h2>
             <p className="mt-1.5 max-w-3xl text-[14px] leading-relaxed text-ink-2">
-              Executed against <AddressLink address={VERIFIED_EVIDENCE.addresses.rfq} /> bound to Stipend allowance{" "}
-              <code className="font-mono text-[12.5px]">#{VERIFIED_EVIDENCE.allowanceId}</code> (encrypted caps: 5.00/tx, 20.00/period,
-              tripwire enabled; revoked at cleanup <TxLink hash={VERIFIED_EVIDENCE.allowanceRevokedTx} label="tx" />). Plaintext test values
-              below were intentionally disclosed from the authorized test wallets for audit verification; off-chain HTTP service delivery was
-              not part of that on-chain script.
+              Run on <AddressLink address={VERIFIED_EVIDENCE.addresses.rfq} /> with allowance{" "}
+              <code className="font-mono text-[12.5px]">#{VERIFIED_EVIDENCE.allowanceId}</code>: 5.00 per payment, 20.00 per period, locked
+              after a refusal (<TxLink hash={VERIFIED_EVIDENCE.allowanceRevokedTx} label="revoked afterwards" />). We published these test
+              prices so you can check the results. Report delivery was not part of this test.
             </p>
           </div>
           <Button variant="ink" size="sm" onClick={onSwitchLive}>
@@ -290,17 +291,20 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
         </div>
 
         {/* Verified scenarios table (strictly separating Winner Flag, Escrow Funded, and Seller Paid per R2-L03) */}
-        <div className="mt-5 overflow-x-auto rounded-xl border border-line">
+        <Button variant="outline" size="sm" className="mt-4 md:hidden" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide the results" : "Show all four results"}
+        </Button>
+        <div className={cx(open ? "block" : "hidden md:block", "mt-5 overflow-x-auto rounded-xl border border-line")}>
           <table className="w-full min-w-[780px] text-left text-[13px]">
-            <thead className="bg-paper-2/70 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <thead className="bg-paper-2/70 font-mono text-[12px] uppercase tracking-[0.12em] text-muted">
               <tr>
-                <th className="px-3.5 py-2.5">Scenario</th>
-                <th className="px-3.5 py-2.5">Mode</th>
-                <th className="px-3.5 py-2.5">Disclosed quotes (S0 / S1 / S2)</th>
-                <th className="px-3.5 py-2.5">1. Winner flag</th>
-                <th className="px-3.5 py-2.5">2. Escrow funded</th>
-                <th className="px-3.5 py-2.5">3. Seller paid (S0/S1/S2)</th>
-                <th className="px-3.5 py-2.5">Computation (HCU) / settle tx</th>
+                <th className="px-3.5 py-2.5">Auction</th>
+                <th className="px-3.5 py-2.5">Rule</th>
+                <th className="px-3.5 py-2.5">Prices (S0 / S1 / S2)</th>
+                <th className="px-3.5 py-2.5">1. Lowest</th>
+                <th className="px-3.5 py-2.5">2. Money moved</th>
+                <th className="px-3.5 py-2.5">3. Paid out (S0 / S1 / S2)</th>
+                <th className="px-3.5 py-2.5">Zama compute / settlement</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line bg-card">
@@ -320,7 +324,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
                   </td>
                   <td className="px-3.5 py-3 text-[12.5px]">
                     Seller {sc.winnerIndex}
-                    {sc.escrowReceived === 0n && <span className="block text-[11px] text-muted">(ranked only)</span>}
+                    {sc.escrowReceived === 0n && <span className="block text-[12px] text-muted">(not paid)</span>}
                   </td>
                   <td className="px-3.5 py-3 font-mono text-[12px] tabular">
                     <span className={sc.escrowReceived > 0n ? "font-semibold text-moss" : "font-semibold text-seal-ink"}>
@@ -331,7 +335,7 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
                     {sc.sellerPayouts.map((p) => formatToken(p)).join(" / ")}
                   </td>
                   <td className="px-3.5 py-3 font-mono text-[12px] tabular">
-                    {(sc.settleHcu / 1_000_000).toFixed(2)}M HCU
+                    {(sc.settleHcu / 1_000_000).toFixed(2)}M units
                     <div>
                       <TxLink hash={sc.settleTx} />
                     </div>
@@ -344,10 +348,10 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
 
         {/* Reconciliation & ACL proof strip */}
         <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-line bg-paper/60 p-4">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">Encrypted balance reconciliation</p>
+          <div className={cx(open ? "block" : "hidden md:block", "rounded-xl border border-line bg-paper/60 p-4")}>
+            <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">Balances after the four auctions</p>
             <dl className="mt-2.5 grid grid-cols-2 gap-2 text-[13px] tabular">
-              <dt className="text-ink-2">Owner delta</dt>
+              <dt className="text-ink-2">Owner</dt>
               <dd className="font-mono font-semibold text-ink">-4.65 {TOKEN_SYMBOL}</dd>
               <dt className="text-ink-2">Seller 0 (AlphaFlow)</dt>
               <dd className="font-mono font-semibold text-moss">+1.90 {TOKEN_SYMBOL}</dd>
@@ -359,14 +363,14 @@ function VerifiedEvidenceOverview({ onSwitchLive }: { readonly onSwitchLive: () 
           </div>
 
           <div className="rounded-xl border border-line bg-paper/60 p-4">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-seal">
-              6 decryptions refused by Zama&apos;s on-chain ACL (NotEntitledError)
+            <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-seal">
+              6 attempts to read a secret, all refused by Zama
             </p>
             <ul className="mt-2 space-y-1 text-[12.5px] text-ink-2">
               {VERIFIED_EVIDENCE.aclRefusals.map((r) => (
                 <li key={r.label} className="flex items-center justify-between gap-2">
                   <span>{r.label}</span>
-                  <span className="font-mono text-[11px] text-seal-ink">DENIED ({r.contextLabel})</span>
+                  <span className="font-mono text-[12px] text-seal-ink">REFUSED</span>
                 </li>
               ))}
             </ul>

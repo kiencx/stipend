@@ -1,6 +1,9 @@
 # Daily check that the public demo stays usable through the hackathon judging period.
-# Read-only: HTTP GETs, eth_getBalance and eth_call. No secrets, no checkout, no third-party actions.
-# A failed run makes GitHub email the repository owner. It stops checking after 28 Feb 2027.
+#   demo      read-only: HTTP GETs, eth_getBalance and eth_call. Until 28 Feb 2027.
+#   auctions  one real auction on /try and one on /procurement in a phone-sized browser, the way a visitor runs them. The demo
+#             wallets pay about 0.0008 tBNB and 3 test cUSDCMock a day. Until 31 Jan 2027 (results are due on 22 Jan).
+#             These auctions are ours: they are not visitors and are not counted as such anywhere.
+# No secrets. A failed run makes GitHub email the repository owner.
 name: Uptime
 
 on:
@@ -106,3 +109,29 @@ jobs:
               print(f"{'ok' if ok else 'MISSING'}  {name} {owner}")
           sys.exit(1 if missing else 0)
           PY
+
+  auctions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Still in the judging period?
+        id: window
+        run: if [ "$(date -u +%Y%m%d)" -le 20270131 ]; then echo "open=true" >> "$GITHUB_OUTPUT"; else echo "Live check over"; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.window.outputs.open == 'true'
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        if: steps.window.outputs.open == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.window.outputs.open == 'true'
+        with:
+          node-version: 22
+      - name: Install the browser
+        if: steps.window.outputs.open == 'true'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter @stipend/web
+          pnpm --filter @stipend/web exec playwright install --with-deps --only-shell chromium
+      - name: One real auction on each page
+        if: steps.window.outputs.open == 'true'
+        run: pnpm --filter @stipend/web e2e:live

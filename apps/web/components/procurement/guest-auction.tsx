@@ -346,7 +346,7 @@ function BidForm({
               Cancel
             </Button>
           )}
-          {!busy && <span className="text-[13px] text-muted">Takes 2 to 3 minutes</span>}
+          {!busy && <span className="text-[13px] text-muted">Takes about 2 minutes</span>}
         </div>
       </form>
       <div aria-live="polite" className="mt-4 text-[14px]">

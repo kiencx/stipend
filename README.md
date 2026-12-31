@@ -17,12 +17,12 @@ an encrypted zero.
 | Use case | A seller bot scripted to quote 90% of any budget it can read charged 45.00 for a 4.00 item in the [Leak Lab](https://stipend-theta.vercel.app/leak-lab). [Claude bought a report](https://stipend-theta.vercel.app/#claude) without seeing a price |
 | Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused by the on-chain access list ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
 | Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
-| User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in 2 to 3 minutes, without a wallet. People outside the team did it on a laptop and two phones |
+| User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in about 2 minutes, without a wallet. People outside the team did it on a laptop and two phones |
 | Mainnet readiness | 845 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
 
 ## Try it, no wallet needed
 
-1. **[Take a supplier's seat](https://stipend-theta.vercel.app/try)** (3 minutes). Type a price. Your browser makes a
+1. **[Take a supplier's seat](https://stipend-theta.vercel.app/try)** (2 minutes). Type a price. Your browser makes a
    throwaway wallet, encrypts the price and bids against two demo suppliers in a real auction on chain 97. After
    settlement you decrypt your own payout. The server plays the buyer, so it learns your price only if you win; if you
    lose, only you can decrypt it. Then read the same auction as the buyer, the winner, a losing seller or an outsider,
@@ -36,7 +36,8 @@ an encrypted zero.
 3. **[Leak Lab](https://stipend-theta.vercel.app/leak-lab)** (1 minute). Why the budget must be hidden: a seller bot
    scripted to quote 90% of any allowance it can read charged 45.00 for a 4.00 item, and 4.00 when the allowance was encrypted.
 
-Live auctions run one at a time, with no daily limit. If the demo wallets run out of test gas, the
+Live auctions run one at a time, with no daily limit. A scheduled job runs one of each every day until 31 January 2027
+([workflow](.github/workflows/uptime.yml)), so many auctions on these two pages are our own. If the demo wallets run out of test gas, the
 [recorded auction](https://stipend-theta.vercel.app/procurement#sealed-auction) still works.
 
 **Tried by people outside the team** (24–25 December 2026). Three acquaintances we invited each ran one full auction on

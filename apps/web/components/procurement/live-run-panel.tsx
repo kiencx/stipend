@@ -8,6 +8,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { LiveRun, LiveRunPhase, LiveRunReport } from "@/lib/server/live-run";
 import { SITE_URL, TOKEN_SYMBOL } from "@/lib/config";
 import { RATE_LIMITED_MESSAGE, isRateLimited } from "@/lib/http";
@@ -46,16 +47,16 @@ interface StatusBody {
 }
 
 const PHASE_TEXT: Record<LiveRunPhase, string> = {
-  preparing: "Preparing the guest wallet",
-  opening: "Opening the RFQ on chain 97…",
-  quoting: "Suppliers are encrypting and submitting their quotes…",
-  waiting: "Bidding is open. Settlement starts when the on-chain deadline passes.",
-  settling: "Settling inside Zama FHE…",
-  cancelling: "Cancelling the RFQ…",
-  delivering: "Asking each supplier for the report. Only one whose own decrypted payout is positive will deliver.",
+  preparing: "Getting ready…",
+  opening: "Opening the auction on BNB testnet…",
+  quoting: "The suppliers are encrypting and sending their prices…",
+  waiting: "Bidding is open. The contract settles when the deadline passes.",
+  settling: "Finding the lowest price and paying, all encrypted…",
+  cancelling: "Cancelling the auction…",
+  delivering: "Asking each supplier for the report. Only the one that was paid delivers.",
   done: "Finished.",
   failed: "The run stopped.",
-  cancelled: "The RFQ was cancelled.",
+  cancelled: "The auction was cancelled.",
 };
 
 const PHASE_INDEX: Record<LiveRunPhase, number> = {
@@ -113,6 +114,8 @@ export function LiveRunPanel() {
   const [shared, setShared] = useState(false);
   /** Follow-up polls made after the run finished, to read its gas total. */
   const [gasPolls, setGasPolls] = useState(0);
+  /** A run that was already over when the page opened: shown in short, with its steps folded. */
+  const [earlierId, setEarlierId] = useState<string | null>(null);
 
   const syncClock = useCallback((serverTime: unknown) => {
     if (typeof serverTime === "number") setOffset(serverTime - Date.now() / 1000);
@@ -128,12 +131,13 @@ export function LiveRunPanel() {
         const body = (await res.json().catch(() => null)) as StatusBody | null;
         if (cancelled) return;
         if (!res.ok || !body) {
-          setLoadError(isRateLimited(res.status) ? RATE_LIMITED_MESSAGE : "Live runs are not reachable right now. The replay below still works.");
+          setLoadError(isRateLimited(res.status) ? RATE_LIMITED_MESSAGE : "Live runs are not reachable right now. The recorded auction below still works.");
           return;
         }
         setStatus(body);
         syncClock(body.serverTime);
         let shown = body.run;
+        if (shown && shown.id !== wanted && TERMINAL.has(shown.phase)) setEarlierId(shown.id);
         if (wanted && /^[A-Za-z0-9_-]{8,32}$/.test(wanted) && wanted !== body.run?.id) {
           const r = await fetch(`/api/procurement/live-run/${encodeURIComponent(wanted)}`, { cache: "no-store" });
           const b = (await r.json().catch(() => null)) as { run?: LiveRun } | null;
@@ -146,7 +150,7 @@ export function LiveRunPanel() {
         }
         if (!cancelled) setRun(shown);
       } catch {
-        if (!cancelled) setLoadError("Live runs are not reachable right now. The replay below still works.");
+        if (!cancelled) setLoadError("Live runs are not reachable right now. The recorded auction below still works.");
       }
     })();
     return () => {
@@ -272,9 +276,9 @@ export function LiveRunPanel() {
         <p className="mt-1.5 text-[14px] text-ink-2">
           {status.reason === "operator_out_of_gas" ? "Live runs are paused: the demo wallet is out of test gas." : "Live runs are not enabled on this deployment."}{" "}
           <a href="#sealed-auction" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
-            The verified replay below
+            The recorded auction below
           </a>{" "}
-          walks through a recorded chain-97 auction.
+          shows every step.
         </p>
       </Card>
     );
@@ -289,20 +293,17 @@ export function LiveRunPanel() {
       <div className="border-b border-line bg-paper/70 px-5 py-5 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <Eyebrow>Live, no wallet</Eyebrow>
-          <Badge tone="ink">BSC Testnet · Chain 97</Badge>
           <Badge tone="neutral">Test tokens only</Badge>
         </div>
         <h2 id="live-run-title" className="mt-2 font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
-          Run a live sealed auction on chain 97
+          Run a live sealed auction
         </h2>
         <p className="mt-1.5 max-w-3xl text-[14px] leading-relaxed text-ink-2">
-          One click opens a real StipendRFQ, three suppliers submit encrypted quotes, the contract settles inside Zama FHE and
-          pays from the owner&apos;s encrypted allowance, and the winner delivers a signed report. About 3–4 minutes; transactions
-          link to BscScan where the hash is known.
+          One click opens a real auction on BNB Smart Chain testnet. Three suppliers send encrypted prices, the contract pays the lowest
+          one within the owner&apos;s encrypted limits, and the winner delivers a signed report. It takes about 3 minutes.
         </p>
         <p className="mt-2 max-w-3xl text-[14px] leading-relaxed text-ink-2">
-          A script on this site&apos;s server plays the buying agent here, and our team runs the three suppliers. For an AI model making the
-          same purchase, see{" "}
+          A script plays the buyer here, and our team runs the three suppliers. For an AI model making the same purchase, see{" "}
           <Link href="/#claude" className="underline decoration-line-2 underline-offset-4 hover:decoration-ink">
             how Claude ran auction #5
           </Link>
@@ -326,21 +327,21 @@ export function LiveRunPanel() {
             <li>Real transactions on BSC Testnet (chain 97) with {TOKEN_SYMBOL} test tokens. No real money moves.</li>
             <li>
               The three suppliers are demo services run by the Stipend team inside this same deployment, each with its own test
-              wallet. Each one prices every RFQ from a server secret (1.20–1.87 {TOKEN_SYMBOL}), so nobody can predict the winner
+              wallet. Each one prices every auction from a server secret (1.20–1.87 {TOKEN_SYMBOL}), so nobody can predict the winner
               from the code, but the team that runs them could. That is why they publish their own bids after settlement, so
               anyone can check the published bids against who was paid. The bids are self-reported by the demo providers; on
               chain they stay ciphertexts.
             </li>
             <li>
-              What the run shows is what the chain reveals: quotes, the winner and the owner&apos;s budget go on chain only as
-              ciphertext handles. The buyer and every observer see handles; each supplier can decrypt only its own payout.
+              Prices, the winner and the owner&apos;s budget go on chain only in encrypted form. Each supplier can decrypt only its own
+              price and payout.
             </li>
             <li>
               Runs are public: this page acts as the buyer, and the run&apos;s record (its share link and raw JSON) shows every
               visitor which supplier delivered the report and that the others&apos; payout was 0.
             </li>
             <li>Runs are rate-limited and one runs at a time; if someone else&apos;s run is in progress you watch that one.</li>
-            <li>The verified replay below stays available and shows every stage with recorded data.</li>
+            <li>The recorded auction below always works and shows every step.</li>
           </ul>
         </details>
       </div>
@@ -351,6 +352,7 @@ export function LiveRunPanel() {
           nowSec={nowSec}
           pollError={pollError}
           shared={shared}
+          compact={run.id === earlierId}
           serverBusy={busySince !== null && !terminal && nowMs - busySince > 8_000}
         />
       )}
@@ -363,12 +365,14 @@ function RunView({
   nowSec,
   pollError,
   shared,
+  compact,
   serverBusy,
 }: {
   run: LiveRun;
   nowSec: number;
   pollError: string | null;
   shared: boolean;
+  compact: boolean;
   serverBusy: boolean;
 }) {
   const terminal = TERMINAL.has(run.phase);
@@ -383,11 +387,11 @@ function RunView({
     <div className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <p className="text-[13px] text-ink-2">
-          {shared ? "Shared run" : "Run"} <span className="font-mono">{run.id}</span>
+          {shared ? "Shared run" : compact ? "Last run" : "Run"} <span className="font-mono">{run.id}</span>
           {run.rfqId && (
             <>
               {" "}
-              · RFQ <span className="font-mono">#{run.rfqId}</span>
+              · auction <span className="font-mono">#{run.rfqId}</span>
             </>
           )}{" "}
           · started {formatDate(created)}
@@ -409,93 +413,97 @@ function RunView({
         </p>
       )}
 
-      <ol className="mt-3 divide-y divide-line/70">
-        <StepRow
-          status={stepStatus(run, 0)}
-          label="Open the RFQ (first price, 3 invited suppliers)"
-          txHash={run.txs.open ?? undefined}
-          detail={run.pendingTx?.kind === "open" && run.pendingTx.hash ? "sent, waiting for confirmation" : undefined}
-        />
-        <StepRow
-          status={stepStatus(run, 1)}
-          label={`Encrypted quotes (${submitted.length} of ${run.quotes.length})`}
-          detail={
-            <span className="flex flex-col gap-0.5">
-              {run.quotes.map((q) => (
-                <span key={q.providerId} className="flex flex-wrap items-center gap-x-2">
-                  <span className="text-ink-2">{providerLabel(q.providerName)}</span>
-                  {q.status === "submitted" ? (
-                    <span className="inline-flex items-center gap-1 text-moss">
-                      <SealGlyph className="size-3" /> sealed quote submitted
-                    </span>
-                  ) : q.status === "error" && q.error === "provider_busy" && (run.phase === "quoting" || run.phase === "waiting") ? (
-                    <span>submitting… (checked on chain when bidding closes)</span>
-                  ) : q.status === "error" ? (
-                    <span className="text-seal-ink">no quote ({q.error ?? "error"})</span>
-                  ) : (
-                    <span>waiting</span>
-                  )}
-                  {q.txHash && <TxLink hash={q.txHash} />}
-                </span>
-              ))}
-            </span>
-          }
-        />
-        <StepRow
-          status={stepStatus(run, 2)}
-          label="Bidding closes at the on-chain deadline"
-          detail={
-            run.phase === "waiting" && remaining !== null
-              ? remaining > 0
-                ? `${remaining} s left (deadline ${run.deadline ? formatDate(run.deadline) : "—"})`
-                : "deadline passed; waiting for the next block"
-              : run.onChainQuoteCount !== null
-                ? `${run.onChainQuoteCount} quotes recorded on chain`
-                : undefined
-          }
-        />
-        <StepRow
-          status={stepStatus(run, 3)}
-          label={
-            run.txs.cancel || run.phase === "cancelling" || run.phase === "cancelled"
-              ? cancelStepLabel(run.cancelReason)
-              : "Settle inside Zama FHE (pays from the encrypted allowance)"
-          }
-          txHash={(run.txs.settle ?? run.txs.cancel) ?? undefined}
-        />
-        <StepRow
-          status={stepStatus(run, 4)}
-          label="Delivery: each supplier checks its own decrypted payout"
-          detail={
-            run.deliveries.some((d) => d.status !== "pending") ? (
+      {compact && <SealedBids run={run} />}
+      {compact && !run.report && <Result run={run} />}
+      <Fold when={compact} label={run.report ? "Show every step, its transaction and the signed report" : "Show every step and its transaction"}>
+        <ol className="mt-3 divide-y divide-line/70">
+          <StepRow
+            status={stepStatus(run, 0)}
+            label="Open the auction for 3 invited suppliers"
+            txHash={run.txs.open ?? undefined}
+            detail={run.pendingTx?.kind === "open" && run.pendingTx.hash ? "sent, waiting for confirmation" : undefined}
+          />
+          <StepRow
+            status={stepStatus(run, 1)}
+            label={`Encrypted prices (${submitted.length} of ${run.quotes.length})`}
+            detail={
               <span className="flex flex-col gap-0.5">
-                {run.deliveries.map((d) => (
-                  <span key={d.providerId}>
-                    <span className="text-ink-2">{providerLabel(d.providerName)}</span>:{" "}
-                    {d.status === "delivered"
-                      ? "payout > 0 → delivered the signed report (HTTP 200)"
-                      : d.status === "zero_payout"
-                        ? "payout is 0 → refused (HTTP 402 zero_payout)"
-                        : d.status === "refused"
-                          ? `refused (HTTP ${d.httpStatus ?? "—"} ${d.reason ?? ""})`
-                          : d.status === "error"
-                            ? !terminal && d.attempts < 3
-                              ? `error (${d.reason ?? "unknown"}), retrying`
-                              : `error (${d.reason ?? "unknown"}), gave up after ${d.attempts} attempts`
-                            : terminal
-                              ? "not reached"
-                              : "waiting"}
+                {run.quotes.map((q) => (
+                  <span key={q.providerId} className="flex flex-wrap items-center gap-x-2">
+                    <span className="text-ink-2">{providerLabel(q.providerName)}</span>
+                    {q.status === "submitted" ? (
+                      <span className="inline-flex items-center gap-1 text-moss">
+                        <SealGlyph className="size-3" /> sent, encrypted
+                      </span>
+                    ) : q.status === "error" && q.error === "provider_busy" && (run.phase === "quoting" || run.phase === "waiting") ? (
+                      <span>submitting… (checked on chain when bidding closes)</span>
+                    ) : q.status === "error" ? (
+                      <span className="text-seal-ink">no quote ({q.error ?? "error"})</span>
+                    ) : (
+                      <span>waiting</span>
+                    )}
+                    {q.txHash && <TxLink hash={q.txHash} />}
                   </span>
                 ))}
               </span>
-            ) : undefined
-          }
-        />
-      </ol>
+            }
+          />
+          <StepRow
+            status={stepStatus(run, 2)}
+            label="Bidding closes"
+            detail={
+              run.phase === "waiting" && remaining !== null
+                ? remaining > 0
+                  ? `${remaining} s left (deadline ${run.deadline ? formatDate(run.deadline) : "—"})`
+                  : "deadline passed; waiting for the next block"
+                : run.onChainQuoteCount !== null
+                  ? `${run.onChainQuoteCount} prices recorded on chain`
+                  : undefined
+            }
+          />
+          <StepRow
+            status={stepStatus(run, 3)}
+            label={
+              run.txs.cancel || run.phase === "cancelling" || run.phase === "cancelled"
+                ? cancelStepLabel(run.cancelReason)
+                : "Find the lowest price and pay, all encrypted"
+            }
+            txHash={(run.txs.settle ?? run.txs.cancel) ?? undefined}
+          />
+          <StepRow
+            status={stepStatus(run, 4)}
+            label="Delivery: each supplier decrypts its own payout first"
+            detail={
+              run.deliveries.some((d) => d.status !== "pending") ? (
+                <span className="flex flex-col gap-0.5">
+                  {run.deliveries.map((d) => (
+                    <span key={d.providerId}>
+                      <span className="text-ink-2">{providerLabel(d.providerName)}</span>:{" "}
+                      {d.status === "delivered"
+                        ? "paid, delivered the signed report"
+                        : d.status === "zero_payout"
+                          ? "payout is 0, refused to deliver (HTTP 402)"
+                          : d.status === "refused"
+                            ? `refused (HTTP ${d.httpStatus ?? "—"} ${d.reason ?? ""})`
+                            : d.status === "error"
+                              ? !terminal && d.attempts < 3
+                                ? `error (${d.reason ?? "unknown"}), retrying`
+                                : `error (${d.reason ?? "unknown"}), gave up after ${d.attempts} attempts`
+                              : terminal
+                                ? "not reached"
+                                : "waiting"}
+                    </span>
+                  ))}
+                </span>
+              ) : undefined
+            }
+          />
+        </ol>
 
-      <SealedBids run={run} />
-      <Result run={run} />
-      <GasLine run={run} />
+        {!compact && <SealedBids run={run} />}
+        {(!compact || run.report) && <Result run={run} />}
+        <GasLine run={run} />
+      </Fold>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-3 text-[12.5px] text-muted">
         <span>Share this run:</span>
@@ -507,11 +515,21 @@ function RunView({
   );
 }
 
+function Fold({ when, label, children }: { when: boolean; label: string; children: ReactNode }) {
+  if (!when) return <>{children}</>;
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer text-[13.5px] font-medium text-ink underline decoration-line-2 underline-offset-4">{label}</summary>
+      {children}
+    </details>
+  );
+}
+
 function Result({ run }: { run: LiveRun }) {
   if (run.phase === "failed") {
     return (
       <p role="alert" className="mt-3 rounded-lg border border-seal/30 bg-seal-wash px-3 py-2 text-[13px] text-seal-ink">
-        {run.error?.message ?? "The run stopped."} ({run.error?.code ?? "error"}) No transaction is ever sent twice; the replay below
+        {run.error?.message ?? "The run stopped."} ({run.error?.code ?? "error"}) No transaction is ever sent twice; the recorded auction below
         shows a complete recorded run.
       </p>
     );
@@ -549,7 +567,7 @@ function Result({ run }: { run: LiveRun }) {
     <div className="mt-4 rounded-[var(--radius-card)] border border-moss/30 bg-moss-wash/40 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="moss">Signed report delivered</Badge>
-        {r.verificationMode && <Badge tone="neutral">{r.verificationMode.replace(/_/g, " ")}</Badge>}
+        {r.verificationMode === "provider_fhe_verified" && <Badge tone="neutral">Supplier checked its payout first</Badge>}
       </div>
       <h3 className="mt-2 font-display text-lg text-ink">{r.title}</h3>
       <p className="mt-1 text-[13.5px] leading-relaxed text-ink-2">{r.summary}</p>
@@ -574,9 +592,8 @@ function Result({ run }: { run: LiveRun }) {
         <VerifySignature report={r} expected={{ chainId: run.chainId, rfqAddress: run.rfqAddress, rfqId: run.rfqId, specHash: run.specHash }} />
       )}
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
-        The supplier released this only after decrypting its own payout and finding it above zero. Suppliers that decrypted 0
-        answered HTTP 402 (see each row above). On chain the quotes, the winner and the budget remain ciphertext handles; the buyer (and, because
-        runs are public, every visitor) learns the winner only from who delivered.
+        The supplier released this only after it decrypted its own payout and found it above zero. The suppliers that read 0 refused. On
+        chain the prices, the winner and the budget stay encrypted; the winner is known here only from who delivered.
       </p>
     </div>
   );
@@ -601,7 +618,7 @@ function SealedBids({ run }: { run: LiveRun }) {
   const lowest = sb.bids.find((b) => b.providerId === sb.lowestBidder);
   return (
     <div className="mt-4 rounded-[var(--radius-card)] border border-line bg-paper/60 p-4" data-testid="live-run-sealed-bids">
-      <p className="text-[13px] font-medium text-ink">Sealed bids, revealed after settlement</p>
+      <p className="text-[13px] font-medium text-ink">The sealed prices, published after settlement</p>
       <ul className="mt-2 space-y-1 text-[13px]">
         {sb.bids.map((b) => {
           const tx = run.quotes.find((q) => q.providerId === b.providerId)?.txHash;
@@ -621,7 +638,7 @@ function SealedBids({ run }: { run: LiveRun }) {
       {run.phase === "done" && lowest && (
         <p className="mt-2 text-[13px]">
           {delivered === sb.lowestBidder ? (
-            <span className="font-medium text-moss">FHE paid the lowest bid ✓</span>
+            <span className="font-medium text-moss">The lowest price was paid ✓</span>
           ) : delivered ? (
             <span className="text-ink-2">
               The supplier that delivered is not the lowest bidder ({providerLabel(lowest.providerName)}). Shown as is: check the
@@ -633,9 +650,8 @@ function SealedBids({ run }: { run: LiveRun }) {
         </p>
       )}
       <p className="mt-2 text-[12px] leading-relaxed text-muted">
-        These are demo suppliers run by the Stipend team. They publish their own bids after settlement, so anyone can check
-        the published bids against who was paid. The bids are self-reported by the demo providers; on chain they stay
-        ciphertexts.
+        Our demo suppliers report their own prices after settlement, so you can compare them with who was paid. On chain they stay
+        encrypted.
       </p>
     </div>
   );

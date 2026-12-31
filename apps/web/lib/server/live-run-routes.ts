@@ -34,7 +34,7 @@ export function json(status: number, body: unknown): Response {
 
 const UNAVAILABLE = {
   error: "live_run_unavailable",
-  message: "Live runs are not enabled on this deployment. The verified replay below shows a recorded chain-97 run.",
+  message: "Live runs are not enabled on this deployment. The recorded auction below still works.",
 } as const;
 
 const OUT_OF_GAS = "operator_out_of_gas";
@@ -91,7 +91,7 @@ export async function liveRunStartResponse(request: Request, opts: LiveRunRouteO
   const r = resolve(opts);
   if ("unavailable" in r) return json(503, UNAVAILABLE);
   try {
-    if (!(await hasGas(r.deps))) return json(503, { ...UNAVAILABLE, reason: OUT_OF_GAS, message: "Live runs are paused: the demo wallet is out of test gas. The verified replay below still works." });
+    if (!(await hasGas(r.deps))) return json(503, { ...UNAVAILABLE, reason: OUT_OF_GAS, message: "Live runs are paused: the demo wallet is out of test gas. The recorded auction below still works." });
     const svc = createLiveRunService(r.deps);
     const out = await svc.start(clientKey(request, r.deps.clientSalt));
     switch (out.kind) {
@@ -109,10 +109,10 @@ export async function liveRunStartResponse(request: Request, opts: LiveRunRouteO
           quota: out.quota,
           message:
             out.scope === "global"
-              ? "Today's live runs are used up. The verified replay stays available."
+              ? "Today's live runs are used up. The recorded auction still works."
               : out.scope === "starts"
-                ? "Too many runs from your network stopped before opening today. The verified replay stays available."
-                : "You have used your live runs for today. The verified replay stays available.",
+                ? "Too many runs from your network stopped before opening today. The recorded auction still works."
+                : "You have used your live runs for today. The recorded auction still works.",
         });
     }
   } catch (e) {

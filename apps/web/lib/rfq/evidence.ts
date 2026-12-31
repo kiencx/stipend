@@ -142,7 +142,7 @@ export const VERIFIED_EVIDENCE = {
     {
       id: "D",
       rfqId: 2,
-      publicTitle: "First-Price Sealed RFQ (Replay D)",
+      publicTitle: "First-price auction",
       auditTitle: "First-Price Procurement (Paid 1.90)",
       subtitle: "Default first-price mode across three approved suppliers.",
       pricing: "first_price",
@@ -176,7 +176,7 @@ export const VERIFIED_EVIDENCE = {
     {
       id: "A",
       rfqId: 1,
-      publicTitle: "Second-Price Sealed RFQ (Replay A)",
+      publicTitle: "Second-price auction",
       auditTitle: "Second-Price Auction (Paid 2.75)",
       subtitle: "Owner opt-in Vickrey second-price auction across three approved suppliers.",
       pricing: "second_price",
@@ -210,7 +210,7 @@ export const VERIFIED_EVIDENCE = {
     {
       id: "B",
       rfqId: 3,
-      publicTitle: "Second-Price Sealed RFQ (Replay B)",
+      publicTitle: "Second-price auction",
       auditTitle: "Above-Cap Refusal & Tripwire Trigger (Paid 0.00)",
       subtitle: "Second-price settlement testing encrypted spending-cap enforcement.",
       pricing: "second_price",
@@ -244,7 +244,7 @@ export const VERIFIED_EVIDENCE = {
     {
       id: "C",
       rfqId: 4,
-      publicTitle: "Second-Price Sealed RFQ (Replay C)",
+      publicTitle: "Second-price auction",
       auditTitle: "Tripwire Lock Enforcement (Paid 0.00)",
       subtitle: "Subsequent settlement after an earlier period refusal.",
       pricing: "second_price",
@@ -278,7 +278,7 @@ export const VERIFIED_EVIDENCE = {
   ] as readonly VerifiedRfqScenario[],
   aclRefusals: [
     {
-      label: "AI Operator on Seller 1's quote",
+      label: "AI buyer: Seller 1's price",
       role: "AI Operator",
       account: "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79" as Address,
       handle: "0x2f6f8b55cd37ea91a09c24feefba72784fb5730db60000000000000000610500" as Hex,
@@ -287,7 +287,7 @@ export const VERIFIED_EVIDENCE = {
       errorKind: "NotEntitledError",
     },
     {
-      label: "AI Operator on escrow receipt",
+      label: "AI buyer: how much moved",
       role: "AI Operator",
       account: "0x2443eC1e086c674Ef28AA891a0e3a0Af5DB57b79" as Address,
       handle: "0x1be90490063aae4f69d2f7f19336ff7ae5e1c25b76ff00000000000000610500" as Hex,
@@ -296,7 +296,7 @@ export const VERIFIED_EVIDENCE = {
       errorKind: "NotEntitledError",
     },
     {
-      label: "Owner on Seller 1's quote",
+      label: "Owner: Seller 1's price",
       role: "Owner",
       account: "0x358aC78450594066376737E1bad32a22e772aB5B" as Address,
       handle: "0x2f6f8b55cd37ea91a09c24feefba72784fb5730db60000000000000000610500" as Hex,
@@ -305,7 +305,7 @@ export const VERIFIED_EVIDENCE = {
       errorKind: "NotEntitledError",
     },
     {
-      label: "Seller 0 on Seller 1's quote",
+      label: "Seller 0: Seller 1's price",
       role: "Competing Seller",
       account: "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3" as Address,
       handle: "0x2f6f8b55cd37ea91a09c24feefba72784fb5730db60000000000000000610500" as Hex,
@@ -314,7 +314,7 @@ export const VERIFIED_EVIDENCE = {
       errorKind: "NotEntitledError",
     },
     {
-      label: "Seller 0 on winner's payout",
+      label: "Seller 0: the winner's payout",
       role: "Losing Seller",
       account: "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3" as Address,
       handle: "0x4cf510a9c359fc555932485cd412a8f28e16265133ff00000000000000610500" as Hex,
@@ -323,7 +323,7 @@ export const VERIFIED_EVIDENCE = {
       errorKind: "NotEntitledError",
     },
     {
-      label: "Seller 0 on escrow receipt",
+      label: "Seller 0: how much moved",
       role: "Losing Seller",
       account: "0x21789dc925Fb23f42998aBA55848F1a9B8b064f3" as Address,
       handle: "0x1be90490063aae4f69d2f7f19336ff7ae5e1c25b76ff00000000000000610500" as Hex,

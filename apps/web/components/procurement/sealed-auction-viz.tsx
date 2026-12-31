@@ -44,6 +44,8 @@ export function SealedAuctionViz() {
   // Default to Public Observer so NO winner, price, or encrypted policy outcome is revealed until authorized or Audit Replay!
   const [role, setRole] = useState<ViewerRole>("public_observer");
   const [playing, setPlaying] = useState(false);
+  /** On a phone the contract's own steps and the owner's side stay folded until asked for; a wide screen shows all three columns. */
+  const [showInside, setShowInside] = useState(false);
 
   const stageRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const scenarioRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -85,15 +87,13 @@ export function SealedAuctionViz() {
           <div className="max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
               <Eyebrow>Inside the Sealed Auction</Eyebrow>
-              <Badge tone="moss">Verified BSC Testnet Evidence Replay</Badge>
-              <Badge tone="neutral">No wallet required</Badge>
+              <Badge tone="moss">Recorded on BSC Testnet</Badge>
             </div>
             <h2 className="mt-2 font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
-              How FHE picks the best valid quote while keeping the budget encrypted
+              How the lowest price wins without anyone reading the prices
             </h2>
             <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
-              Step through all seven stages of a real Dec 20, 2026 chain-97 settlement, and switch perspectives below to see what each
-              participant&apos;s Zama ACL allows — and what stays sealed.
+              Step through a real auction from Dec 20, 2026, and switch roles to see what each one can read and what stays encrypted.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function SealedAuctionViz() {
                   : "border-line-2 bg-card text-ink-2 hover:border-ink hover:text-ink",
               )}
             >
-              <span className="font-mono text-[11px] uppercase tracking-[0.1em] opacity-80">
+              <span className="font-mono text-[12px] uppercase tracking-[0.1em] opacity-80">
                 Scenario {sc.id} · Auction #{sc.rfqId}
               </span>
               <span className="block font-medium">{isAudit ? sc.auditTitle : sc.publicTitle}</span>
@@ -159,8 +159,8 @@ export function SealedAuctionViz() {
 
         {/* Viewer role perspective switcher */}
         <div className="mt-4">
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted">
-            Switch viewer perspective (enforces exact on-chain Zama ACL; use arrow keys or click)
+          <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+            Read it as
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5" role="tablist" aria-label="Viewer perspective">
             {VIEWER_ROLES.map((r, idx) => (
@@ -190,15 +190,17 @@ export function SealedAuctionViz() {
               </button>
             ))}
           </div>
+          <p className="mt-3 min-h-[3.2em] text-[13.5px] leading-relaxed text-ink-2">
+            <span className="font-medium text-ink">{roleInfo.label}:</span> <span data-testid="viz-role-summary">{vis.roleSummary}</span>
+          </p>
         </div>
       </div>
 
       {/* Explicit audit disclosure banner when viewing disclosed test values */}
       {isAudit && (
         <div className="border-b border-brass/30 bg-brass-wash px-5 py-2.5 text-[12.5px] text-brass sm:px-6">
-          <strong>Disclosed Testnet Audit Replay:</strong> Plaintext quotes and payouts below were intentionally published from the Dec 20
-          testnet harness (<code className="font-mono text-[11.5px]">rfq-live-2026-12-20T06-50-44-914Z.json</code>) so you can verify FHE
-          correctness. On chain, no single party can decrypt all of these values simultaneously.
+          <strong>Disclosed Testnet Audit Replay:</strong> We published the test prices and payouts of this Dec 20 run (<code className="font-mono text-[12px] [overflow-wrap:anywhere]">rfq-live-2026-12-20T06-50-44-914Z.json</code>) so you can check the
+          result. On chain, no single party can decrypt all of them.
         </div>
       )}
 
@@ -270,7 +272,7 @@ export function SealedAuctionViz() {
               >
                 {stage.kindBadge}
               </Badge>
-              <span className="font-mono text-[11.5px] text-muted [overflow-wrap:anywhere]">{stage.onChainEvent}</span>
+              <span className="font-mono text-[12px] text-muted [overflow-wrap:anywhere]">{stage.onChainEvent}</span>
             </div>
             <h3 className="mt-2 font-display text-xl font-medium text-ink">{stage.title}</h3>
             <p className="mt-1 text-[13.5px] leading-relaxed text-ink-2">{stage.summary}</p>
@@ -303,7 +305,7 @@ export function SealedAuctionViz() {
 
         {stage.fheFormula && (
           <pre className="hatch mt-3 overflow-x-auto rounded-xl bg-night px-4 py-3 font-mono text-[12px] text-night-text">
-            <span className="text-night-comment">{"// Conceptual FHE circuit inside StipendRFQ.settle() (1 atomic tx)\n"}</span>
+            <span className="text-night-comment">{"// What StipendRFQ.settle() computes on encrypted numbers\n"}</span>
             {stage.fheFormula}
           </pre>
         )}
@@ -313,7 +315,7 @@ export function SealedAuctionViz() {
       <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1.05fr_1fr_0.95fr]">
         {/* Column 1: Three Suppliers */}
         <div className="space-y-3">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+          <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
             Three approved suppliers
           </p>
           {VERIFIED_EVIDENCE.addresses.sellers.map((s) => {
@@ -336,19 +338,19 @@ export function SealedAuctionViz() {
                     <p className="text-[13.5px] font-semibold text-ink">
                       Seller {s.index} · {s.name}
                     </p>
-                    <p className="text-[11.5px] text-muted">{s.specialty}</p>
+                    <p className="hidden text-[12px] text-muted sm:block">{s.specialty}</p>
                   </div>
                   {sv.highlightWinner && <Badge tone="moss">Ranked lowest</Badge>}
                   {!sv.highlightWinner && stageIdx >= 1 && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-seal/25 bg-seal-wash px-2 py-0.5 font-mono text-[10.5px] text-seal-ink">
-                      <SealGlyph className="size-3" /> euint64
+                    <span className="inline-flex items-center gap-1 rounded-full border border-seal/25 bg-seal-wash px-2 py-0.5 font-mono text-[12px] text-seal-ink">
+                      <SealGlyph className="size-3" /> sealed
                     </span>
                   )}
                 </div>
 
                 <div className="mt-2.5 grid grid-cols-2 gap-2 text-[12px]">
                   <div className="rounded-lg border border-line bg-card px-2.5 py-1.5">
-                    <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted">Quote</span>
+                    <span className="block font-mono text-[12px] uppercase tracking-[0.1em] text-muted">Quote</span>
                     {stageIdx < 1 ? (
                       <span className="text-muted">Waiting…</span>
                     ) : sv.visibleQuote !== null ? (
@@ -360,7 +362,7 @@ export function SealedAuctionViz() {
                     )}
                   </div>
                   <div className="rounded-lg border border-line bg-card px-2.5 py-1.5">
-                    <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted">Payout</span>
+                    <span className="block font-mono text-[12px] uppercase tracking-[0.1em] text-muted">Payout</span>
                     {stageIdx < 5 ? (
                       <span className="text-muted">Pending</span>
                     ) : sv.visiblePayout !== null ? (
@@ -378,9 +380,9 @@ export function SealedAuctionViz() {
                   </div>
                 </div>
 
-                <p className="mt-2 text-[11.5px] text-ink-2">{sv.statusCaption}</p>
+                <p className="mt-2 text-[12px] text-ink-2">{sv.statusCaption}</p>
                 {stageIdx >= 1 && (
-                  <p className="mt-1 font-mono text-[11px] text-muted">
+                  <p className="mt-1 font-mono text-[12px] text-muted">
                     Quote tx: <TxLink hash={scenario.quoteTxs[s.index]} />
                   </p>
                 )}
@@ -389,29 +391,33 @@ export function SealedAuctionViz() {
           })}
         </div>
 
-        {/* Column 2: Sealed FHE Engine (Conceptual circuit + Verified HCU/Gas) */}
-        <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-night-line bg-night p-4 text-night-text">
+        <Button variant="outline" size="sm" className="lg:hidden" aria-expanded={showInside} onClick={() => setShowInside((s) => !s)}>
+          {showInside ? "Hide the contract's side" : "Show what the contract does"}
+        </Button>
+
+        {/* Column 2: what the contract computes, with the measured cost */}
+        <div className={cx(showInside ? "flex" : "hidden lg:flex", "flex-col justify-between rounded-[var(--radius-card)] border border-night-line bg-night p-4 text-night-text")}>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-night-muted">
-                Zama FHEVM Sealed Core
+              <p className="font-mono text-[12px] uppercase tracking-[0.16em] text-night-muted">
+                Inside the contract
               </p>
-              <span className="inline-flex items-center gap-1 rounded-full border border-seal/50 bg-seal/20 px-2 py-0.5 font-mono text-[10px] text-paper">
-                <SealGlyph className="size-3" /> NO PLAINTEXT
+              <span className="inline-flex items-center gap-1 rounded-full border border-seal/50 bg-seal/20 px-2 py-0.5 font-mono text-[12px] text-paper">
+                <SealGlyph className="size-3" /> ENCRYPTED
               </span>
             </div>
             <p className="mt-2 text-[12.5px] text-night-muted">
-              Atomic execution inside <code className="font-mono text-night-text">StipendRFQ.settle()</code>. Public pricing mode:{" "}
+              One transaction does all of this with Zama FHE. Pricing rule:{" "}
               <strong className="text-paper">{scenario.publicPricingLabel}</strong>.
             </p>
 
             {/* Pipeline mini-blocks inside the dark sealed box */}
             <ol className="mt-4 space-y-2.5 text-[12.5px]">
               {[
-                { idx: 2, label: "1. Pairwise FHE.le(q_i, q_j) on raw ciphertexts", sub: "Conceptual step — 3 comparisons, no plaintext" },
-                { idx: 3, label: "2. One-hot flags w0..w2, clearing price & MIN_PRICE=1 floor", sub: "Earliest-index tie break; single floor after ranking" },
-                { idx: 4, label: "3. Stipend.pay() encrypted cap, room & tripwire check", sub: "Over-cap or tripped → moves 0 without revert" },
-                { idx: 5, label: "4. 1-to-3 confidential transfer fan-out", sub: "select(w_i, received, 0) to all 3 quoting sellers" },
+                { idx: 2, label: "1. Compare the prices", sub: "3 comparisons on encrypted numbers" },
+                { idx: 3, label: "2. Pick the winner and the price", sub: "On a tie, the supplier listed first wins" },
+                { idx: 4, label: "3. Check the owner's limits", sub: "Too high: an encrypted 0 moves, no error" },
+                { idx: 5, label: "4. Send all three a transfer", sub: "The winner's holds the payment, the others 0" },
               ].map((item) => {
                 const active = stageIdx === item.idx;
                 const done = stageIdx > item.idx;
@@ -428,7 +434,7 @@ export function SealedAuctionViz() {
                     )}
                   >
                     <p className="font-mono text-[12px] font-medium">{item.label}</p>
-                    <p className="mt-0.5 text-[11px] text-night-comment">{item.sub}</p>
+                    <p className="mt-0.5 text-[12px] text-night-comment">{item.sub}</p>
                   </li>
                 );
               })}
@@ -436,10 +442,10 @@ export function SealedAuctionViz() {
           </div>
 
           {/* Measured HCU (live chain 97) & FHE Depth (fork benchmark) */}
-          <div className="mt-4 space-y-2.5 border-t border-night-line pt-3.5 text-[11.5px]">
+          <div className="mt-4 space-y-2.5 border-t border-night-line pt-3.5 text-[12px]">
             <div>
               <div className="flex flex-wrap justify-between gap-1 font-mono text-night-muted">
-                <span>Encrypted computation, live (HCU, limit 20M)</span>
+                <span>Zama compute used (limit 20M)</span>
                 <span className="text-night-text tabular">
                   {(scenario.settleHcu / 1_000_000).toFixed(2)}M ({hcuPct}%)
                 </span>
@@ -450,7 +456,7 @@ export function SealedAuctionViz() {
             </div>
             <div>
               <div className="flex flex-wrap justify-between gap-1 font-mono text-night-muted">
-                <span>Longest encrypted chain (fork test, limit 5M)</span>
+                <span>Longest chain of steps (fork test, limit 5M)</span>
                 <span className="text-night-text tabular">
                   {(depthValue / 1_000_000).toFixed(2)}M ({depthPct}%)
                 </span>
@@ -459,7 +465,7 @@ export function SealedAuctionViz() {
                 <div className="h-full rounded-full bg-moss" style={{ width: `${depthPct}%` }} />
               </div>
             </div>
-            <p className="font-mono text-[11px] text-night-comment">
+            <p className="font-mono text-[12px] text-night-comment">
               Settle gas: {scenario.settleGas.toLocaleString("en-US")} ({scenario.settleFeeTbnb} tBNB) ·{" "}
               <TxLink hash={scenario.settleTx} label="BscScan tx" />
             </p>
@@ -467,32 +473,32 @@ export function SealedAuctionViz() {
         </div>
 
         {/* Column 3: Encrypted Policy & Authorized Outcome */}
-        <div className="flex flex-col justify-between space-y-3">
+        <div className={cx(showInside ? "flex" : "hidden lg:flex", "flex-col justify-between space-y-3")}>
           <div className="space-y-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              Encrypted budget &amp; viewer outcome
+            <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+              The owner&apos;s limits and the result
             </p>
 
             {/* Owner Encrypted Allowance Card */}
             <div className="rounded-xl border border-line bg-paper/60 p-3.5 text-[12.5px]">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-seal">
+              <p className="font-mono text-[12px] uppercase tracking-[0.12em] text-seal">
                 Encrypted allowance #{VERIFIED_EVIDENCE.allowanceId} (revoked after the run)
               </p>
               <dl className="mt-2 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                  <dt className="text-ink-2">Per-tx / Period cap</dt>
+                  <dt className="text-ink-2">Per payment / period</dt>
                   <dd className="text-right font-mono tabular">
                     {vis.canSeeOwnerCaps ? (
                       <span className="font-semibold text-ink">
                         {CAP_PER_TX} / {CAP_PERIOD} {TOKEN_SYMBOL}
                       </span>
                     ) : (
-                      <span className="text-seal-ink">SEALED (ACL denied)</span>
+                      <span className="text-seal-ink">SEALED</span>
                     )}
                   </dd>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                  <dt className="text-ink-2">Escrow received</dt>
+                  <dt className="text-ink-2">Money moved</dt>
                   <dd className="text-right font-mono tabular">
                     {stageIdx < 4 ? (
                       <span className="text-muted">Not settled</span>
@@ -510,12 +516,12 @@ export function SealedAuctionViz() {
                   </dd>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                  <dt className="text-ink-2">Encrypted tripwire</dt>
+                  <dt className="text-ink-2">Refusal lock (tripwire)</dt>
                   <dd className="text-right font-mono">
                     {vis.visibleTripwireState === null ? (
                       <span className="text-seal-ink">SEALED</span>
                     ) : vis.visibleTripwireState === "tripped" ? (
-                      <span className="font-semibold text-seal-ink">TRIPPED (locked)</span>
+                      <span className="font-semibold text-seal-ink">LOCKED</span>
                     ) : (
                       <span className="font-semibold text-moss">ARMED</span>
                     )}
@@ -524,20 +530,10 @@ export function SealedAuctionViz() {
               </dl>
             </div>
 
-            {/* Viewer Perspective Summary */}
-            <div className="rounded-xl border border-line bg-card p-3.5 text-[12.5px]">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink">
-                Perspective: {roleInfo.label}
-              </p>
-              <p className="mt-2 leading-relaxed text-ink-2" data-testid="viz-role-summary">
-                {vis.roleSummary}
-              </p>
-            </div>
-
             {/* Service delivery gate (strictly per-role, honoring LIVE-VALIDATION.md & R2-L03) */}
             <div className="rounded-xl border border-line bg-paper/60 p-3.5 text-[12.5px]">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted">
-                Off-chain service delivery gate
+              <p className="font-mono text-[12px] uppercase tracking-[0.12em] text-muted">
+                Is the report delivered?
               </p>
               <p
                 data-testid="viz-delivery-gate"
@@ -555,7 +551,7 @@ export function SealedAuctionViz() {
             </div>
           </div>
 
-          <p className="text-[11.5px] text-muted">
+          <p className="text-[12px] text-muted">
             Contract <AddressLink address={VERIFIED_EVIDENCE.addresses.rfq} /> · Open tx <TxLink hash={scenario.openTx} />
           </p>
         </div>

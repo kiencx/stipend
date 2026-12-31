@@ -55,82 +55,82 @@ export const AUCTION_STAGES: readonly AuctionStageDefinition[] = [
     index: 0,
     id: "invite",
     shortLabel: "1. Invite",
-    title: "AI operator opens a sealed RFQ for 3 approved suppliers",
+    title: "The AI buyer opens a sealed auction for 3 approved suppliers",
     kind: "observed_on_chain",
-    kindBadge: "Observed on-chain tx",
+    kindBadge: "On-chain transaction",
     onChainEvent: "RfqOpened(rfqId, allowanceId, orderRef, pricing, deadline, settleBy, specHash, sellers[3])",
     summary:
-      "The AI operator calls StipendRFQ.openRfq() using only its operator key. Public metadata (supplier addresses, deadlines, specHash, pricing rule) is logged; the owner's spending caps remain encrypted inside Stipend.",
+      "The AI buyer opens the auction with a key that can run auctions but cannot read the owner's limits. Supplier addresses, the deadline and the pricing rule are public. The owner's spending limits stay encrypted.",
   },
   {
     index: 1,
     id: "encrypt_quotes",
     shortLabel: "2. Sealed quotes",
-    title: "Each supplier encrypts its quote locally before submitting",
+    title: "Each supplier encrypts its price before sending it",
     kind: "observed_on_chain",
-    kindBadge: "Observed on-chain (3 txs)",
+    kindBadge: "3 on-chain transactions",
     onChainEvent: "3 × QuoteSubmitted(rfqId, seller, replaced)",
     summary:
-      "Each supplier encrypts its own euint64 quote locally with a Zama input proof bound to StipendRFQ and its wallet. Only that seller (and StipendRFQ) holds ACL permission on its quote handle.",
+      "The price is encrypted on the supplier's own machine. Only that supplier can decrypt it; the contract can compute with it but not read it.",
   },
   {
     index: 2,
     id: "fhe_compare",
-    shortLabel: "3. FHE compare",
-    title: "Homomorphic pairwise comparison of raw encrypted quotes inside settle()",
+    shortLabel: "3. Compare",
+    title: "The contract compares the prices without decrypting them",
     kind: "conceptual_fhe_circuit",
-    kindBadge: "Conceptual FHE step (inside 1 settle tx)",
+    kindBadge: "Encrypted step inside the settlement",
     onChainEvent: "No separate tx — executed atomically inside StipendRFQ.settle()",
     summary:
-      "After the deadline, StipendRFQ compares the raw encrypted quotes pairwise inside FHE without decrypting any bid (price flooring is applied after ranking so 0 and 1 do not artificially tie).",
+      "After the deadline, the contract compares every pair of encrypted prices. It never decrypts one to do this.",
     fheFormula: "le01 = FHE.le(q0, q1);  le02 = FHE.le(q0, q2);  le12 = FHE.le(q1, q2)",
   },
   {
     index: 3,
     id: "fhe_winner",
-    shortLabel: "4. Encrypted winner",
-    title: "One-hot encrypted winner flags, clearing price & MIN_PRICE floor",
+    shortLabel: "4. Sealed winner",
+    title: "The winner and the price to pay are chosen, still encrypted",
     kind: "conceptual_fhe_circuit",
-    kindBadge: "Conceptual FHE step (inside 1 settle tx)",
+    kindBadge: "Encrypted step inside the settlement",
     onChainEvent: "No separate tx — executed atomically inside StipendRFQ.settle()",
     summary:
-      "StipendRFQ derives mutually exclusive encrypted winner flags (earliest-index tie-breaking), selects the clearing price (first-price p1 or opt-in second-price p2), and applies a single MIN_PRICE = 1 base unit floor after ranking.",
+      "The contract marks one supplier as the winner in encrypted form. On equal prices the supplier listed first wins. The price to pay is the lowest bid, or the second lowest if the owner chose that rule.",
     fheFormula: "w0 = le01 & le02;  w1 = !le01 & le12;  w2 = !(le02 | le12);  price = FHE.max(first ? p1 : p2, MIN_PRICE)",
   },
   {
     index: 4,
     id: "allowance_check",
-    shortLabel: "5. Policy & tripwire",
-    title: "Stipend enforces encrypted caps and tripwire into escrow",
+    shortLabel: "5. Check limits",
+    title: "The owner's encrypted limits are checked",
     kind: "observed_on_chain",
-    kindBadge: "Observed on-chain event (inside settle tx)",
+    kindBadge: "On-chain event inside the settlement",
     onChainEvent: "Stipend.Payment(allowanceId, merchant = StipendRFQ, invoiceId, transferred, paymentIndex)",
     summary:
-      "StipendRFQ passes the encrypted clearing price to Stipend.pay() via transient ACL. Stipend checks remaining period room, per-tx cap, and tripwire on ciphertexts — over cap or tripped moves 0 without reverting.",
+      "Stipend compares the encrypted price with the encrypted limits. If the price is too high, an encrypted 0 moves instead of an error, so nobody watching the chain can tell a refusal from a payment.",
     fheFormula: "room = periodCap - FHE.min(spent, periodCap);  ok = armed & (price <= perTxCap) & (price <= room);  approved = FHE.select(ok, price, 0)",
   },
   {
     index: 5,
     id: "confidential_forward",
-    shortLabel: "6. 1-to-3 fan-out",
-    title: "Confidential forwarding sends an encrypted transfer to EVERY quoting seller",
+    shortLabel: "6. Pay",
+    title: "Every supplier gets an encrypted transfer, so the winner stays hidden",
     kind: "observed_on_chain",
-    kindBadge: "Observed on-chain events (inside settle tx)",
+    kindBadge: "On-chain events inside the settlement",
     onChainEvent: "3 × ConfidentialTransfer(from = StipendRFQ, to = seller_i, amount_i) + RfqSettled",
     summary:
-      "To avoid revealing which supplier won via transfer topology, StipendRFQ executes one confidential token transfer per quoting seller: the winning slot receives `received`, while losing slots receive encrypted 0.",
+      "One transfer to one supplier would give the winner away. The contract sends one to each: the winner's holds the payment, the others hold an encrypted 0.",
     fheFormula: "payout[i] = FHE.select(w[i], received, 0)   // for i = 0, 1, 2",
   },
   {
     index: 6,
     id: "authorized_reveal",
-    shortLabel: "7. Reveal & deliver",
-    title: "Role-scoped KMS decryption (3 ACL contexts) & delivery-gate rule",
+    shortLabel: "7. Read & deliver",
+    title: "Each role decrypts only what it is allowed to read",
     kind: "kms_user_decryption",
-    kindBadge: "Off-chain decryption, on-chain ACL",
+    kindBadge: "Decryption checked against on-chain rights",
     onChainEvent: "Authorized userDecrypt() across Stipend, StipendRFQ, and cUSDCMock — unauthorized calls get NotEntitledError",
     summary:
-      "Each role decrypts only its permitted handles: Owner decrypts caps/spent/tripwire (Stipend), winner flags (StipendRFQ), and escrow received (cUSDCMock); each seller decrypts only its own quote (StipendRFQ) and own payout (cUSDCMock). AI Operator decrypts nothing.",
+      "The owner reads its own limits, who won and how much moved. Each supplier reads its own price and its own payout, and delivers only if the payout is above 0. The AI buyer can decrypt nothing.",
   },
 ];
 
@@ -151,8 +151,8 @@ export const VIEWER_ROLES: readonly RoleOption[] = [
   },
   {
     id: "ai_operator",
-    label: "AI Operator (MCP)",
-    shortLabel: "AI Operator",
+    label: "AI buyer",
+    shortLabel: "AI buyer",
     description: "Opens & settles RFQs, requests encrypted quotes, and fetches reports off chain. Zero FHE ACL grants.",
   },
   {
@@ -222,11 +222,11 @@ const CAP_PERIOD = formatToken(VERIFIED_EVIDENCE.allowanceSetup.periodCap);
  */
 function buildOwnerRevealedSummary(scenario: VerifiedRfqScenario): string {
   const winnerName = VERIFIED_EVIDENCE.addresses.sellers[scenario.winnerIndex].name;
-  const tripLabel = scenario.tripwireAfter === "tripped" ? "TRIPPED (period locked)" : "ARMED";
+  const lock = scenario.tripwireAfter === "tripped" ? "The refusal lock (tripwire) is on: no more payments this period." : "The refusal lock (tripwire) is armed but not triggered.";
   if (scenario.escrowReceived > 0n) {
-    return `Owner decrypted (1) StipendRFQ winner flag: Seller ${scenario.winnerIndex} (${winnerName}) ranked lowest; (2) cUSDCMock escrow receipt: ${formatToken(scenario.escrowReceived)} cUSDCMock funded; (3) Stipend tripwire: ${tripLabel}. Raw seller quotes remain ACL-denied to the owner, and escrow funding does not itself decrypt the seller's payout (R2-L03).`;
+    return `The owner reads: Seller ${scenario.winnerIndex} (${winnerName}) won, and ${formatToken(scenario.escrowReceived)} cUSDCMock moved. ${lock} It still cannot decrypt any supplier's price or payout.`;
   }
-  return `Owner decrypted (1) StipendRFQ winner flag: Seller ${scenario.winnerIndex} (${winnerName}) ranked lowest (ranking only — NOT a payment); (2) cUSDCMock escrow receipt: 0.00 cUSDCMock funded (blocked by encrypted cap, tripwire lock, or owner balance); (3) Stipend tripwire: ${tripLabel}. All seller quotes remain ACL-denied to the owner.`;
+  return `The owner reads: Seller ${scenario.winnerIndex} (${winnerName}) was the lowest, but 0.00 cUSDCMock moved (over a limit, limits locked, or balance too low). ${lock} It still cannot decrypt any supplier's price.`;
 }
 
 /**
@@ -252,10 +252,10 @@ export function resolveRoleVisibility(
       statusCaption: !quotesSubmitted
         ? "Invited (awaiting quote)"
         : !revealed
-          ? "Test-harness value (encrypted on chain)"
+          ? "Test value (encrypted on chain)"
           : scenario.deliveryAuthorized[i]
-            ? "Verified payout > 0 → Delivery authorized"
-            : "Verified payout = 0 → Refuse delivery (HTTP 402 rule)",
+            ? "Paid: delivers"
+            : "Payout 0: refuses to deliver",
     })) as unknown as readonly [SellerCardVisibility, SellerCardVisibility, SellerCardVisibility];
 
     return {
@@ -266,10 +266,10 @@ export function resolveRoleVisibility(
       sellers,
       roleSummary: scenario.auditExplanation,
       deliveryGateMessage: !revealed
-        ? "Advances to Stage 7 after settlement. Providers never deliver based on a transaction hash alone."
+        ? "Decided at step 7. A supplier never delivers on a transaction hash alone."
         : anyAuthorized
-          ? `Expected off-chain delivery rule (derived from verified Dec 20 on-chain payouts): Seller ${scenario.winnerIndex} decrypts payout > 0 and authorizes delivery; unpaid sellers refuse with HTTP 402. (Note: the Dec 20 on-chain script validated payouts and ACL, not HTTP delivery.)`
-          : "Expected off-chain delivery rule (derived from verified Dec 20 on-chain payouts): all three sellers decrypted payout = 0.00 and must refuse delivery with HTTP 402. (Note: off-chain HTTP delivery is validated separately in local MCP integration tests.)",
+          ? `Expected from the recorded payouts: Seller ${scenario.winnerIndex} was paid and delivers; the others refuse (HTTP 402). This recording checked payouts and decryption rights, not the delivery itself.`
+          : "Expected from the recorded payouts: all three suppliers read 0.00 and refuse to deliver (HTTP 402). This recording checked payouts and decryption rights, not the delivery itself.",
       deliveryGateTone: !revealed ? "neutral" : anyAuthorized ? "moss" : "seal",
     };
   }
@@ -284,8 +284,8 @@ export function resolveRoleVisibility(
       statusCaption: !quotesSubmitted
         ? "Invited seller address (public)"
         : stageIndex < 5
-          ? "Sealed euint64 quote (ciphertext)"
-          : "Received ConfidentialTransfer (encrypted amount)",
+          ? "Encrypted price"
+          : "Got a transfer, amount encrypted",
     })) as unknown as readonly [SellerCardVisibility, SellerCardVisibility, SellerCardVisibility];
 
     return {
@@ -295,10 +295,10 @@ export function resolveRoleVisibility(
       visibleWinnerIndex: null,
       sellers,
       roleSummary:
-        "Public observer sees addresses, timing, 3 quote txs, 1 Stipend.Payment to escrow, and 3 ConfidentialTransfer events — NEVER any quote, cap, winner, or whether payment moved 0.",
+        "Anyone can see the addresses, the timing and the transactions. Nobody watching can see a price, a limit, the winner, or whether any money moved.",
       deliveryGateMessage: !revealed
-        ? "Advances to Stage 7 after settlement. Public chain logs never reveal off-chain delivery decisions."
-        : "Off-chain HTTP delivery occurs privately between operator and supplier; public chain logs do not show which seller (if any) delivered.",
+        ? "Decided at step 7. The chain never shows who delivered."
+        : "Delivery happens privately between the AI buyer and a supplier. The chain does not show which supplier delivered, or if any did.",
       deliveryGateTone: "neutral",
     };
   }
@@ -312,12 +312,12 @@ export function resolveRoleVisibility(
       // Off-chain HTTP responses show the operator whether a provider delivered (expected rule), NEVER any price or cap.
       showDelivered: revealed ? scenario.deliveryAuthorized[i] : null,
       statusCaption: !quotesSubmitted
-        ? "Pre-configured provider invited"
+        ? "Invited"
         : !revealed
-          ? "Encrypted handle only (ACL denied)"
+          ? "Encrypted; the AI buyer may not decrypt it"
           : scenario.deliveryAuthorized[i]
-            ? "Expected HTTP 200 delivery (price still hidden)"
-            : "Expected HTTP 402 refusal (no delivery)",
+            ? "Delivers the report (price still hidden)"
+            : "Refuses to deliver",
     })) as unknown as readonly [SellerCardVisibility, SellerCardVisibility, SellerCardVisibility];
 
     return {
@@ -327,12 +327,12 @@ export function resolveRoleVisibility(
       visibleWinnerIndex: null,
       sellers,
       roleSummary:
-        "AI Operator holds ZERO FHE ACL grants (verified live NotEntitledError on quotes and escrow receipt). It cannot verify payouts on chain; at Stage 7 it only observes off-chain HTTP 200 vs HTTP 402 supplier responses — never the clearing price, rival quotes, or owner caps.",
+        "The AI buyer can decrypt nothing: Zama refused it on the prices and on the payment. It only learns which supplier delivers, never a price or the owner's limits.",
       deliveryGateMessage: !revealed
-        ? "Advances to Stage 7 after settlement. Operator calls stipend_rfq_retrieve_service only after settle() confirms."
+        ? "Decided at step 7. The AI buyer asks for the report only after the settlement is confirmed."
         : anyAuthorized
-          ? "Expected off-chain MCP outcome: one provider claims positive payout and returns HTTP 200 (wrapped as untrusted_supplier_data); the other two return HTTP 402. Operator cannot decrypt or independently verify the payout amount."
-          : "Expected off-chain MCP outcome: all quoting providers return HTTP 402 (no delivery). Operator cannot tell on chain whether bids breached a cap, tripwire locked, or owner balance was short.",
+          ? "Expected: the paid supplier delivers and the other two refuse (HTTP 402). The AI buyer cannot check the amount itself."
+          : "Expected: all three suppliers refuse (HTTP 402). The AI buyer cannot tell why nothing was paid.",
       deliveryGateTone: !revealed ? "neutral" : anyAuthorized ? "moss" : "seal",
     };
   }
@@ -349,12 +349,12 @@ export function resolveRoleVisibility(
       statusCaption: !quotesSubmitted
         ? "Approved supplier"
         : !revealed
-          ? "Seller quote sealed (owner has NO ACL)"
+          ? "Price encrypted, also for the owner"
           : scenario.winnerIndex === i
             ? scenario.escrowReceived > 0n
-              ? "Winner flag TRUE · Escrow funded (seller payout separate)"
-              : "Winner flag TRUE · 0.00 escrow funded (cap, tripwire, or balance)"
-            : "Winner flag false · Quote still sealed",
+              ? "Won the auction, payment moved"
+              : "Won the auction, but 0.00 moved"
+            : "Did not win, price still encrypted",
     })) as unknown as readonly [SellerCardVisibility, SellerCardVisibility, SellerCardVisibility];
 
     return {
@@ -365,12 +365,12 @@ export function resolveRoleVisibility(
       sellers,
       roleSummary: revealed
         ? buildOwnerRevealedSummary(scenario)
-        : `Owner knows own encrypted caps (${CAP_PER_TX} / ${CAP_PERIOD}) in Stipend context and can decrypt winner flags (StipendRFQ) and escrow received (cUSDCMock) ONLY after settlement — never any seller's raw quote (ACL denied).`,
+        : `The owner reads its own limits (${CAP_PER_TX} per payment, ${CAP_PERIOD} per period). After settlement it can also read who won and how much moved, but never a losing supplier's price.`,
       deliveryGateMessage: !revealed
-        ? "Advances to Stage 7 after settlement. Owner decrypts winner flags and escrow receipt explicitly."
+        ? "Decided at step 7. The owner then reads who won and how much moved."
         : scenario.escrowReceived > 0n
-          ? "Owner verified escrow funded (> 0 in cUSDCMock context). Seller payout verification and off-chain delivery occur independently in the winning seller's own token context (R2-L03)."
-          : "Owner verified 0.00 escrow funded (cap exceeded, tripwire locked, or balance short). Expected delivery rule: all sellers decrypt 0.00 and refuse delivery; owner may call releaseOrder(orderRef, fixedRfqId).",
+          ? "The owner sees that the payment moved. The winning supplier checks its own payout separately before it delivers."
+          : "The owner sees that 0.00 moved (over a limit, limits locked, or balance too low). All suppliers read 0.00 and refuse to deliver. The owner can release the order and try again.",
       deliveryGateTone: !revealed ? "neutral" : scenario.escrowReceived > 0n ? "moss" : "seal",
     };
   }
@@ -390,13 +390,13 @@ export function resolveRoleVisibility(
       showDelivered: isMe && revealed ? scenario.deliveryAuthorized[i] : null,
       statusCaption: isMe
         ? !quotesSubmitted
-          ? "Your wallet (preparing local FHE quote)"
+          ? "You (preparing your price)"
           : !revealed
-            ? "Your own encrypted quote (StipendRFQ ACL)"
+            ? "Your own price; only you can read it"
             : myAuthorized
-              ? "Your payout > 0 → Delivery authorized"
-              : "Your payout = 0 → Refuse delivery (HTTP 402)"
-        : "Rival supplier (quote & payout ACL DENIED)",
+              ? "You were paid: deliver"
+              : "Your payout is 0: do not deliver"
+        : "Rival: price and payout hidden from you",
     };
   }) as unknown as readonly [SellerCardVisibility, SellerCardVisibility, SellerCardVisibility];
 
@@ -407,15 +407,15 @@ export function resolveRoleVisibility(
     visibleWinnerIndex: null,
     sellers,
     roleSummary: !revealed
-      ? `Seller ${myIdx} sees ONLY its own quote (StipendRFQ context). Rival bids, owner caps, winner flags, and escrow receipt are denied by Zama's ACL.`
+      ? `Seller ${myIdx} can read only its own price. Rival prices, the owner's limits and the winner are refused.`
       : myAuthorized
-        ? `Seller ${myIdx} decrypted its own payout (+${formatToken(myPayout)} cUSDCMock) in cUSDCMock token context, which authorizes delivery under the off-chain gate rule.${scenario.pricing === "second_price" ? " In second-price mode, this payout reveals the second-lowest floored bid." : " In first-price mode, exact rival quote values remain unknown."}`
-        : `Seller ${myIdx} decrypted payout = 0.00 in cUSDCMock token context, which requires refusing delivery under the HTTP 402 rule. A zero payout does not distinguish losing the auction from cap breach, tripwire lock, or short owner balance.`,
+        ? `Seller ${myIdx} decrypted its own payout (+${formatToken(myPayout)} cUSDCMock), so it delivers.${scenario.pricing === "second_price" ? " Under the second-price rule this payout equals the second-lowest bid, so the winner learns that one price." : " It does not learn what its rivals bid."}`
+        : `Seller ${myIdx} decrypted a payout of 0.00, so it does not deliver. It cannot tell whether it lost, or whether the owner's limits or balance stopped the payment.`,
     deliveryGateMessage: !revealed
-      ? "Advances to Stage 7 after settlement. Your wallet must decrypt its own payout handle before delivering."
+      ? "Decided at step 7. Decrypt your own payout before you deliver."
       : myAuthorized
-        ? `Your wallet (Seller ${myIdx}) verified payout > 0 (+${formatToken(myPayout)} cUSDCMock) → Delivery authorized under the off-chain delivery gate rule.`
-        : `Your wallet (Seller ${myIdx}) verified 0.00 payout → Refuse delivery (HTTP 402). You do not know whether another supplier won and delivered, or whether policy blocked settlement.`,
+        ? `Your payout is +${formatToken(myPayout)} cUSDCMock: deliver the report.`
+        : `Your payout is 0.00: refuse to deliver (HTTP 402). You do not know whether another supplier won, or whether nobody was paid.`,
     deliveryGateTone: !revealed ? "neutral" : myAuthorized ? "moss" : "seal",
   };
 }

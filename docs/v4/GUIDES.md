@@ -47,12 +47,13 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 
 ## 2. Buyer & Owner Usage Guide (`/procurement`)
 
-### Option A: Zero-Wallet Verified Evidence Replay (Default)
-1. Visit `/procurement`. The page opens in **Verified Evidence Replay** mode so anyone can explore real Dec 20, 2026 BSC Testnet settlements without connecting a wallet.
+### Option A: Recorded auctions, no wallet (default)
+1. Visit `/procurement`. The page opens in **No wallet** mode, so anyone can explore real BSC Testnet settlements of Dec 20, 2026.
 2. Scroll to **Inside the Sealed Auction (`#sealed-auction`)**:
    - Step through Stages `1`–`7` (or click **Play walkthrough**).
    - Switch between **Scenario D** (first-price paid `1.90`), **Scenario A** (opt-in second-price paid `2.75`), **Scenario B** (over-cap refusal), and **Scenario C** (tripwire-locked refusal).
-   - Switch viewer roles (**Observer**, **AI Operator**, **Owner**, **Seller 0/1/2**, or explicitly labeled **Test Audit**) to inspect Zama's exact 3-context ACL boundaries.
+   - Switch viewer roles (**Observer**, **AI buyer**, **Owner**, **Seller 0/1/2**, or **Test Audit**, which shows the published test prices) to see what Zama's access list lets each one read.
+   - On a phone, the contract's steps, the owner's side and the results table are folded behind a button.
 
 ### Option A2: Live Run, One Click, No Wallet
 1. On `/procurement`, press **Run a live sealed auction**. The server acts as the buyer's AI operator on the reference
@@ -125,7 +126,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
    Setup: `pnpm build && node scripts/guest-market-setup.mjs` prints what is missing on chain; `--execute` sends it. Top up tBNB
    and cUSDCMock (`--execute --add-cusdc=600`) together: with no token balance left, every payout is 0.
    `.github/workflows/uptime.yml` checks daily that guest bidding is open and the demo buyer has gas for 90 auctions, and that both demo
-   buyers still let Stipend move their cUSDCMock. Any later `setOperator` replaces the expiry: authorizing for 3 days from /app with the `/procurement` buyer cuts a longer approval short.
+   buyers still let Stipend move their cUSDCMock. Its second job then runs one real auction on `/try` and one on `/procurement` in a
+   phone-sized browser (`pnpm --filter @stipend/web e2e:live`) until 31 January 2027. Any later `setOperator` replaces the expiry: authorizing for 3 days from /app with the `/procurement` buyer cuts a longer approval short.
 
 #### Friends: two or three visitors bid only against each other
 1. `/try?friends` opens the form (also linked under the bid form and after a result against the suppliers). The host types a price and opens a room;
@@ -144,8 +146,8 @@ E2E_BASE_URL=http://127.0.0.1:3107 pnpm --filter @stipend/web exec playwright te
 5. A room holds no place in the market. It starts through the same one-at-a-time state machine, quota (the host's network) and
    gas rules as above (`apps/web/lib/server/guest-room.ts`). It is still a demo with a scripted buyer and at most three sellers.
 
-### Option B: Live Interactive Procurement on BSC Testnet (Chain 97)
-1. Switch to **Live Interactive** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
+### Option B: Your own wallet and contract on BSC Testnet (chain 97)
+1. Switch to **Use my own wallet** and connect an EIP-6963 wallet on BSC Testnet (chain 97) with a small amount of tBNB for gas and test `cUSDCMock` from `/app`'s faucet.
 2. **Deploy your dedicated `StipendRFQ`:** Because `StipendRFQ.owner` is immutable, click **Deploy your own StipendRFQ** (the reference contract `0xD850…898D` is read-only for other wallets).
 3. **Authorize & Bind:**
    - Authorize `Stipend` V3 as your `cUSDCMock` operator (short expiry recommended on a dedicated spending wallet).

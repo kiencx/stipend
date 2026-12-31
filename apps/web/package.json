@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:live": "playwright test --config playwright.live.config.ts",
     "scan:keys": "node scripts/scan-keys.mjs",
     "scan:keys:strict": "node scripts/scan-keys.mjs --strict",
     "seed:ledger": "node scripts/seed-ledger.mjs"
