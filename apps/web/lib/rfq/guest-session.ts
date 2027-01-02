@@ -5,7 +5,7 @@ import { createWalletClient } from "viem";
 import type { Hex, WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "@stipend-protocol/sdk";
-import type { StipendRfqSeller } from "@stipend-protocol/sdk";
+import type { FheClient, StipendRfqSeller } from "@stipend-protocol/sdk";
 import { publicClient } from "../chain";
 import { ADDRESSES } from "../config";
 import { fheFor } from "../fhe-runtime";
@@ -85,9 +85,14 @@ export function sessionToStart(previous: GuestSession | null, price: bigint): Gu
 
 export const guestAddressOf = (s: GuestSession) => privateKeyToAccount(s.key).address;
 
+const guestWallet = (s: GuestSession): WalletClient => createWalletClient({ account: privateKeyToAccount(s.key), chain: bscTestnet, transport: chainTransport() });
+
+/** The guest's decryption client: it signs requests with the throwaway key, in this tab. */
+export const guestFhe = (s: GuestSession): Promise<FheClient> => fheFor(publicClient(), guestWallet(s));
+
 /** The guest's seller client. Every signature is made locally by the throwaway key; nothing prompts the visitor. */
 export async function guestSeller(s: GuestSession): Promise<StipendRfqSeller> {
-  const walletClient: WalletClient = createWalletClient({ account: privateKeyToAccount(s.key), chain: bscTestnet, transport: chainTransport() });
+  const walletClient = guestWallet(s);
   const [{ createStipendRfqSeller }, fhe] = await Promise.all([import("@stipend-protocol/sdk"), fheFor(publicClient(), walletClient)]);
   return createStipendRfqSeller({ publicClient: publicClient(), walletClient, fhe, rfqAddress: ADDRESSES.guestRfq });
 }

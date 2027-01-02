@@ -12,6 +12,11 @@ test("/try: a visitor bids, wins and decrypts a payout above 0", async ({ page }
   await expect(page.getByTestId("guest-result").or(page.getByTestId("guest-stopped"))).toBeVisible({ timeout: 7 * MINUTE });
   await expect(page.getByTestId("guest-result")).toHaveAttribute("data-verdict", "won");
   await expect(page.getByTestId("guest-result")).toContainText("1.00");
+  // The same key opens its own bid and is refused the rivals' bids and the buyer's limit.
+  await page.getByTestId("try-read-start").click();
+  const box = page.getByTestId("try-read");
+  await expect(box.locator('[data-outcome="refused"]')).toHaveCount(3, { timeout: 2 * MINUTE });
+  await expect(box.locator('[data-outcome="opened"]')).toContainText("1.00", { timeout: 2 * MINUTE });
 });
 
 test("/procurement: the live auction pays the lowest price and the report is delivered", async ({ page }) => {

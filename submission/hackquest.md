@@ -41,7 +41,7 @@ In the live auctions, a script on our server plays the agent and we run the demo
 - **Confidentiality design:** all 43 permitted decryptions worked, and the on-chain access list refused all 6 forbidden ones. [Full access table](https://github.com/kiencx/stipend/blob/main/docs/v4/ARCHITECTURE.md#3-complete-acl-matrix-3-contexts--8-roles)
 - **Functionality:** auctions, payment and delivery run on BSC testnet. [Transactions and costs](https://github.com/kiencx/stipend/blob/main/docs/v4/EVIDENCE-AND-BENCHMARKS.md)
 - **User experience:** a visitor can place a real encrypted bid without a wallet.
-- **Mainnet readiness:** 845 automated tests, verified source code, a [threat model](https://github.com/kiencx/stipend/blob/main/docs/threat-model.md) and a [path to mainnet](https://github.com/kiencx/stipend/blob/main/docs/MAINNET.md).
+- **Mainnet readiness:** 848 automated tests, verified source code, a [threat model](https://github.com/kiencx/stipend/blob/main/docs/threat-model.md) and a [path to mainnet](https://github.com/kiencx/stipend/blob/main/docs/MAINNET.md).
 
 ### Limits
 
@@ -104,7 +104,7 @@ hash). The verification commands are in `docs/deployment.md`.
   commit of `main` (see the Actions page).
 - **Contracts:** 255 tests in the full suite (219 unit, ACL, security, tripwire, RFQ and fuzz tests with a mock FHEVM,
   plus 36 fork tests against the real cUSDCMock bytecode and Stipend V3 on chain 97).
-- **TypeScript and scripts:** 590 tests (SDK 151, web app 262, MCP server 52, live-run scripts 125). 845 in all.
+- **TypeScript and scripts:** 593 tests (SDK 151, web app 265, MCP server 52, live-run scripts 125). 848 in all.
 - **On testnet:** a contract smoke run, an SDK end-to-end run, a headless-browser run, Playwright runs of the web app and
   the Leak Lab, and a scripted MCP client run, each with its transactions listed in `docs/` (`deployment.md`,
   `sdk-e2e.md`, `web-app.md`, `leak-lab-mcp.md`).

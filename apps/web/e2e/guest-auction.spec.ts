@@ -41,14 +41,28 @@ const rfqAbi = parseAbi([
   "function getEncryptedState(uint256) view returns (bytes32 perTxCap, bytes32 periodCap, bytes32 spentInPeriod, bytes32 lifetimeSpent)",
   "function persistAllowed(bytes32 handle, address account) view returns (bool)",
 ]);
+/** StipendRFQ (guest) and Stipend: each may use the numbers it stores. */
+const CONTRACTS: string[] = ["0x337c2C18108630f3bd5cDA90cDdD7884DD61242C", "0xBe8293BCe85F65208AbDe0F28611B377a4A7fDeA"];
 const SELLERS = [GUEST, ALPHA.seller, MERIDIAN.seller] as Hex[];
 /** Auction #32 (lib/rfq/past-auction.ts). */
 const PAST_SELLERS = ["0x6c2f888D0c6E8191D0EecA1f96bFD9d50dE5D401", ALPHA.seller, MERIDIAN.seller] as Hex[];
 const LIMITS = ["b", "c"];
+/** A well-formed euint64 handle of chain 97: Zama's library rejects any other before it asks for permission. */
+const ct = (c: string) => `0x${c.repeat(42)}ff${"61".padStart(16, "0")}0500` as Hex;
 const HANDLES = { quotes: ["1", "2", "3"], received: "4", isWinner: ["5", "6", "7"], payouts: ["8", "9", "a"] };
 const RPCS = /bsc-testnet-rpc\.publicnode\.com|data-seed-prebsc|bsc-testnet\.drpc\.org/;
-/** Answers the page's chain reads for auction #9 with the grants StipendRFQ makes. `down()` true: every RPC refuses. */
-async function mockChain(page: Page, down: () => boolean = () => false, sellers = SELLERS) {
+/**
+ * Answers the page's chain reads for auction #9 with the grants StipendRFQ makes. `down()` true: every RPC refuses.
+ * `passZama`: the library's own reads (contract versions, key contexts) go to the real chain 97.
+ */
+async function mockChain(page: Page, down: () => boolean = () => false, sellers = SELLERS, passZama = false) {
+  const isOurs = (data: Hex) => {
+    try {
+      return Boolean(decodeFunctionData({ abi: [...rfqAbi, ...multicall3Abi], data }));
+    } catch {
+      return false;
+    }
+  };
   const answer = (data: Hex): Hex => {
     let call;
     try {
@@ -63,21 +77,22 @@ async function mockChain(page: Page, down: () => boolean = () => false, sellers 
     }
     if (functionName === "getRfq") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [2, 1, 1, 3, h("1") as Hex, sellers] });
     if (functionName === "getEncryptedRfq") {
-      const all = (x: string[]) => x.map((c) => h(c) as Hex);
-      return encodeFunctionResult({ abi: rfqAbi, functionName, result: [all(HANDLES.quotes), h(HANDLES.received) as Hex, all(HANDLES.isWinner), all(HANDLES.payouts)] });
+      const all = (x: string[]) => x.map((c) => ct(c));
+      return encodeFunctionResult({ abi: rfqAbi, functionName, result: [all(HANDLES.quotes), ct(HANDLES.received), all(HANDLES.isWinner), all(HANDLES.payouts)] });
     }
     if (functionName === "getRfqBinding") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [19n, 1n, 1, [1n, 1n, 1n]] });
-    if (functionName === "getEncryptedState") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [h(LIMITS[0]!) as Hex, h(LIMITS[1]!) as Hex, h("d") as Hex, h("e") as Hex] });
+    if (functionName === "getEncryptedState") return encodeFunctionResult({ abi: rfqAbi, functionName, result: [ct(LIMITS[0]!), ct(LIMITS[1]!), ct("d"), ct("e")] });
     if (functionName !== "persistAllowed") throw new Error(`unexpected call ${functionName}`);
     const [handle, account] = args;
     const who = sellers.findIndex((s) => s.toLowerCase() === account.toLowerCase());
-    const mine = who >= 0 && [HANDLES.quotes[who], HANDLES.payouts[who]].some((c) => h(c!) === handle);
-    const buyers = account === BUYER && [...LIMITS, HANDLES.received, ...HANDLES.isWinner].some((c) => h(c) === handle);
-    return encodeFunctionResult({ abi: rfqAbi, functionName, result: mine || buyers });
+    const mine = who >= 0 && [HANDLES.quotes[who], HANDLES.payouts[who]].some((c) => ct(c!) === handle);
+    const buyers = account === BUYER && [...LIMITS, HANDLES.received, ...HANDLES.isWinner].some((c) => ct(c) === handle);
+    return encodeFunctionResult({ abi: rfqAbi, functionName, result: mine || buyers || CONTRACTS.includes(account) });
   };
   await page.route(RPCS, async (route) => {
     if (down()) return route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { error: "down" } });
     const body = route.request().postDataJSON() as { id: number; method: string; params: [{ data: Hex }] } | { id: number; method: string; params: [{ data: Hex }] }[];
+    if (passZama && !Array.isArray(body) && !(body.method === "eth_call" && isOurs(body.params[0].data))) return route.continue();
     const one = (b: { id: number; method: string; params: [{ data: Hex }] }) => ({ jsonrpc: "2.0", id: b.id, result: b.method === "eth_call" ? answer(b.params[0].data) : "0x61" });
     return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: Array.isArray(body) ? body.map(one) : one(body) });
   });
@@ -216,6 +231,24 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
       await view.getByRole("tab", { name: "Losing seller (you)" }).click();
       expect(await readableRows(page)).toEqual(["bid-0", "payout-0"]);
       await expect(view).not.toContainText(/1\.33|1\.51/);
+    });
+
+    test("trying to read the others' numbers: refused by the access list, and a failure is never called a refusal", async ({ page }) => {
+      let down = true;
+      await mockChain(page, () => down, SELLERS, true);
+      await open(page, { session: { payout: "0", price: "1700000" }, run: run({}, { winner: "meridian-onchain" }) });
+      const box = page.getByTestId("try-read");
+      await box.getByTestId("try-read-start").click();
+      await expect(box).toContainText("could not be read from the chain", { timeout: KEYS_MS });
+      await expect(box).not.toContainText("Refused");
+      down = false;
+      await box.getByRole("button", { name: "Try again" }).click();
+      for (const key of ["bid-1", "bid-2", "limit"]) await expect(box.getByTestId(`try-read-${key}`)).toHaveAttribute("data-outcome", "refused", { timeout: 20_000 });
+      // The visitor's own (made up) bid passes the access list, so whatever happens to it next is not a refusal.
+      await expect(box.getByTestId("try-read-bid-0")).not.toHaveAttribute("data-outcome", "refused");
+      await expect(box.getByTestId("try-read-bid-2")).toContainText("Meridian");
+      await expect(box.getByTestId("try-read-verdict")).toContainText("published them after the auction");
+      await expect(box).not.toContainText(/1\.33|1\.51/);
     });
 
     test("the roles say so when the chain cannot be read, and recover", async ({ page }) => {

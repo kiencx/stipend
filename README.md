@@ -18,14 +18,15 @@ an encrypted zero.
 | Confidentiality design | [Who can decrypt what](#who-can-decrypt-what), 43/43 permitted decryptions matched and 6/6 forbidden ones refused by the on-chain access list ([evidence](docs/v4/EVIDENCE-AND-BENCHMARKS.md)), [threat model](docs/threat-model.md) |
 | Functionality | Bidding, payment and delivery run on chain 97: [transactions and contracts](#verified-on-chain-97) |
 | User experience | [Place a real encrypted bid](https://stipend-theta.vercel.app/try) in about 2 minutes, without a wallet. People outside the team did it on a laptop and two phones |
-| Mainnet readiness | 845 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
+| Mainnet readiness | 848 automated tests, verified source, [costs and the path to mainnet](docs/MAINNET.md). Not audited yet |
 
 ## Try it, no wallet needed
 
 1. **[Take a supplier's seat](https://stipend-theta.vercel.app/try)** (2 minutes). Type a price. Your browser makes a
    throwaway wallet, encrypts the price and bids against two demo suppliers in a real auction on chain 97. After
    settlement you decrypt your own payout. The server plays the buyer, so it learns your price only if you win; if you
-   lose, only you can decrypt it. Then read the same auction as the buyer, the winner, a losing seller or an outsider,
+   lose, only you can decrypt it. Then press "Try to read them": your key opens your own bid, and Zama's library refuses it
+   the rivals' bids and the buyer's limit. You can also read the same auction as the buyer, the winner, a losing seller or an outsider,
    with each wallet's permissions read live from Zama's access contract. To bid against rivals we do not run,
    [open a room](https://stipend-theta.vercel.app/try?friends) for a friend, or for yourself in a second window.
 2. **[Watch a live purchase](https://stipend-theta.vercel.app/procurement)** (3 minutes). One click opens a real auction
@@ -99,7 +100,7 @@ The allowance also works without auctions, for agents that pay fixed prices over
   ([record](docs/qa/stipend-v4-codex-live/live.json),
   [settlement](https://testnet.bscscan.com/tx/0x361ae9e263d457c79597ef538ce88ddf7d8e06927a5f67ee1a566c1b60c04acb)). It never
   held a key and could not decrypt the limits.
-- 845 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
+- 848 automated tests in [CI](.github/workflows/ci.yml), including 36 fork tests against the live token
   ([test matrix](docs/v4/EVIDENCE-AND-BENCHMARKS.md#4-complete-automated-test--build-matrix)).
 
 | Contract (source verified) | Address |

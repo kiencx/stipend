@@ -17,6 +17,7 @@ import { SealedValue, StepRow, useTicker } from "../client-ui";
 import type { RowStatus } from "../client-ui";
 import { useFheState } from "../fhe-status";
 import { AddressLink, Badge, Button, Card, ExternalLink, Spinner, cx } from "../ui";
+import { GuestTryRead } from "./guest-try-read";
 import { PastAuction } from "./past-auction";
 import { RoleView } from "./role-view";
 
@@ -380,6 +381,14 @@ function Result({ session, run, missed, onReset, onFriends }: { session: GuestSe
             })}
           </tbody>
         </table>
+      )}
+      {run.rfqId && (
+        <GuestTryRead
+          session={session}
+          rfqId={run.rfqId}
+          sellers={run.sellers.map((s) => ({ address: s.seller, name: shortName(s.providerName) }))}
+          published={!friends && rivalBids.length > 0}
+        />
       )}
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Button onClick={onReset} data-testid="guest-again">
